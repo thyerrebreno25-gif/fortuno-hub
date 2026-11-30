@@ -1,3 +1,4 @@
+import {reportRoutine,reportRoutineSchedule,type ReportCluster} from "./report-routine";
 import type {ConfiguredRoutine} from "./routine-filters";
 import type {RoutineEdit} from "./edit-model";
 import {routineHolidayBehavior} from "./routine-calendar";
@@ -12,7 +13,6 @@ export function routineColumns(input:RoutineProcess[]):RoutineColumn[]{
   {id:"receipts",label:"Conciliação de recebimentos",processName:"Conciliação de Recebimentos",kind:"receipts"},
   {id:"payments",label:"Conciliação de pagamentos",processName:"Conciliação de Pagamentos",kind:"payments"},
   ...["Segunda-feira","Terça-feira","Quarta-feira","Quinta-feira","Sexta-feira"].map((day,i)=>({id:`agenda-${i+1}`,label:`Agenda de pagamentos · ${day}`,processName:"Agenda de Pagamentos",kind:"agenda" as const,weekday:i+1})),
-  {id:"monthly-audit",label:"Auditoria mensal",processName:"Auditoria Mensal",kind:"monthlyAudit"},
   {id:"fortnight-audit",label:"Auditoria quinzenal",processName:"Auditoria Quinzenal",kind:"fortnightAudit"},
   {id:"custom-agenda",label:"Agenda personalizada · dias específicos",processName:"Agenda de Pagamentos",kind:"customAgenda"},
   {id:"report",label:"Envio de relatório",processName:"Envio de Relatório",kind:"report"},
@@ -26,7 +26,7 @@ export function routineColumns(input:RoutineProcess[]):RoutineColumn[]{
 export function columnsForRoutine(routine:ConfiguredRoutine,columns:RoutineColumn[]):string[]{
  const dedicated=columns.find(c=>c.kind==="process"&&c.processId===routine.processId);if(dedicated)return [dedicated.id];
  const f=family(routine.process.name),data=(routine.recurrenceData||{}) as Record<string,unknown>;
- if(f==="audit"){const fortnight=normalized(routine.process.name).includes("quinzen")||(routine.recurrenceType==="MONTHLY"&&Array.isArray(data.monthDays)&&data.monthDays.length===2)||(routine.recurrenceType==="WEEKLY"&&Number(data.interval)===2);return [fortnight?"fortnight-audit":"monthly-audit"];}
+ if(f==="audit"){const fortnight=normalized(routine.process.name).includes("quinzen")||(routine.recurrenceType==="MONTHLY"&&Array.isArray(data.monthDays)&&data.monthDays.length===2)||(routine.recurrenceType==="WEEKLY"&&Number(data.interval)===2);return fortnight?["fortnight-audit"]:[];}
  if(f==="agenda"){
   const days=routine.recurrenceType==="WEEKLY"||routine.recurrenceType==="CUSTOM"?data.weekdays:routine.recurrenceType==="DAILY"&&data.dailyMode==="BUSINESS_DAYS"?[1,2,3,4,5]:routine.recurrenceType==="DAILY"&&data.dailyMode==="CUSTOM_DAYS"?data.weekdays:routine.recurrenceType==="DAILY"?[0,1,2,3,4,5,6]:null;
   if(Array.isArray(days)&&days.length&&!(routine.recurrenceType==="CUSTOM"&&Array.isArray(data.monthDays)&&data.monthDays.length)&&routine.recurrenceType!=="MONTHLY")return [...new Set(days.filter(d=>[1,2,3,4,5].includes(Number(d))).map(d=>`agenda-${Number(d)}`)),...(days.some(d=>[0,6].includes(Number(d)))?["custom-agenda"]:[])];
@@ -40,12 +40,14 @@ export const routineCellKey=(clientId:string,columnId:string)=>JSON.stringify([c
 export type RoutineFrequency="DAILY"|"WEEKLY"|"FORTNIGHTLY"|"MONTHLY";
 export function routineFixedFrequency(column:RoutineColumn):RoutineFrequency|null {
  const name=normalized(column.processName);
+ if(reportRoutine(column.processName))return "MONTHLY";
  if(column.kind==="monthlyAudit"||column.kind==="process"&&name.includes("rendimento")&&name.includes("aplica"))return "MONTHLY";
  if(column.kind==="fortnightAudit"||column.kind==="process"&&name.includes("fatura"))return "FORTNIGHTLY";
  return null;
 }
-export function routineColumnNeedsFrequency(column:RoutineColumn){return column.kind==="report"||column.kind==="process"&&!routineFixedFrequency(column);}
-export function routinePreset(column:RoutineColumn,day:string,frequency?:RoutineFrequency|null):Pick<RoutineEdit,"recurrenceType"|"recurrenceData"> {
+export function routineColumnNeedsFrequency(column:RoutineColumn){return !reportRoutine(column.processName)&&(column.kind==="report"||column.kind==="process"&&!routineFixedFrequency(column));}
+export function routinePreset(column:RoutineColumn,day:string,frequency?:RoutineFrequency|null,cluster:ReportCluster="C"):Pick<RoutineEdit,"recurrenceType"|"recurrenceData"> {
+ if(reportRoutine(column.processName))return reportRoutineSchedule(cluster,day);
  const cadence=routineFixedFrequency(column)||frequency;
  const fortnight=cadence==="FORTNIGHTLY",monthly=cadence==="MONTHLY"||column.kind==="customAgenda",weekday=new Date(day+"T12:00Z").getUTCDay();
  const recurrenceType=column.kind==="agenda"?"WEEKLY":monthly?"MONTHLY":cadence==="WEEKLY"?"WEEKLY":"DAILY",interval=fortnight?15:1;

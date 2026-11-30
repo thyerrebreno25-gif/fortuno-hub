@@ -1,8 +1,10 @@
+import {REPORT_POLICY,validReportCluster,reportDeadlineDay} from "./report-routine";
 import {routineHolidayBehavior} from "./routine-calendar";
 type Schedule = Record<string, unknown>;
 /** Compare the actual schedule, ignoring UI-only fields and weekday order. */
 export function routineScheduleKey(type: string, value: unknown) {
   const data = value && typeof value === "object" ? value as Schedule : {};
+  if(type==="MONTHLY"&&data.reportPolicy===REPORT_POLICY&&validReportCluster(data.reportCluster))return JSON.stringify({type,reportPolicy:REPORT_POLICY,reportCluster:data.reportCluster,dueTime:data.dueTime||"18:00"});
   const days = (key: string) => [...new Set(Array.isArray(data[key]) ? data[key] as number[] : [])].sort((a,b)=>a-b);
   const mode = type === "DAILY" ? String(data.dailyMode || "ALL_DAYS") : null;
   const monthDays = days("monthDays");
@@ -15,6 +17,7 @@ export function routineScheduleKey(type: string, value: unknown) {
 
 export function routineScheduleLabel(type: string, value: unknown) {
   const data = value && typeof value === "object" ? value as Schedule : {};
+  if(type==="MONTHLY"&&data.reportPolicy===REPORT_POLICY&&validReportCluster(data.reportCluster))return `Cluster ${data.reportCluster} · mensal · dia ${reportDeadlineDay[data.reportCluster]} · ${String(data.dueTime||"18:00")}`;
   if(type==="DAILY"&&Number(data.interval)===15)return `Quinzenal · a cada 15 dias · ${String(data.dueTime||"18:00")}`;
   const names = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
   const weekdays = Array.isArray(data.weekdays) ? [...new Set(data.weekdays as number[])].sort().map(day=>names[day]).join(", ") : "";

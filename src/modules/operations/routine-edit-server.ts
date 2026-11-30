@@ -1,3 +1,5 @@
+import {reportRoutine,reportRoutineSchedule,validReportCluster} from "./report-routine";
+import {defaultReportOwner} from "./report-routine-server";
 import {managerRoutine} from "./manager-owner";
 import {defaultClientManager} from "./manager-owner-server";
 import {reassignRoutine} from "./routine-reassign-server";
@@ -32,7 +34,14 @@ export async function editRoutine(member: Member, id: string, input: RoutineEdit
     if (!configuration) throw new OperationTimerError("Rotina não encontrada.", 404);
     if (configuration.updatedAt.toISOString() !== input.expectedUpdatedAt) throw new OperationTimerError("A rotina mudou. Reabra a edição para conferir os dados atuais.", 409);
     if(await routineClientSuspended(tx,member.organizationId,configuration.clientId))throw new OperationTimerError("Reative as rotinas deste cliente antes de alterar a programação.",409);
-    const responsibleId = managerRoutine(configuration.process.name)?input.responsibleId||await defaultClientManager(tx,member.organizationId,configuration.client):await inheritedOwner(tx,configuration.clientId,configuration.process.name,true) || input.responsibleId || responsibleForProcess(configuration.client, configuration.process);
+    const report=reportRoutine(configuration.process.name);
+    if(report){
+      const saved=(configuration.recurrenceData||{}) as {startDate?:string;reportCluster?:unknown};
+      const cluster=input.recurrenceData.reportCluster|| (validReportCluster(saved.reportCluster)?saved.reportCluster:configuration.client.cluster);
+      if(!validReportCluster(cluster))throw new OperationTimerError("Selecione o cluster do envio.",400);
+      input={...input,...reportRoutineSchedule(cluster,saved.startDate||operationToday(),input.recurrenceData.dueTime)};
+    }
+    const responsibleId = report?input.responsibleId||await defaultReportOwner(tx,member.organizationId,configuration.clientId):managerRoutine(configuration.process.name)?input.responsibleId||await defaultClientManager(tx,member.organizationId,configuration.client):await inheritedOwner(tx,configuration.clientId,configuration.process.name,true) || input.responsibleId || responsibleForProcess(configuration.client, configuration.process);
     const responsibleChanged = (configuration.responsibleId ?? null) !== responsibleId;
     if (responsibleChanged && responsibleId) {
       await tx.$queryRaw`SELECT "userId" FROM "OrganizationMember" WHERE "organizationId"=${member.organizationId} AND "userId"=${responsibleId} FOR SHARE`;
@@ -56,7 +65,7 @@ export async function editRoutine(member: Member, id: string, input: RoutineEdit
       const day = (activity.occurrenceDate||activity.scheduledDate)!.toISOString().slice(0, 10), dueAt = dates.get(day);
       if (!untouchedRoutineActivity(activity) || activity.deletedAt && activity.deletionReason !== ROUTINE_EDIT_REMOVAL) { preserved++; continue; }
       if (dueAt) {
-        await tx.operationActivity.update({ where: { id: activity.id }, data: { ...(!responsibleChanged ? { responsibleId } : {}), team:operationClientTeam(configuration.client)||team, priority: routinePriority(configuration.process.name,input.priority) as typeof input.priority, dueAt, deletedAt: null, deletedById: null, deletionReason: null } }); updated++;
+        await tx.operationActivity.update({ where: { id: activity.id }, data: { ...(!responsibleChanged ? { responsibleId } : {}), team:operationClientTeam(configuration.client)||team, priority: routinePriority(configuration.process.name,input.priority) as typeof input.priority, ...(report&&input.recurrenceData.reportCluster?{clientCluster:input.recurrenceData.reportCluster}:{}), dueAt, deletedAt: null, deletedById: null, deletionReason: null } }); updated++;
         await tx.operationEvent.create({ data: { activityId: activity.id, userId: member.userId, type: "STATUS_CHANGED", message: "Programação atualizada pela edição da rotina.", metadata: { routineId: id, action: "EDIT_ROUTINE" } } });
       } else if (!activity.deletedAt) {
         await tx.operationActivity.update({ where: { id: activity.id }, data: { deletedAt: new Date(), deletedById: member.userId, deletionReason: ROUTINE_EDIT_REMOVAL } }); removed++;
@@ -66,7 +75,7 @@ export async function editRoutine(member: Member, id: string, input: RoutineEdit
     for (const [day, dueAt] of dates) {
       if (existing.has(day)) continue;
       const scheduledDate = new Date(day + "T00:00:00Z"), process = configuration.process;
-      const data: Prisma.OperationActivityUncheckedCreateInput = { organizationId: member.organizationId, clientId: configuration.clientId, processId: configuration.processId, clientProcessId: id, responsibleId, team:operationClientTeam(configuration.client)||team, scheduledDate, occurrenceDate:scheduledDate, title: process.name, department: process.department, description: process.description, dueAt, legalDate: scheduledDate, competence: day.slice(0, 7), subjectToFine: process.subjectToFine, priority:routinePriority(configuration.process.name,input.priority) as typeof input.priority, clientCluster: configuration.client.cluster, checklistItems: { create: process.checklistTemplates.map(item => ({ templateId: item.id, title: item.title, description: item.description, mandatory: item.mandatory, requiresComment: item.requiresComment, requiresAttachment: item.requiresAttachment, allowedFileTypes: item.allowedFileTypes, allowDisregard: item.allowDisregard, position: item.position })) }, events: { create: { userId: member.userId, type: "CREATED", message: "Atividade gerada pela edição da rotina." } } };
+      const data: Prisma.OperationActivityUncheckedCreateInput = { organizationId: member.organizationId, clientId: configuration.clientId, processId: configuration.processId, clientProcessId: id, responsibleId, team:operationClientTeam(configuration.client)||team, scheduledDate, occurrenceDate:scheduledDate, title: process.name, department: process.department, description: process.description, dueAt, legalDate: scheduledDate, competence: day.slice(0, 7), subjectToFine: process.subjectToFine, priority:routinePriority(configuration.process.name,input.priority) as typeof input.priority, clientCluster: report&&input.recurrenceData.reportCluster?input.recurrenceData.reportCluster:configuration.client.cluster, checklistItems: { create: process.checklistTemplates.map(item => ({ templateId: item.id, title: item.title, description: item.description, mandatory: item.mandatory, requiresComment: item.requiresComment, requiresAttachment: item.requiresAttachment, allowedFileTypes: item.allowedFileTypes, allowDisregard: item.allowDisregard, position: item.position })) }, events: { create: { userId: member.userId, type: "CREATED", message: "Atividade gerada pela edição da rotina." } } };
       await tx.operationActivity.create({ data }); created++;
     }
     const transfer = responsibleChanged ? await reassignRoutine(tx, member, id, responsibleId) : { transferred: 0, pausedTimers: 0 };

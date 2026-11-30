@@ -1,3 +1,5 @@
+import {reportRoutine,reportRoutineSchedule,validReportCluster} from "@/modules/operations/report-routine";
+import {defaultReportOwner} from "@/modules/operations/report-routine-server";
 import {managerRoutine} from "@/modules/operations/manager-owner";
 import {defaultClientManager} from "@/modules/operations/manager-owner-server";
 import {inheritedOwner,propagateRoutineOwner} from "@/modules/operations/routine-ownership-server";
@@ -34,6 +36,19 @@ export async function POST(request: Request) {
     const processId = String(body.processId || "");
     if (!clientId || !processId) return NextResponse.json({ error: "Selecione cliente e processo." }, { status: 400 });
 
+    const [client, process] = await Promise.all([
+      prisma.client.findFirst({ where: { id: clientId, organizationId: member.organizationId } }),
+      prisma.operationProcess.findFirst({ where: { id: processId, organizationId: member.organizationId } }),
+    ]);
+    if (!client || !process) return NextResponse.json({ error: "Cliente ou processo não encontrado." }, { status: 404 });
+    const report=reportRoutine(process.name);
+    if(report){
+      const supplied=(body.recurrenceData as {reportCluster?:unknown}|undefined)?.reportCluster;
+      if(supplied!==undefined&&!validReportCluster(supplied))return NextResponse.json({error:"Selecione um cluster A, B ou C."},{status:400});
+      const cluster=validReportCluster(supplied)?supplied:client.cluster;
+      if(!validReportCluster(cluster))return NextResponse.json({error:"Selecione o cluster do envio."},{status:400});
+      Object.assign(body,reportRoutineSchedule(cluster,brazilDay()));
+    }
     const recurrence=body.recurrenceData as {weekdays?:unknown;monthDays?:unknown;startDate?:string;endDate?:string;dailyMode?:string;interval?:number}|undefined;
     if(recurrence?.startDate!==undefined||body.recurrenceType==="MONTHLY"||body.recurrenceType==="DAILY"&&Number(recurrence?.interval)===15){
       try{operationDayRange(recurrence?.startDate as string);}catch{return NextResponse.json({error:"Selecione uma data de início válida para a rotina."},{status:400});}
@@ -45,11 +60,7 @@ export async function POST(request: Request) {
       const responsible=await prisma.organizationMember.findFirst({where:{userId:body.responsibleId,organizationId:member.organizationId,role:{not:"CLIENT"}},select:{userId:true}});
       if(!responsible)return NextResponse.json({error:"Responsável não encontrado nesta organização."},{status:400});
     }
-    const [client, process] = await Promise.all([
-      prisma.client.findFirst({ where: { id: clientId, organizationId: member.organizationId } }),
-      prisma.operationProcess.findFirst({ where: { id: processId, organizationId: member.organizationId } }),
-    ]);
-    if (!client || !process) return NextResponse.json({ error: "Cliente ou processo não encontrado." }, { status: 404 });
+
 
     const type = typeof body.recurrenceType === "string" ? body.recurrenceType : "ONCE";
     if (!["ONCE","DAILY","WEEKLY","MONTHLY","CUSTOM"].includes(type)) return NextResponse.json({error:"Recorrência inválida."},{status:400});
@@ -62,7 +73,7 @@ export async function POST(request: Request) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${member.organizationId + ":" + clientId + ":" + processId}))`;
       if(await routineClientSuspended(tx,member.organizationId,clientId))throw new OperationTimerError("Reative as rotinas deste cliente antes de marcar atividades.",409);
       const chosen=typeof body.responsibleId === "string" && body.responsibleId ? body.responsibleId : null;
-      const responsibleId=managerRoutine(process.name)?chosen||await defaultClientManager(tx,member.organizationId,client):await inheritedOwner(tx,clientId,process.name,true)||chosen;
+      const responsibleId=report?chosen||await defaultReportOwner(tx,member.organizationId,clientId):managerRoutine(process.name)?chosen||await defaultClientManager(tx,member.organizationId,client):await inheritedOwner(tx,clientId,process.name,true)||chosen;
       const existing = await tx.operationClientProcess.findMany({where:{clientId,processId,active:true,client:{organizationId:member.organizationId}},orderBy:{createdAt:"asc"}});
       if (resume) {
         const configuration = existing.find(row => row.id === resume);
@@ -72,6 +83,7 @@ export async function POST(request: Request) {
       const key = routineScheduleKey(type, body.recurrenceData);
       const same = existing.find(row => routineScheduleKey(row.recurrenceType,row.recurrenceData) === key);
       if (same) return {configuration:same,skipped:true};
+      if(report&&existing.length)throw new OperationTimerError("Este cliente já possui uma rotina de envio. Edite a rotina existente para ajustar o cluster.",409);
       const configuration = await tx.operationClientProcess.create({data:{
         clientId,processId,
         responsibleId,

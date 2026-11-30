@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-const m = vi.hoisted(() => ({ assignments:vi.fn(),bulkUpdate:vi.fn(),running:vi.fn(),stop:vi.fn(),events:vi.fn(),tx: vi.fn(), lock: vi.fn(), config: vi.fn(), others: vi.fn(), updateConfig: vi.fn(), activities: vi.fn(), update: vi.fn(), create: vi.fn(), holidays: vi.fn(), event: vi.fn(), member: vi.fn(),manager:vi.fn() }));
+const m = vi.hoisted(() => ({ assignments:vi.fn(),bulkUpdate:vi.fn(),running:vi.fn(),stop:vi.fn(),events:vi.fn(),tx: vi.fn(), lock: vi.fn(), config: vi.fn(), others: vi.fn(), updateConfig: vi.fn(), activities: vi.fn(), update: vi.fn(), create: vi.fn(), holidays: vi.fn(), event: vi.fn(), member: vi.fn(),manager:vi.fn(),reportOwner:vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: m.tx, organizationMember: { findFirst: m.member } } }));
 vi.mock("./auth", () => ({ canManageOperations: (role: string) => ["MASTER", "ADMIN", "MANAGER"].includes(role) }));
 vi.mock("./team-catalog", () => ({ operationTeamCatalog: async () => ({ options: ["Equipe A"] }) }));
 vi.mock("./manager-owner-server",()=>({defaultClientManager:m.manager}));
+vi.mock("./report-routine-server",()=>({defaultReportOwner:m.reportOwner}));
 import { editRoutine } from "./routine-edit-server";
 import { ROUTINE_EDIT_REMOVAL } from "./routine-edit-plan";
 import type { RoutineEdit } from "./edit-model";
@@ -12,7 +13,7 @@ const member = { userId: "manager", organizationId: "org", role: "MANAGER", canE
 const input: RoutineEdit = { expectedUpdatedAt: "2026-11-23T12:00:00.000Z", responsibleId: null, team: null, priority: "MEDIUM", notifyClient: true, auditEnabled: false, recurrenceType: "ONCE", recurrenceData: { startDate: "2026-11-24", endDate: null, dueTime: "18:00", interval: 1, weekdays: [], monthDays: [], dailyMode: "ALL_DAYS", holidayBehavior: "KEEP" } };
 const row = (id: string, day = "2026-11-23") => ({ id, scheduledDate: new Date(day + "T00:00:00Z"), status: "OPEN", deletedAt: null, deletionReason: null, disregardReview: null, timeEntries: [], comments: [], attachments: [], checklistItems: [] });
 beforeEach(() => {
-  vi.resetAllMocks();m.manager.mockResolvedValue("pedro"); m.lock.mockResolvedValue([]); m.assignments.mockResolvedValue([]);m.running.mockResolvedValue([]);m.stop.mockResolvedValue({count:1});m.bulkUpdate.mockResolvedValue({count:0});vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-23T15:00:00Z"));
+  vi.resetAllMocks();m.manager.mockResolvedValue("pedro");m.reportOwner.mockResolvedValue("auditor"); m.lock.mockResolvedValue([]); m.assignments.mockResolvedValue([]);m.running.mockResolvedValue([]);m.stop.mockResolvedValue({count:1});m.bulkUpdate.mockResolvedValue({count:0});vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-23T15:00:00Z"));
   m.config.mockResolvedValue({ id: "routine", responsibleId:null, updatedAt: new Date(input.expectedUpdatedAt), clientId: "client", processId: "process", client: { cluster: "A" }, process: { name: "Conciliação", department: "Financeiro", description: null, subjectToFine: false, checklistTemplates: [] } });
   m.others.mockResolvedValue([]); m.activities.mockResolvedValue([]); m.holidays.mockResolvedValue([]); m.member.mockResolvedValue({ id: "operator-member" });
   m.tx.mockImplementation(async run => run({ organizationMember:{findFirst:m.member}, $executeRaw: m.lock, $queryRaw: m.lock, operationClientProcess: { findFirst: m.config, findMany: m.others, update: m.updateConfig }, operationActivity: { findMany: (args:{where:{scheduledDate?:unknown;OR?:unknown}})=>(args.where.scheduledDate||args.where.OR)?m.activities(args):m.assignments(args), update: m.update, updateMany:m.bulkUpdate, create: m.create }, operationTimeEntry:{findMany:m.running,updateMany:m.stop}, operationHoliday: { findMany: m.holidays }, operationEvent: { create: m.event,createMany:m.events } }));
@@ -77,4 +78,13 @@ it('preserves an individually rescheduled occurrence when editing the routine, u
 });
 it('allows an override on management routines and restores the client manager when cleared',async()=>{
  const configuration=await m.config();m.config.mockResolvedValue({...configuration,process:{...configuration.process,name:'Auditoria Mensal'}});await editRoutine(member,'routine',{...input,responsibleId:'manual'});expect(m.updateConfig.mock.lastCall![0].data.responsibleId).toBe('manual');expect(m.manager).not.toHaveBeenCalled();await editRoutine(member,'routine',input);expect(m.updateConfig.mock.lastCall![0].data.responsibleId).toBe('pedro');
+});
+
+it('normalizes report schedules while preserving worked, completed and manually rescheduled tasks and allowing owner overrides',async()=>{
+ const cfg=await m.config();m.config.mockResolvedValue({...cfg,responsibleId:'auditor',recurrenceData:{startDate:'2026-11-01'},process:{...cfg.process,name:'Envio de Relatório'}});
+ m.activities.mockResolvedValue([{...row('worked','2026-11-25'),timeEntries:[{id:'time'}]},{...row('finished','2026-11-26'),status:'COMPLETED'},{...row('manual-date','2026-11-27'),rescheduledAt:new Date()}]);
+ const result=await editRoutine(member,'routine',{...input,responsibleId:'auditor',recurrenceData:{...input.recurrenceData,reportCluster:'B'}});
+ expect(result).toMatchObject({preserved:3,removed:0});expect(m.update).not.toHaveBeenCalled();expect(m.updateConfig.mock.lastCall![0].data).toMatchObject({responsibleId:'auditor',recurrenceType:'MONTHLY',recurrenceData:{monthDays:[6],interval:1,reportCluster:'B'}});
+ await editRoutine(member,'routine',{...input,responsibleId:'override'});expect(m.updateConfig.mock.lastCall![0].data.responsibleId).toBe('override');expect(m.reportOwner).not.toHaveBeenCalled();
+ await editRoutine(member,'routine',input);expect(m.updateConfig.mock.lastCall![0].data.responsibleId).toBe('auditor');expect(m.reportOwner).toHaveBeenCalled();expect(m.manager).not.toHaveBeenCalled();
 });

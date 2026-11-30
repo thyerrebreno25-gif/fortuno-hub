@@ -1,10 +1,11 @@
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
-const m=vi.hoisted(()=>({configuration:vi.fn(),live:vi.fn(),existing:vi.fn(),old:vi.fn(),update:vi.fn(),create:vi.fn(),lock:vi.fn(),owner:vi.fn(),suspended:vi.fn(),event:vi.fn(),manager:vi.fn()}));
+const m=vi.hoisted(()=>({configuration:vi.fn(),live:vi.fn(),existing:vi.fn(),old:vi.fn(),update:vi.fn(),create:vi.fn(),lock:vi.fn(),owner:vi.fn(),suspended:vi.fn(),event:vi.fn(),manager:vi.fn(),reportOwner:vi.fn()}));
 vi.mock("@/lib/prisma",()=>({prisma:{operationClientProcess:{findUnique:m.configuration},operationActivity:{findUnique:m.existing},$transaction:async(fn:(tx:unknown)=>unknown)=>fn({$executeRaw:m.lock,$queryRaw:m.lock,operationClientProcess:{findFirst:m.live},operationActivity:{create:m.create,findUnique:m.old,update:m.update}})}}));
 vi.mock("./activity",()=>({activityInclude:{},createEvent:m.event}));
 vi.mock("./routine-ownership-server",()=>({inheritedOwner:m.owner}));
 vi.mock("./routine-client-state",()=>({routineClientSuspended:m.suspended}));
 vi.mock("./manager-owner-server",()=>({defaultClientManager:m.manager}));
+vi.mock("./report-routine-server",()=>({defaultReportOwner:m.reportOwner}));
 import {generateActivityForConfiguration} from "./recurrence";
 beforeEach(()=>{vi.resetAllMocks();m.manager.mockResolvedValue("pedro");vi.useFakeTimers({toFake:["Date"]});vi.setSystemTime(new Date("2026-11-26T12:00Z"));m.old.mockResolvedValue(null);m.owner.mockResolvedValue(null);m.suspended.mockResolvedValue(false);m.configuration.mockResolvedValue({id:"routine",active:true,recurrenceType:"DAILY",recurrenceData:{},clientId:"client",processId:"process",responsibleId:"operator",client:{organizationId:"org",cluster:"A"},process:{name:"Tarefa",checklistTemplates:[]}});m.existing.mockResolvedValue(null);m.create.mockResolvedValue({id:"new"});});
 afterEach(()=>vi.useRealTimers());
@@ -46,4 +47,9 @@ it('finds a manually moved occurrence by its stable routine date instead of recr
 it('uses the client manager for unassigned management routines but never replaces a configured owner during generation',async()=>{
  m.live.mockResolvedValue({id:'routine'});const configuration=await m.configuration();m.configuration.mockResolvedValue({...configuration,responsibleId:null,process:{...configuration.process,name:'Auditar Contratos'}});await generateActivityForConfiguration('routine',new Date('2026-11-30T12:00Z'),'master',new Set());expect(m.create.mock.lastCall![0].data.responsibleId).toBe('pedro');
  m.create.mockClear();m.manager.mockClear();m.configuration.mockResolvedValue({...configuration,responsibleId:'manual',process:{...configuration.process,name:'Envio de Relatório'}});await generateActivityForConfiguration('routine',new Date('2026-11-30T12:00Z'),'master',new Set());expect(m.create.mock.lastCall![0].data.responsibleId).toBe('manual');expect(m.manager).not.toHaveBeenCalled();
+});
+
+it('generates an unassigned report for its fortnightly auditor, using the selected report cluster rather than the client cluster',async()=>{
+ const configuration=await m.configuration();m.configuration.mockResolvedValue({...configuration,responsibleId:null,recurrenceType:'MONTHLY',recurrenceData:{startDate:'2026-11-01',monthDays:[7],reportCluster:'C'},process:{...configuration.process,name:'Envio de Relatório'}});m.live.mockResolvedValue({id:'routine'});m.reportOwner.mockResolvedValue('auditor');
+ await generateActivityForConfiguration('routine',new Date('2026-12-07T12:00Z'),'master',new Set());expect(m.create.mock.lastCall![0].data).toMatchObject({responsibleId:'auditor',clientCluster:'C',scheduledDate:new Date('2026-12-07T00:00Z')});expect(m.manager).not.toHaveBeenCalled();
 });

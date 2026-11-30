@@ -1,12 +1,13 @@
 vi.mock("@/modules/operations/routine-client-state",()=>({routineClientStates:async()=>[]}));
 vi.mock("server-only",()=>({}));
 import { beforeEach, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ member: vi.fn(), activities: vi.fn(), clients: vi.fn(), processes: vi.fn(), members: vi.fn(), configurations: vi.fn(), count: vi.fn(),manager:vi.fn(),create:vi.fn(),findClient:vi.fn(),findProcess:vi.fn(),findPerson:vi.fn(),event:vi.fn() }));
+const m = vi.hoisted(() => ({ member: vi.fn(), activities: vi.fn(), clients: vi.fn(), processes: vi.fn(), members: vi.fn(), configurations: vi.fn(), count: vi.fn(),manager:vi.fn(),reportOwner:vi.fn(),create:vi.fn(),findClient:vi.fn(),findProcess:vi.fn(),findPerson:vi.fn(),event:vi.fn() }));
 vi.mock("@/modules/operations/auth", () => ({ getOperationMember: m.member }));
 vi.mock("@/modules/operations/team-catalog", () => ({ operationTeamCatalog: async () => ({ values: ["Força Tatica Financeira", "Força Tatitca Financeira", "Elite Do Fluxo"], options: ["Elite do Fluxo", "Força Tática Financeira"] }) }));
 vi.mock("@/lib/prisma", () => ({ prisma: { operationActivity: { findMany: m.activities, count: m.count,create:m.create }, client: { findMany: m.clients,findFirst:m.findClient }, operationProcess: { findMany: m.processes,findFirst:m.findProcess }, organizationMember: { findMany: m.members,findFirst:m.findPerson }, operationClientProcess: { findMany: m.configurations } } }));
 vi.mock("@/modules/operations/manager-owner-server",()=>({defaultClientManager:m.manager,managerClientFields:{id:true,active:true,notionSquad:true,serviceSquad:true,operationLeaderId:true,payableResponsibleId:true,receivableResponsibleId:true,generalResponsibleId:true}}));
 vi.mock("@/modules/operations/activity",()=>({activityInclude:{},createEvent:m.event}));
+vi.mock("@/modules/operations/report-routine-server",()=>({defaultReportOwner:m.reportOwner}));
 import { GET,POST } from "./route";
 beforeEach(() => {
   vi.resetAllMocks();m.manager.mockResolvedValue("pedro");m.findClient.mockResolvedValue({id:"client",operationLeaderId:"pedro",notionSquad:"Equipe 1",cluster:"A"});m.findProcess.mockResolvedValue({id:"process",name:"Auditoria Mensal",department:"Financeiro",defaultPriority:"MEDIUM",subjectToFine:false,checklistTemplates:[]});m.create.mockResolvedValue({id:"activity"});m.findPerson.mockResolvedValue({userId:"manual"}); m.member.mockResolvedValue({ userId: "u", organizationId: "org", role: "MASTER", canEdit: true,user:{name:"Master",email:"master@test"} });
@@ -35,3 +36,10 @@ const create=(responsibleId?:string)=>POST(new Request('https://hub.test/api/ope
 it('defaults a standalone management activity to the client manager and its canonical team',async()=>{expect((await create()).status).toBe(201);expect(m.create.mock.calls[0][0].data).toMatchObject({responsibleId:'pedro',team:'Força Tática Financeira'});expect(m.manager).toHaveBeenCalledWith(expect.anything(),'org',expect.objectContaining({id:'client'}));});
 it('preserves a manually selected member on standalone management tasks',async()=>{expect((await create('manual')).status).toBe(201);expect(m.create.mock.calls[0][0].data.responsibleId).toBe('manual');expect(m.manager).not.toHaveBeenCalled();expect(m.findPerson.mock.calls[0][0].where).toMatchObject({organizationId:'org',userId:'manual',role:{not:'CLIENT'}});});
 it('does not let read-only profiles create tasks or accept a responsible outside the organization',async()=>{m.member.mockResolvedValueOnce({role:'MASTER',canEdit:false});expect((await create()).status).toBe(403);m.findPerson.mockResolvedValueOnce(null);expect((await create('foreign')).status).toBe(400);expect(m.create).not.toHaveBeenCalled();});
+
+it('defaults an individual report task to its auditor and preserves an explicit owner',async()=>{
+ const process=await m.findProcess();m.findProcess.mockResolvedValue({...process,name:'Envio de Relatório'});m.reportOwner.mockResolvedValue('auditor');
+ const request=(responsibleId?:string)=>new Request('https://hub.test/api/operations',{method:'POST',body:JSON.stringify({clientId:'client',processId:'process',responsibleId})});
+ expect((await POST(request())).status).toBe(201);expect(m.create.mock.lastCall![0].data.responsibleId).toBe('auditor');expect(m.manager).not.toHaveBeenCalled();
+ expect((await POST(request('manual'))).status).toBe(201);expect(m.create.mock.lastCall![0].data.responsibleId).toBe('manual');
+});

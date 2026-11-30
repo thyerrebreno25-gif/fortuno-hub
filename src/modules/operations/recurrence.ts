@@ -1,3 +1,4 @@
+import {reportRoutine,validReportCluster} from "./report-routine";
 import {managerRoutine} from "./manager-owner";
 import {operationOccurrenceDay,operationWeekend} from "./business-days";
 import {nextBusinessRoutine,routineOccurrenceDay} from "./routine-calendar";
@@ -10,6 +11,7 @@ import { prisma } from "@/lib/prisma";
 import { activityInclude, createEvent } from "@/modules/operations/activity";
 
 type RecurrenceData = {
+  reportCluster?:string;
   interval?: number;
   weekdays?: number[];
   monthDays?: number[];
@@ -93,7 +95,7 @@ export async function generateActivityForConfiguration(configurationId: string, 
       moved=true;return tx.operationActivity.update({where:{id:old.id},data:{scheduledDate,occurrenceDate:scheduledDate,dueAt:withDueTime(scheduledDate,cfg.dueTime),legalDate:scheduledDate,competence:dateKey(scheduledDate).slice(0,7)},include:activityInclude});
      }
     }
-    return tx.operationActivity.create({data:{organizationId:configuration.client.organizationId,clientId:configuration.clientId,processId:configuration.processId,clientProcessId:configuration.id,responsibleId:managerRoutine(configuration.process.name)?configuration.responsibleId||await defaultClientManager(tx,configuration.client.organizationId,configuration.client):await inheritedOwner(tx,configuration.clientId,configuration.process.name)||configuration.responsibleId || responsibleForProcess(configuration.client, configuration.process),team:operationClientTeam(configuration.client)||canonicalTeam(configuration.team),scheduledDate,occurrenceDate:scheduledDate,title:configuration.process.name,department:configuration.process.department,description:configuration.process.description,dueAt:withDueTime(scheduledDate,cfg.dueTime),legalDate:scheduledDate,competence:dateKey(scheduledDate).slice(0,7),subjectToFine:configuration.process.subjectToFine,priority:routinePriority(configuration.process.name,configuration.priority) as typeof configuration.priority,clientCluster:configuration.client.cluster,checklistItems:{create:configuration.process.checklistTemplates.map(i=>({templateId:i.id,title:i.title,description:i.description,mandatory:i.mandatory,requiresComment:i.requiresComment,requiresAttachment:i.requiresAttachment,allowedFileTypes:i.allowedFileTypes,allowDisregard:i.allowDisregard,position:i.position}))}},include:activityInclude});
+    return tx.operationActivity.create({data:{organizationId:configuration.client.organizationId,clientId:configuration.clientId,processId:configuration.processId,clientProcessId:configuration.id,responsibleId:reportRoutine(configuration.process.name)?configuration.responsibleId||await (await import("./report-routine-server")).defaultReportOwner(tx,configuration.client.organizationId,configuration.clientId):managerRoutine(configuration.process.name)?configuration.responsibleId||await defaultClientManager(tx,configuration.client.organizationId,configuration.client):await inheritedOwner(tx,configuration.clientId,configuration.process.name)||configuration.responsibleId || responsibleForProcess(configuration.client, configuration.process),team:operationClientTeam(configuration.client)||canonicalTeam(configuration.team),scheduledDate,occurrenceDate:scheduledDate,title:configuration.process.name,department:configuration.process.department,description:configuration.process.description,dueAt:withDueTime(scheduledDate,cfg.dueTime),legalDate:scheduledDate,competence:dateKey(scheduledDate).slice(0,7),subjectToFine:configuration.process.subjectToFine,priority:routinePriority(configuration.process.name,configuration.priority) as typeof configuration.priority,clientCluster:reportRoutine(configuration.process.name)&&validReportCluster(cfg.reportCluster)?cfg.reportCluster:configuration.client.cluster,checklistItems:{create:configuration.process.checklistTemplates.map(i=>({templateId:i.id,title:i.title,description:i.description,mandatory:i.mandatory,requiresComment:i.requiresComment,requiresAttachment:i.requiresAttachment,allowedFileTypes:i.allowedFileTypes,allowDisregard:i.allowDisregard,position:i.position}))}},include:activityInclude});
    },{maxWait:10000,timeout:60000});
    if(!activity)return null;
   } catch(error) {
