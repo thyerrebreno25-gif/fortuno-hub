@@ -1462,6 +1462,8 @@ model OperationActivity {
   responsibleId     String?
   team              String?
   scheduledDate     DateTime?
+  occurrenceDate    DateTime?
+  rescheduledAt     DateTime?
   title             String
   department        String
   description       String?
@@ -1496,7 +1498,7 @@ model OperationActivity {
   attachments    OperationAttachment[]
   events         OperationEvent[]
 
-  @@unique([clientProcessId, scheduledDate])
+  @@unique([clientProcessId, occurrenceDate])
   @@index([organizationId, status, dueAt])
   @@index([clientId, createdAt])
   @@index([responsibleId, status])

@@ -18,7 +18,7 @@ async function eligibleRoles(organizationId:string,roles:Member["role"][]){
 }
 export async function previewActivityTransfer(member:Member,ids:string[]){
  requireActivityTransfer(member);
- const activities=await prisma.operationActivity.findMany({where:transferActivityScope(member,ids),select:{id:true,title:true,status:true,updatedAt:true,client:{select:{name:true}},responsibleId:true,responsible:{select:{name:true,email:true}}},orderBy:[{client:{name:"asc"}},{title:"asc"},{id:"asc"}]});
+ const activities=await prisma.operationActivity.findMany({where:transferActivityScope(member,ids),select:{id:true,title:true,status:true,scheduledDate:true,dueAt:true,updatedAt:true,client:{select:{name:true}},responsibleId:true,responsible:{select:{name:true,email:true}}},orderBy:[{client:{name:"asc"}},{title:"asc"},{id:"asc"}]});
  if(activities.length!==ids.length)throw new OperationTimerError("Uma atividade não está mais disponível para transferência ou não pertence a você. Atualize a seleção.",409);
  const members=await prisma.organizationMember.findMany({where:{organizationId:member.organizationId,role:{not:"CLIENT"}},select:{role:true,user:{select:{id:true,name:true,email:true}}},orderBy:{user:{name:"asc"}}});
  const roles=await eligibleRoles(member.organizationId,members.map(item=>item.role));

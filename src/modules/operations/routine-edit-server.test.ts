@@ -14,7 +14,7 @@ beforeEach(() => {
   vi.resetAllMocks(); m.lock.mockResolvedValue([]); m.assignments.mockResolvedValue([]);m.running.mockResolvedValue([]);m.stop.mockResolvedValue({count:1});m.bulkUpdate.mockResolvedValue({count:0});vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-23T15:00:00Z"));
   m.config.mockResolvedValue({ id: "routine", responsibleId:null, updatedAt: new Date(input.expectedUpdatedAt), clientId: "client", processId: "process", client: { cluster: "A" }, process: { name: "Conciliação", department: "Financeiro", description: null, subjectToFine: false, checklistTemplates: [] } });
   m.others.mockResolvedValue([]); m.activities.mockResolvedValue([]); m.holidays.mockResolvedValue([]); m.member.mockResolvedValue({ id: "operator-member" });
-  m.tx.mockImplementation(async run => run({ organizationMember:{findFirst:m.member}, $executeRaw: m.lock, $queryRaw: m.lock, operationClientProcess: { findFirst: m.config, findMany: m.others, update: m.updateConfig }, operationActivity: { findMany: (args:{where:{scheduledDate?:unknown}})=>args.where.scheduledDate?m.activities(args):m.assignments(args), update: m.update, updateMany:m.bulkUpdate, create: m.create }, operationTimeEntry:{findMany:m.running,updateMany:m.stop}, operationHoliday: { findMany: m.holidays }, operationEvent: { create: m.event,createMany:m.events } }));
+  m.tx.mockImplementation(async run => run({ organizationMember:{findFirst:m.member}, $executeRaw: m.lock, $queryRaw: m.lock, operationClientProcess: { findFirst: m.config, findMany: m.others, update: m.updateConfig }, operationActivity: { findMany: (args:{where:{scheduledDate?:unknown;OR?:unknown}})=>(args.where.scheduledDate||args.where.OR)?m.activities(args):m.assignments(args), update: m.update, updateMany:m.bulkUpdate, create: m.create }, operationTimeEntry:{findMany:m.running,updateMany:m.stop}, operationHoliday: { findMany: m.holidays }, operationEvent: { create: m.event,createMany:m.events } }));
 });
 afterEach(() => vi.useRealTimers());
 it("removes only untouched future dates and preserves completed or worked tasks when rescheduling", async () => {
@@ -22,7 +22,7 @@ it("removes only untouched future dates and preserves completed or worked tasks 
   expect(await editRoutine(member, "routine", input)).toEqual({ updated: 0, removed: 1, created: 1, preserved: 2, transferred:0, pausedTimers:0 });
   expect(m.update.mock.calls[0][0]).toMatchObject({ where: { id: "untouched" }, data: { deletionReason: ROUTINE_EDIT_REMOVAL } });
   expect(m.create.mock.calls[0][0].data).toMatchObject({ clientProcessId: "routine", organizationId: "org", scheduledDate: new Date("2026-11-24T00:00:00Z"), dueAt: new Date("2026-11-24T21:00:00Z") });
-  expect(m.activities.mock.calls[0][0].where).toMatchObject({ clientProcessId: "routine", organizationId: "org", scheduledDate: { gte: new Date("2026-11-23T00:00:00Z") } });
+  expect(m.activities.mock.calls[0][0].where).toMatchObject({ clientProcessId: "routine", organizationId: "org", OR:[{scheduledDate:{gte:new Date("2026-11-23T00:00:00Z")}},{occurrenceDate:{gte:new Date("2026-11-23T00:00:00Z")}}] });
 });
 it("never resurrects manually deleted activities but can restore a day removed by a previous schedule edit", async () => {
   m.activities.mockResolvedValue([{ ...row("manual", "2026-11-24"), deletedAt: new Date(), deletionReason: "Exclusão manual" }]);
@@ -69,4 +69,8 @@ it("rejects an incomplete ownership update so the routine edit rolls back atomic
 it("revalidates the new responsible inside the transaction before transferring any task",async()=>{
  m.member.mockResolvedValueOnce({id:"membership"}).mockResolvedValueOnce(null);
  await expect(editRoutine(member,"routine",{...input,responsibleId:"new"})).rejects.toMatchObject({status:409});expect(m.bulkUpdate).not.toHaveBeenCalled();expect(m.updateConfig).not.toHaveBeenCalled();
+});
+it('preserves an individually rescheduled occurrence when editing the routine, using its original key without creating it again',async()=>{
+ m.activities.mockResolvedValue([{...row('moved','2026-11-25'),occurrenceDate:new Date('2026-11-24T00:00Z'),rescheduledAt:new Date()}]);
+ expect(await editRoutine(member,'routine',input)).toMatchObject({preserved:1,created:0,updated:0,removed:0});expect(m.update).not.toHaveBeenCalled();expect(m.create).not.toHaveBeenCalled();
 });

@@ -1,9 +1,10 @@
 import {beforeEach,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
-const m=vi.hoisted(()=>({member:vi.fn(),preview:vi.fn(),transfer:vi.fn()}));
+const m=vi.hoisted(()=>({member:vi.fn(),preview:vi.fn(),transfer:vi.fn(),reschedule:vi.fn()}));
 vi.mock("@/lib/prisma",()=>({prisma:{}}));
 vi.mock("@/modules/operations/auth",()=>({getOperationMember:m.member,canManageOperations:(role:string)=>["MASTER","ADMIN","MANAGER"].includes(role)}));
 vi.mock("@/modules/operations/transfer-server",async original=>({...await original<typeof import("@/modules/operations/transfer-server")>(),previewActivityTransfer:m.preview,transferActivities:m.transfer}));
+vi.mock("@/modules/operations/reschedule-server",()=>({rescheduleActivities:m.reschedule}));
 import {POST} from "./route";
 const member={organizationId:"org",userId:"operator",role:"OPERATOR",canEdit:true};
 const preview={action:"preview",activityIds:["a"]};
@@ -20,3 +21,6 @@ it("requires a valid unique reviewed snapshot and forwards confirmation to the a
  const body={action:"confirm",responsibleId:"next",reason:"",activities:[{id:"a",updatedAt:"2026-11-18T15:00:00.000Z"}]};expect(await (await post(body)).json()).toEqual({transferredIds:["a"],unchanged:0,pausedTimers:1});expect(m.transfer).toHaveBeenCalledWith(member,body);
 });
 it("does not expose internal database errors",async()=>{m.preview.mockRejectedValue(new Error("private database detail"));const response=await post(preview);expect(response.status).toBe(500);expect(JSON.stringify(await response.json())).not.toContain("private");});
+it('routes date changes separately from ownership transfers using the authenticated scope',async()=>{
+ const body={action:'reschedule',day:'2026-12-01',reason:'',activities:[{id:'a',updatedAt:'2026-11-30T12:00:00.000Z'}]};m.reschedule.mockResolvedValue({rescheduledIds:['a'],unchanged:0,pausedTimers:0});expect(await (await post(body)).json()).toEqual({rescheduledIds:['a'],unchanged:0,pausedTimers:0});expect(m.reschedule).toHaveBeenCalledWith(member,body);expect(m.transfer).not.toHaveBeenCalled();expect((await post({...body,day:'2026-02-30'})).status).toBe(400);expect((await post({...body,responsibleId:'other'})).status).toBe(400);
+});

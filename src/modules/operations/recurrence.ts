@@ -70,7 +70,7 @@ export async function generateActivityForConfiguration(configurationId: string, 
   const holidays=preloadedHolidays||await holidaySet(configuration.client.organizationId,addDays(sourceDate,-10),addDays(sourceDate,10));
   const scheduledDate=adjustedDate(configuration.recurrenceType,cfg,startOfDay(sourceDate),holidays);
   if(!scheduledDate||dateKey(scheduledDate)<operationToday()||(cfg.startDate&&dateKey(scheduledDate)<cfg.startDate)) return null;
-  const existing=await prisma.operationActivity.findUnique({where:{clientProcessId_scheduledDate:{clientProcessId:configuration.id,scheduledDate}}});
+  const existing=await prisma.operationActivity.findUnique({where:{clientProcessId_occurrenceDate:{clientProcessId:configuration.id,occurrenceDate:scheduledDate}}});
   if(existing) return prisma.operationActivity.findUnique({where:{id:existing.id},include:activityInclude});
 
   let activity;let moved=false;let preserved=false;
@@ -86,18 +86,18 @@ export async function generateActivityForConfiguration(configurationId: string, 
     const oldDay=nextBusinessRoutine(configuration.recurrenceType,cfg)?operationOccurrenceDay(dateKey(sourceDate),holidays):null;
     if(oldDay&&oldDay!==dateKey(scheduledDate)){
      await tx.$queryRaw`SELECT id FROM "OperationActivity" WHERE "clientProcessId"=${configuration.id} AND "organizationId"=${configuration.client.organizationId} AND "scheduledDate"=${new Date(oldDay+"T00:00Z")} FOR UPDATE`;
-     const old=await tx.operationActivity.findUnique({where:{clientProcessId_scheduledDate:{clientProcessId:configuration.id,scheduledDate:new Date(oldDay+"T00:00Z")}},include:activityInclude});
+     const old=await tx.operationActivity.findUnique({where:{clientProcessId_occurrenceDate:{clientProcessId:configuration.id,occurrenceDate:new Date(oldDay+"T00:00Z")}},include:activityInclude});
      if(old){
       if(old.deletedAt||oldDay<operationToday()||!untouchedRoutineActivity(old)){preserved=true;return old;}
-      moved=true;return tx.operationActivity.update({where:{id:old.id},data:{scheduledDate,dueAt:withDueTime(scheduledDate,cfg.dueTime),legalDate:scheduledDate,competence:dateKey(scheduledDate).slice(0,7)},include:activityInclude});
+      moved=true;return tx.operationActivity.update({where:{id:old.id},data:{scheduledDate,occurrenceDate:scheduledDate,dueAt:withDueTime(scheduledDate,cfg.dueTime),legalDate:scheduledDate,competence:dateKey(scheduledDate).slice(0,7)},include:activityInclude});
      }
     }
-    return tx.operationActivity.create({data:{organizationId:configuration.client.organizationId,clientId:configuration.clientId,processId:configuration.processId,clientProcessId:configuration.id,responsibleId:await inheritedOwner(tx,configuration.clientId,configuration.process.name)||configuration.responsibleId || responsibleForProcess(configuration.client, configuration.process),team:operationClientTeam(configuration.client)||canonicalTeam(configuration.team),scheduledDate,title:configuration.process.name,department:configuration.process.department,description:configuration.process.description,dueAt:withDueTime(scheduledDate,cfg.dueTime),legalDate:scheduledDate,competence:dateKey(scheduledDate).slice(0,7),subjectToFine:configuration.process.subjectToFine,priority:routinePriority(configuration.process.name,configuration.priority) as typeof configuration.priority,clientCluster:configuration.client.cluster,checklistItems:{create:configuration.process.checklistTemplates.map(i=>({templateId:i.id,title:i.title,description:i.description,mandatory:i.mandatory,requiresComment:i.requiresComment,requiresAttachment:i.requiresAttachment,allowedFileTypes:i.allowedFileTypes,allowDisregard:i.allowDisregard,position:i.position}))}},include:activityInclude});
+    return tx.operationActivity.create({data:{organizationId:configuration.client.organizationId,clientId:configuration.clientId,processId:configuration.processId,clientProcessId:configuration.id,responsibleId:await inheritedOwner(tx,configuration.clientId,configuration.process.name)||configuration.responsibleId || responsibleForProcess(configuration.client, configuration.process),team:operationClientTeam(configuration.client)||canonicalTeam(configuration.team),scheduledDate,occurrenceDate:scheduledDate,title:configuration.process.name,department:configuration.process.department,description:configuration.process.description,dueAt:withDueTime(scheduledDate,cfg.dueTime),legalDate:scheduledDate,competence:dateKey(scheduledDate).slice(0,7),subjectToFine:configuration.process.subjectToFine,priority:routinePriority(configuration.process.name,configuration.priority) as typeof configuration.priority,clientCluster:configuration.client.cluster,checklistItems:{create:configuration.process.checklistTemplates.map(i=>({templateId:i.id,title:i.title,description:i.description,mandatory:i.mandatory,requiresComment:i.requiresComment,requiresAttachment:i.requiresAttachment,allowedFileTypes:i.allowedFileTypes,allowDisregard:i.allowDisregard,position:i.position}))}},include:activityInclude});
    },{maxWait:10000,timeout:60000});
    if(!activity)return null;
   } catch(error) {
     if((error as {code?:string})?.code!=="P2002") throw error;
-    activity=await prisma.operationActivity.findUnique({where:{clientProcessId_scheduledDate:{clientProcessId:configuration.id,scheduledDate}},include:activityInclude});
+    activity=await prisma.operationActivity.findUnique({where:{clientProcessId_occurrenceDate:{clientProcessId:configuration.id,occurrenceDate:scheduledDate}},include:activityInclude});
     if(!activity) throw error;
   }
   const userId=actorUserId||configuration.responsibleId; if(userId&&!preserved) await createEvent(activity.id,userId,moved?"STATUS_CHANGED":"CREATED",moved?"Data da atividade ajustada para o próximo dia útil.":"Atividade gerada automaticamente pela recorrência.",{configurationId:configuration.id,sourceDate:dateKey(sourceDate),scheduledDate:dateKey(scheduledDate)});
@@ -112,7 +112,7 @@ export async function generateActivitiesRange(from: Date, to: Date, organization
    for(let d=addDays(from,nextBusinessRoutine(c.recurrenceType,cfg)?-370:0);d<=startOfDay(to);d=addDays(d,1)){
     if(!matchesRecurrence(c.recurrenceType,cfg,d)){skipped++;continue;}
     const scheduledDate=adjustedDate(c.recurrenceType,cfg,d,holidays);if(!scheduledDate||scheduledDate<startOfDay(from)){skipped++;continue;}
-    const before=await prisma.operationActivity.count({where:{clientProcessId:c.id,scheduledDate}});
+    const before=await prisma.operationActivity.count({where:{clientProcessId:c.id,occurrenceDate:scheduledDate}});
     const result=await generateActivityForConfiguration(c.id,d,actorUserId,holidays);if(result&&!before)created++;else skipped++;
    }
   }

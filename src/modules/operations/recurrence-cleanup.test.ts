@@ -1,11 +1,12 @@
-import {beforeEach,expect,it,vi} from "vitest";
+import {afterEach,beforeEach,expect,it,vi} from "vitest";
 const m=vi.hoisted(()=>({configuration:vi.fn(),live:vi.fn(),existing:vi.fn(),old:vi.fn(),update:vi.fn(),create:vi.fn(),lock:vi.fn(),owner:vi.fn(),suspended:vi.fn(),event:vi.fn()}));
 vi.mock("@/lib/prisma",()=>({prisma:{operationClientProcess:{findUnique:m.configuration},operationActivity:{findUnique:m.existing},$transaction:async(fn:(tx:unknown)=>unknown)=>fn({$executeRaw:m.lock,$queryRaw:m.lock,operationClientProcess:{findFirst:m.live},operationActivity:{create:m.create,findUnique:m.old,update:m.update}})}}));
 vi.mock("./activity",()=>({activityInclude:{},createEvent:m.event}));
 vi.mock("./routine-ownership-server",()=>({inheritedOwner:m.owner}));
 vi.mock("./routine-client-state",()=>({routineClientSuspended:m.suspended}));
 import {generateActivityForConfiguration} from "./recurrence";
-beforeEach(()=>{vi.resetAllMocks();m.old.mockResolvedValue(null);m.owner.mockResolvedValue(null);m.suspended.mockResolvedValue(false);m.configuration.mockResolvedValue({id:"routine",active:true,recurrenceType:"DAILY",recurrenceData:{},clientId:"client",processId:"process",responsibleId:"operator",client:{organizationId:"org",cluster:"A"},process:{name:"Tarefa",checklistTemplates:[]}});m.existing.mockResolvedValue(null);m.create.mockResolvedValue({id:"new"});});
+beforeEach(()=>{vi.resetAllMocks();vi.useFakeTimers({toFake:["Date"]});vi.setSystemTime(new Date("2026-11-26T12:00Z"));m.old.mockResolvedValue(null);m.owner.mockResolvedValue(null);m.suspended.mockResolvedValue(false);m.configuration.mockResolvedValue({id:"routine",active:true,recurrenceType:"DAILY",recurrenceData:{},clientId:"client",processId:"process",responsibleId:"operator",client:{organizationId:"org",cluster:"A"},process:{name:"Tarefa",checklistTemplates:[]}});m.existing.mockResolvedValue(null);m.create.mockResolvedValue({id:"new"});});
+afterEach(()=>vi.useRealTimers());
 it("does not create tomorrow's task from a configuration loaded before cleanup deactivated it",async()=>{m.live.mockResolvedValue(null);expect(await generateActivityForConfiguration("routine",new Date("2026-11-26T12:00Z"),"master",new Set())).toBeNull();expect(m.lock.mock.calls[0][1]).toBe("operations-reset-org");expect(m.create).not.toHaveBeenCalled();expect(m.event).not.toHaveBeenCalled();});
 it("continues normal generation for a configuration still active under the same organization lock",async()=>{m.live.mockResolvedValue({id:"routine"});expect(await generateActivityForConfiguration("routine",new Date("2026-11-26T12:00Z"),"master",new Set())).toEqual({id:"new"});expect(m.live.mock.calls[0][0].where).toEqual({id:"routine",active:true,client:{organizationId:"org"}});expect(m.event).toHaveBeenCalledOnce();});
 it("does not create an unchecked weekday from a generator that kept an old range",async()=>{m.configuration.mockResolvedValue({id:"routine",active:true,recurrenceType:"WEEKLY",recurrenceData:{weekdays:[2]},client:{organizationId:"org"}});expect(await generateActivityForConfiguration("routine",new Date("2026-11-30T12:00Z"),"master",new Set())).toBeNull();expect(m.create).not.toHaveBeenCalled();});
@@ -37,3 +38,7 @@ it("preserves worked or deleted anticipated occurrences and does not recreate th
 });
 
 it("blocks generation for a suspended client and inherits the live primary owner",async()=>{m.live.mockResolvedValue({id:"routine"});m.suspended.mockResolvedValueOnce(true);expect(await generateActivityForConfiguration("routine",new Date("2026-11-26T12:00Z"),"master",new Set())).toBeNull();expect(m.create).not.toHaveBeenCalled();m.owner.mockResolvedValue("reconciliation-owner");await generateActivityForConfiguration("routine",new Date("2026-11-26T12:00Z"),"master",new Set());expect(m.create.mock.calls[0][0].data.responsibleId).toBe("reconciliation-owner");});
+it('finds a manually moved occurrence by its stable routine date instead of recreating the original task',async()=>{
+ const existing={id:'moved',occurrenceDate:new Date('2026-11-30T00:00Z'),scheduledDate:new Date('2026-12-01T00:00Z'),rescheduledAt:new Date()};m.existing.mockResolvedValue(existing);
+ expect(await generateActivityForConfiguration('routine',new Date('2026-11-30T12:00Z'),'master',new Set())).toEqual(existing);expect(m.existing.mock.calls[0][0].where).toEqual({clientProcessId_occurrenceDate:{clientProcessId:'routine',occurrenceDate:new Date('2026-11-30T00:00Z')}});expect(m.create).not.toHaveBeenCalled();expect(m.event).not.toHaveBeenCalled();
+});
