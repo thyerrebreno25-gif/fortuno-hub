@@ -1,3 +1,6 @@
+import {minutesBetween as elapsedMinutesBetween} from "@/modules/whatsapp/core";
+import {businessMinutesBetween} from "@/modules/whatsapp/business-clock";
+import {serviceCalendar} from "@/modules/whatsapp/business-clock-server";
 import { currentWhatsAppAccount } from "@/modules/whatsapp/account-scope";
 import { unreadCounts, latestConversationDirections } from "@/modules/whatsapp/read-state";
 import { NextResponse } from "next/server";
@@ -9,7 +12,6 @@ import {
 } from "@/modules/atendimento/auth";
 import {
   average,
-  minutesBetween,
   parseWhatsappChannelAddress,
 } from "@/modules/whatsapp/core";
 import { inboxFacets, inboxWhere, searchInboxFilters, type InboxFilters } from "@/modules/whatsapp/inbox-filters";
@@ -130,6 +132,8 @@ export async function GET(request: Request) {
     }),
   ]);
 
+  const calendar=await serviceCalendar(member.organizationId);
+  const minutesBetween=(from:Date|null,to:Date|null)=>businessMinutesBetween(from,to,calendar,null,"round");
   const active = metricTickets.filter(
     (ticket) => !["RESOLVED", "SPAM"].includes(ticket.status),
   );
@@ -170,7 +174,7 @@ export async function GET(request: Request) {
       ),
       averageHandlingMinutes: average(
         metricTickets.map((ticket) =>
-          minutesBetween(ticket.firstResponseAt, ticket.resolvedAt),
+          elapsedMinutesBetween(ticket.firstResponseAt, ticket.resolvedAt),
         ),
       ),
       satisfaction:

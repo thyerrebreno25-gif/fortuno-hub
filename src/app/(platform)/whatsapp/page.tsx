@@ -201,14 +201,13 @@ const statusLabels: Record<string, string> = {
   RESOLVED: "Finalizado",
 };
 
-function formatDate(value: string) {
-  return new Intl.DateTimeFormat("pt-BR", {
+const ticketDateFormatter=new Intl.DateTimeFormat("pt-BR", {
     day: "2-digit",
     month: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-  }).format(new Date(value));
-}
+  });
+function formatDate(value:string){return ticketDateFormatter.format(new Date(value));}
 
 async function readResponse<T>(response: Response) {
   const payload = (await response.json()) as T & { error?: string };
@@ -622,6 +621,42 @@ export default function WhatsAppPage() {
     finally { setHistoryBusy(false); }
   }
 
+  // Keystrokes only update the composer; unchanged conversation rows stay cached.
+  const ticketRows=useMemo(()=>(tickets.length ? (
+              tickets.map((ticket) => (
+                <button
+                  type="button"
+                  key={ticket.id}
+                  data-conversation-id={ticket.id}
+                  onMouseEnter={()=>warmDetail(ticket.id)} onFocus={()=>warmDetail(ticket.id)} onMouseLeave={()=>cancelWarm(ticket.id)} onBlur={()=>cancelWarm(ticket.id)}
+                  className={`${styles.ticket} ${selectedId === ticket.id ? styles.ticketActive : ""}`}
+                  onClick={() => { setManagementSelection(null); selectedRef.current = ticket.id; const cached = detailCache.current.get(ticket.id); setDetail(cached || null); setDetailLoading(!cached); setSelectedId(ticket.id); }}
+                >
+                  <ChatAvatar id={ticket.id} name={ticket.senderName || ticket.subject} group={ticket.channel.kind === "GROUP"} />
+                  <div className={styles.ticketText}>
+                    <Group justify="space-between" gap="xs" wrap="nowrap">
+                      <Text fw={750} size="sm" truncate>{ticket.senderName || ticket.subject}</Text>
+                      <Text size="xs" c="dimmed" className={styles.ticketDate}>{formatDate(ticket.lastMessageAt)}</Text>
+                    </Group>
+                    <Group justify="space-between" gap="xs" wrap="nowrap"><Text size="xs" c="dimmed" lineClamp={1} style={{ flex: 1 }}>{ticket.lastDirection === "OUTBOUND" ? "Você: " : ""}{ticket.snippet || "Sem mensagem"}</Text>{Boolean(ticket.unreadCount) && <Badge circle color="teal" size="lg" aria-label={`${ticket.unreadCount} mensagens não lidas`}>{ticket.unreadCount! > 99 ? "99+" : ticket.unreadCount}</Badge>}</Group>
+                    <Group gap={6} mt={6} wrap="nowrap">
+                      <Badge size="xs" variant="light" color={ticket.status === "RESOLVED" ? "gray" : ticket.assignedTo ? "blue" : "orange"}>
+                        {statusLabels[ticket.status] || ticket.status}
+                      </Badge>
+                      {ticket.client && <Text size="xs" c="dimmed" truncate>{ticket.client.name}</Text>}
+                    </Group>
+                  </div>
+                </button>
+              ))
+            ) : (
+              <div className={styles.emptyList}>
+                <IconInbox size={34} />
+                <Text fw={700}>Nenhuma conversa aqui</Text>
+                <Text size="sm" c="dimmed">As mensagens recebidas pelo WhatsApp aparecerão aqui.</Text>
+              </div>
+            )),[tickets,selectedId,warmDetail,cancelWarm]);
+  const closeMessageSearch=useCallback(()=>setMessageSearchOpened(false),[]);
+
   if (loading) {
     return (
       <div className={styles.loading}>
@@ -730,39 +765,7 @@ export default function WhatsAppPage() {
             </div>
           </div>
           <div className={styles.ticketList}>
-            {tickets.length ? (
-              tickets.map((ticket) => (
-                <button
-                  type="button"
-                  key={ticket.id}
-                  data-conversation-id={ticket.id}
-                  onMouseEnter={()=>warmDetail(ticket.id)} onFocus={()=>warmDetail(ticket.id)} onMouseLeave={()=>cancelWarm(ticket.id)} onBlur={()=>cancelWarm(ticket.id)}
-                  className={`${styles.ticket} ${selectedId === ticket.id ? styles.ticketActive : ""}`}
-                  onClick={() => { setManagementSelection(null); selectedRef.current = ticket.id; const cached = detailCache.current.get(ticket.id); setDetail(cached || null); setDetailLoading(!cached); setSelectedId(ticket.id); }}
-                >
-                  <ChatAvatar id={ticket.id} name={ticket.senderName || ticket.subject} group={ticket.channel.kind === "GROUP"} />
-                  <div className={styles.ticketText}>
-                    <Group justify="space-between" gap="xs" wrap="nowrap">
-                      <Text fw={750} size="sm" truncate>{ticket.senderName || ticket.subject}</Text>
-                      <Text size="xs" c="dimmed" className={styles.ticketDate}>{formatDate(ticket.lastMessageAt)}</Text>
-                    </Group>
-                    <Group justify="space-between" gap="xs" wrap="nowrap"><Text size="xs" c="dimmed" lineClamp={1} style={{ flex: 1 }}>{ticket.lastDirection === "OUTBOUND" ? "Você: " : ""}{ticket.snippet || "Sem mensagem"}</Text>{Boolean(ticket.unreadCount) && <Badge circle color="teal" size="lg" aria-label={`${ticket.unreadCount} mensagens não lidas`}>{ticket.unreadCount! > 99 ? "99+" : ticket.unreadCount}</Badge>}</Group>
-                    <Group gap={6} mt={6} wrap="nowrap">
-                      <Badge size="xs" variant="light" color={ticket.status === "RESOLVED" ? "gray" : ticket.assignedTo ? "blue" : "orange"}>
-                        {statusLabels[ticket.status] || ticket.status}
-                      </Badge>
-                      {ticket.client && <Text size="xs" c="dimmed" truncate>{ticket.client.name}</Text>}
-                    </Group>
-                  </div>
-                </button>
-              ))
-            ) : (
-              <div className={styles.emptyList}>
-                <IconInbox size={34} />
-                <Text fw={700}>Nenhuma conversa aqui</Text>
-                <Text size="sm" c="dimmed">As mensagens recebidas pelo WhatsApp aparecerão aqui.</Text>
-              </div>
-            )}
+            {ticketRows}
           </div></div>
         </div>
 
@@ -827,7 +830,7 @@ export default function WhatsAppPage() {
               </div>
 
               <WhatsAppAttachmentSender key={detail.id+":"+bootstrap?.accountKey} ticketId={detail.id} recipient={detail.senderName||detail.subject} isGroup={detail.senderEmail.startsWith("wa-group:")} canSend={Boolean(bootstrap?.canEdit&&detail.status!=="RESOLVED"&&detail.assignedTo?.id===bootstrap.currentUser.id&&!saving&&!commentMode)} replyTo={selectedQuote} onSent={()=>{setReplyTarget(null);if(selectedRef.current===detail.id)void loadDetail(detail.id,true);void loadList();}}>{(attachmentButton,mediaBusy)=><>
-              <ChatMessages group={detail.senderEmail.startsWith("wa-group:")} searchOpened={messageSearchOpened} onCloseSearch={()=>setMessageSearchOpened(false)} clientId={detail.client?.id} clientName={detail.client?.name} onChanged={messageChanged} conversationId={detail.id} messages={detail.messages} senderName={detail.senderName || "Cliente"} hasOlder={detail.hasOlderMessages} loadingOlder={loadingOlder} onLoadOlder={loadOlderMessages} onRead={markRead} canReact={Boolean(bootstrap?.canEdit&&detail.status!=="RESOLVED"&&detail.assignedTo?.id===bootstrap.currentUser.id)} onReaction={updateReaction} canReply={Boolean(bootstrap?.canEdit&&detail.status!=="RESOLVED")} onReply={selectReply} />
+              <ChatMessages group={detail.senderEmail.startsWith("wa-group:")} searchOpened={messageSearchOpened} onCloseSearch={closeMessageSearch} clientId={detail.client?.id} clientName={detail.client?.name} onChanged={messageChanged} conversationId={detail.id} messages={detail.messages} senderName={detail.senderName || "Cliente"} hasOlder={detail.hasOlderMessages} loadingOlder={loadingOlder} onLoadOlder={loadOlderMessages} onRead={markRead} canReact={Boolean(bootstrap?.canEdit&&detail.status!=="RESOLVED"&&detail.assignedTo?.id===bootstrap.currentUser.id)} onReaction={updateReaction} canReply={Boolean(bootstrap?.canEdit&&detail.status!=="RESOLVED")} onReply={selectReply} />
 
               {selectedQuote&&!commentMode&&<div className={styles.replyComposerBar}><div><Text size="xs" c="dimmed" mb={3}>Respondendo à mensagem</Text><QuotedMessagePreview quote={selectedQuote}/></div><ActionIcon variant="subtle" color="gray" aria-label="Cancelar resposta à mensagem" onClick={()=>setReplyTarget(null)}><IconX size={17}/></ActionIcon></div>}
               {(detail.status !== "RESOLVED"||commentMode) ? (

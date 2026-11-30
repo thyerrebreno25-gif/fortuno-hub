@@ -1,5 +1,6 @@
+const brazilDayFormatter=new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
 export function sessionDay(now = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+  const parts = brazilDayFormatter.formatToParts(now);
   const get = (key: string) => parts.find(p => p.type === key)?.value;
   return `${get("year")}-${get("month")}-${get("day")}`;
 }

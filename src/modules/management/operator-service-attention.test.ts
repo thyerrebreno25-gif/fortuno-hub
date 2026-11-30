@@ -18,3 +18,10 @@ it("honors reset references and never turns missing response samples into zero-d
 it("scopes every row to permitted operators, aggregates before limiting details and ignores invalid measurements",()=>{
  const result=summarizeOperatorService(people,[ticket("outside",{userId:"other"}),ticket("future",{openedAt:ago(-5)}),...Array.from({length:25},(_,i)=>ticket(String(i),{pendingSince:ago(100+i)}))],[{userId:"other",minutes:999},{userId:"ana",minutes:NaN},{userId:"ana",minutes:-1}],now,null,true);expect(result.metrics.get("ana")!.overdueResponses).toBe(25);expect(result.attention).toMatchObject({totalCases:25,truncated:true});expect(result.attention.cases).toHaveLength(20);expect(result.attention.cases[0].waitingMinutes).toBe(124);expect(result.metrics.has("other")).toBe(false);expect(result.metrics.get("ana")!.responseSamples).toBe(0);
 });
+
+it('uses the same delayed start for the report while keeping weekday cases running continuously',()=>{
+ const at=new Date('2026-12-07T11:45Z'),fri=new Date('2026-12-04T20:30Z'),sat=new Date('2026-12-05T15:00Z');
+ const result=summarizeOperatorService(people,[ticket('fri',{openedAt:fri,pendingSince:fri,lastOutboundAt:null}),ticket('sat',{userId:'bia',openedAt:sat,pendingSince:sat,lastOutboundAt:null})],[],at);
+ expect(result.metrics.get('ana')).toMatchObject({longestWaitMinutes:3795,longestOpenMinutes:3795,overdueResponses:1});
+ expect(result.metrics.get('bia')).toMatchObject({longestWaitMinutes:15,longestOpenMinutes:15,overdueResponses:0,longOpenCalls:0});expect(result.attention.cases.map(row=>row.ticketId)).toEqual(['fri']);
+});

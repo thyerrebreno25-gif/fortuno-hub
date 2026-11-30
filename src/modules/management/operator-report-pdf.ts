@@ -53,6 +53,7 @@ export function createOperatorReportPdf(report:OperatorDayReport){
  else text(report.available.whatsapp?"Nenhum operador neste escopo.":"Indicadores de WhatsApp indisponíveis neste escopo.");
  text("Mensagens e finalizações são os registros do dia. Conversas e clientes movimentados são contados por colaborador; a mesma conversa pode envolver mais de uma pessoa.",8,false,[103,119,138]);
  text("Chamados em aberto mostram a situação na geração, entre os recebidos até o dia de referência. Novas atualizações no Hub podem alterar as pendências.",8,false,[103,119,138]);
+ if(report.available.whatsapp)text("Entradas em dias sem expediente começam a contar às 08h30 do próximo dia útil (DF). Depois do início, a contagem é corrida, inclusive à noite e nos fins de semana.",8,false,[103,119,138]);
  for(const warning of report.warnings)text(warning,9,true,[151,91,18]);
  if(report.available.whatsapp&&report.serviceAttention){
   const attention=report.serviceAttention,people=report.rows.filter(row=>row.service).sort((a,b)=>b.service!.overdueResponses-a.service!.overdueResponses||b.service!.closureReviewCalls-a.service!.closureReviewCalls||b.service!.longOpenCalls-a.service!.longOpenCalls);

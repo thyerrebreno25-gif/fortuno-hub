@@ -1,3 +1,5 @@
+vi.mock("@/modules/whatsapp/business-clock-server",async()=>{const {defaultServiceCalendar}=await import("@/modules/whatsapp/business-clock");return {serviceCalendar:async()=>defaultServiceCalendar};});
+vi.mock("server-only",()=>({}));
 vi.mock("@/modules/whatsapp/read-state",()=>({latestConversationDirections:vi.fn(async()=>new Map()),unreadCounts:vi.fn(async()=>new Map([["ticket",3]]))}));
 import {beforeEach,expect,it,vi} from "vitest";
 const m=vi.hoisted(()=>({member:vi.fn(),permission:vi.fn(),find:vi.fn(),history:vi.fn()}));

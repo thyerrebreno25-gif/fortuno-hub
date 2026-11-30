@@ -1,3 +1,4 @@
+vi.mock("@/modules/whatsapp/business-clock-server",async()=>{const {defaultServiceCalendar}=await import("@/modules/whatsapp/business-clock");return {serviceCalendar:async()=>defaultServiceCalendar};});
 const paymentNotifications=vi.hoisted(()=>vi.fn(async()=>[]));
 vi.mock("./payment-requests",()=>({paymentRequestNotifications:paymentNotifications}));
 vi.mock("server-only", () => ({}));

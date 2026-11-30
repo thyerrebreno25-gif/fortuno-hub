@@ -18,3 +18,12 @@ it("separates live queue average, longest and SLA count from assigned calls and 
  const data=monitoringInsights([ticket],[{...live,pendingText:"",receivedAt:new Date(+now-10*60000)},{...live,id:"b",pendingText:"",receivedAt:new Date(+now-30*60000)},{...live,id:"c",assigneeId:"op",receivedAt:new Date(+now-999*60000)}],now);
  expect(data.currentQueue).toEqual({count:2,averageMinutes:20,longestMinutes:30,overSla:1});expect(data.averageResolutionMinutes).toBe(60);expect(monitoringInsights([],[],now).currentQueue).toEqual({count:0,averageMinutes:0,longestMinutes:0,overSla:0});
 });
+
+it('defers only nonworking arrivals and keeps Friday backlog running throughout the weekend',()=>{
+ const date=new Date('2026-12-07T11:45Z'),fri=new Date('2026-12-04T20:30Z'),sat=new Date('2026-12-05T15:00Z');
+ const friday={...live,id:'fri',receivedAt:fri,pendingSince:fri,pendingText:''},saturday={...live,id:'sat',receivedAt:sat,pendingSince:sat,pendingText:''};
+ expect(liveTicketRisk(friday,date).waitingMinutes).toBe(3795);expect(liveTicketRisk(saturday,date).waitingMinutes).toBe(15);
+ expect(liveTicketRisk(saturday,new Date('2026-12-07T11:29Z'))).toMatchObject({waitingMinutes:0,queueMinutes:0,severity:'OK'});
+ const data=monitoringInsights([{...ticket,receivedAt:sat,assignedAt:date,firstResponseAt:date,resolvedAt:date}],[friday,saturday],date);
+ expect(data.sla.response.met).toBe(1);expect(data.averageResolutionMinutes).toBe(15);expect(data.currentQueue).toMatchObject({count:2,averageMinutes:1905,longestMinutes:3795});
+});

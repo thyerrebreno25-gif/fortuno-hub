@@ -1,3 +1,4 @@
+const brazilDayFormatter=new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
 import type { ModuleCode } from "@/modules/permissions/permissions";
 
 export const usagePages: Array<{ key: string; label: string; href: string; module: ModuleCode }> = [
@@ -41,5 +42,5 @@ export function usagePage(pathname: string) {
 }
 export const USAGE_CLIENT_EVENT = "fortuno:usage-client";
 export function usageDay(date = new Date()) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  return brazilDayFormatter.format(date);
 }

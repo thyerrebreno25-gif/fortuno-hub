@@ -1,3 +1,6 @@
+import {minutesBetween as elapsedMinutesBetween} from "@/modules/whatsapp/core";
+import {businessMinutesBetween} from "@/modules/whatsapp/business-clock";
+import {serviceCalendar} from "@/modules/whatsapp/business-clock-server";
 import {monitoringInsights} from "@/modules/whatsapp/monitoring-insights";
 import {liveMonitoringTickets} from "@/modules/whatsapp/monitoring-live";
 import { canViewWhatsAppManagement } from "@/modules/whatsapp/management-access";
@@ -11,7 +14,6 @@ import {
 } from "@/modules/atendimento/auth";
 import {
   average,
-  minutesBetween,
 } from "@/modules/whatsapp/core";
 
 const TIME_ZONE = "America/Sao_Paulo";
@@ -174,14 +176,16 @@ export async function GET(request: Request) {
   ]);
 
   const tickets=rawTickets.map(ticket=>({...ticket,messages:ticket.messages.slice(0,2000).reverse().filter(message=>!message.providerMetadata||typeof message.providerMetadata!=="object"||Array.isArray(message.providerMetadata)||message.providerMetadata.type!=="WHATSAPP_SURVEY")}));
+  const calendar=await serviceCalendar(member.organizationId);
+  const minutesBetween=(from:Date|null,to:Date|null)=>businessMinutesBetween(from,to,calendar,null,"round");
   const now = new Date();
-  const insights=monitoringInsights(tickets,liveRows.slice(0,1000),now);
+  const insights=monitoringInsights(tickets,liveRows.slice(0,1000),now,calendar);
   const completed = tickets.filter((ticket) => ticket.status === "RESOLVED");
   const firstResponseValues = tickets.map((ticket) =>
     minutesBetween(ticket.receivedAt, ticket.firstResponseAt),
   );
   const handlingValues = tickets.map((ticket) =>
-    minutesBetween(ticket.firstResponseAt, ticket.resolvedAt),
+    elapsedMinutesBetween(ticket.firstResponseAt, ticket.resolvedAt),
   );
   const queueValues = tickets.map((ticket) =>
     minutesBetween(ticket.receivedAt, ticket.assignedAt),
@@ -294,7 +298,7 @@ export async function GET(request: Request) {
     current.resolved += ticket.status === "RESOLVED" ? 1 : 0;
     current.messages += outboundMessages;
     const first = minutesBetween(ticket.receivedAt, ticket.firstResponseAt);
-    const handling = minutesBetween(ticket.firstResponseAt, ticket.resolvedAt);
+    const handling = elapsedMinutesBetween(ticket.firstResponseAt, ticket.resolvedAt);
     if (first !== null) current.firstResponses.push(first);
     if (handling !== null) current.handling.push(handling);
     map.set(id, current);

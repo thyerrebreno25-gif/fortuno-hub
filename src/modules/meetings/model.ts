@@ -1,3 +1,4 @@
+const brazilDayFormatter=new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
 import { z } from "zod";
 import { meetingOccurrences, recurrenceInput } from "./recurrence";
 
@@ -22,7 +23,7 @@ export const meetingInput = z.object({
 export const actionInput = z.object({ title: z.string().trim().min(2).max(300), description: z.string().max(5000).default(""), responsibleId: z.string().min(1).max(100), dueAt: date });
 export const eventInput = z.object({ title: z.string().trim().min(2).max(300), description: z.string().max(5000).default(""), location: z.string().max(1000).default(""), startsAt: date, endsAt: date }).refine((value) => value.endsAt > value.startsAt, { message: "O término deve ser depois do início." });
 export function dayKey(date: Date) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  return brazilDayFormatter.format(date);
 }
 export function reminderKey(action: { id: string; dueAt: Date }, now: Date) {
   return `action:${action.id}:${action.dueAt.toISOString()}:${dayKey(now)}`;

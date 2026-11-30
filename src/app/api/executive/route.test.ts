@@ -69,7 +69,7 @@ it("marks Conta Azul unavailable when every export module is denied", async () =
 it("partitions the server cache by organization, period, São Paulo date and effective permissions", async () => {
   await GET(request("week"));
   const first = mocks.cache.mock.calls[0];
-  expect(first[1]).toEqual(["executive-v10", "wa-account:conn:5511888888888", "org-a", "week", "2026-11-05", expect.any(String), expect.any(String)]);
+  expect(first[1]).toEqual(["executive-v11", "wa-account:conn:5511888888888", "org-a", "week", "2026-11-05", expect.any(String), expect.any(String)]);
   expect(first[2]).toEqual({ revalidate: 300 });
   expect(JSON.parse(first[1][6]).contract).toBe(true);
 

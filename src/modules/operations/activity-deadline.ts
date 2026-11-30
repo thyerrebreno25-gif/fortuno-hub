@@ -1,6 +1,7 @@
+const brazilDayFormatter=new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
 type ActivityDate = { scheduledDate?: Date | string | null; dueAt?: Date | string | null; status?: string };
 export function operationToday(now = new Date()) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  return brazilDayFormatter.format(now);
 }
 export function activityDueDay(activity: ActivityDate) {
   if (activity.scheduledDate) return new Date(activity.scheduledDate).toISOString().slice(0, 10);

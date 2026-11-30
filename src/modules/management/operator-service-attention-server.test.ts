@@ -1,3 +1,4 @@
+vi.mock("@/modules/whatsapp/business-clock-server",async()=>{const {defaultServiceCalendar}=await import("@/modules/whatsapp/business-clock");return {serviceCalendar:async()=>defaultServiceCalendar};});
 import {beforeEach,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));const m=vi.hoisted(()=>({query:vi.fn(),baseline:vi.fn(),reset:vi.fn()}));vi.mock("@/lib/prisma",()=>({prisma:{$queryRaw:m.query}}));vi.mock("@/modules/whatsapp/operation-start",()=>({operationStartedAt:m.baseline}));vi.mock("@/modules/whatsapp/attention-start",()=>({attentionStartedAt:m.reset}));
 import {operatorServiceAttention} from "./operator-service-attention-server";

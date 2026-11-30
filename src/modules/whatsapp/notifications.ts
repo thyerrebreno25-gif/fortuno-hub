@@ -1,3 +1,4 @@
+import {serviceCalendar} from "./business-clock-server";
 import {liveMonitoringTickets} from "./monitoring-live";
 import {liveTicketRisk} from "./monitoring-insights";
 import {operationStartedAt} from "./operation-start";
@@ -58,7 +59,8 @@ export async function whatsappManagerRiskNotifications(organizationId:string,now
  const account=await currentWhatsAppAccount(organizationId);if(!account.recipient)return [];
  const baseline=await operationStartedAt(organizationId,account.recipient);
  const rows=await liveMonitoringTickets(organizationId,account.recipient,account.connection?.phone||null,baseline);
- return rows.map(row=>({ticket:row,risk:liveTicketRisk(row,now)})).filter(({risk})=>risk.severity!=="OK").sort((a,b)=>Number(b.risk.severity==="CRITICAL")-Number(a.risk.severity==="CRITICAL")||b.risk.waitingMinutes-a.risk.waitingMinutes).slice(0,20).map(({ticket,risk})=>({
+ const calendar=await serviceCalendar(organizationId);
+ return rows.map(row=>({ticket:row,risk:liveTicketRisk(row,now,calendar)})).filter(({risk})=>risk.severity!=="OK").sort((a,b)=>Number(b.risk.severity==="CRITICAL")-Number(a.risk.severity==="CRITICAL")||b.risk.waitingMinutes-a.risk.waitingMinutes).slice(0,20).map(({ticket,risk})=>({
   id:`whatsapp-risk-${ticket.id}-${ticket.lastMessageId||new Date(ticket.receivedAt).getTime()}-${risk.severity}`,
   type:risk.severity==="CRITICAL"?"ERROR" as const:"WARNING" as const,title:"Atenção no atendimento · "+ticket.client,
   description:`${ticket.contact} · ${ticket.assignee} · ${risk.reasons.join("; ")}`,href:`/whatsapp?ticket=${encodeURIComponent(ticket.id)}`,

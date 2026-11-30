@@ -1,3 +1,5 @@
+vi.mock("@/modules/whatsapp/business-clock-server",async()=>{const {defaultServiceCalendar}=await import("@/modules/whatsapp/business-clock");return {serviceCalendar:async()=>defaultServiceCalendar};});
+vi.mock("server-only",()=>({}));
 vi.mock("@/modules/whatsapp/monitoring-live",()=>({liveMonitoringTickets:vi.fn(async()=>[])}));
 import {beforeEach,expect,it,vi} from "vitest";
 vi.mock("@/modules/whatsapp/operation-start",()=>({operationStartedAt:async()=>null}));
@@ -17,3 +19,9 @@ it.each(['OPERATOR','CLIENT','UNKNOWN'])('denies monitoring data to %s even when
 it.each(['MASTER','ADMIN','MANAGER'])('allows %s to monitor with WhatsApp viewing permission',async role=>{m.member.mockResolvedValue({organizationId:'org',role});expect((await get()).status).toBe(200);});
 
 it('keeps the queue out of employee breakdowns even when an unassigned call was resolved',async()=>{m.tickets.mockResolvedValue([{id:'queue-call',status:'RESOLVED',routingArea:'GENERAL',receivedAt:new Date('2026-11-02T12:00:00Z'),lastMessageAt:new Date('2026-11-02T13:00:00Z'),assignedAt:null,firstResponseAt:null,resolvedAt:new Date('2026-11-02T13:00:00Z'),assignedTo:null,client:null,messages:[],history:[]}]);const response=await get();expect(response.status).toBe(200);const data=await response.json();expect(data.agents.some((row:{id:string})=>row.id==='queue')).toBe(false);expect(data.summary.conversations).toBe(1);expect(data.summary.completed).toBe(1);});
+
+it('uses the eligible arrival for response metrics without deferring actual handling performed on Sunday',async()=>{
+ m.tickets.mockResolvedValue([{id:'weekend',status:'RESOLVED',routingArea:'GENERAL',receivedAt:new Date('2026-12-05T15:00Z'),lastMessageAt:new Date('2026-12-06T16:00Z'),assignedAt:null,firstResponseAt:new Date('2026-12-06T15:00Z'),resolvedAt:new Date('2026-12-06T16:00Z'),assignedTo:null,client:null,messages:[],history:[]}]);
+ const response=await GET(new Request('https://hub.test/api/whatsapp/monitoring?from=2026-12-01&to=2026-12-07'));
+ expect(response.status).toBe(200);expect((await response.json()).summary).toMatchObject({averageFirstResponseMinutes:0,averageHandlingMinutes:60});
+});

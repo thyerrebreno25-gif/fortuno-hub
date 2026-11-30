@@ -1,3 +1,4 @@
+const brazilDayFormatter=new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
 import {activityOverdue} from "./activity-deadline";
 import { canonicalTeam, teamKey } from "./teams";
 export type AnalyticsPerson = { id: string; name: string | null; email: string };
@@ -14,7 +15,7 @@ export type AnalyticsGroup = { id: string; name: string; planned: number; comple
 export type AnalyticsDetail = { id: string; title: string; clientId: string; client: string; processId: string; process: string; responsibleId: string | null; responsible: string; scheduledDate: string | null; status: string; dueAt: string | null; planned: boolean; seconds: number; runningSeconds: number; operators: Array<{ id: string; name: string; seconds: number }>; entries: number };
 const DAY = 86400000;
 const stamp = (value: Date | string) => new Date(value).getTime();
-export function brazilDay(date = new Date()) { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(date); }
+export function brazilDay(date = new Date()) { return brazilDayFormatter.format(date); }
 export function shiftDay(value: string, days: number) { return new Date(Date.parse(`${value}T12:00:00Z`) + days * DAY).toISOString().slice(0, 10); }
 export function analyticsPeriod(from: string, to: string): AnalyticsPeriod {
   for (const day of [from, to]) {

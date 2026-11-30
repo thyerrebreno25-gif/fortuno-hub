@@ -1,3 +1,5 @@
+import {serviceCalendar} from "@/modules/whatsapp/business-clock-server";
+import {businessMinutesSql} from "@/modules/whatsapp/business-clock-sql";
 import "server-only";
 import {Prisma} from "@/generated/prisma/client";
 import {prisma} from "@/lib/prisma";
@@ -16,6 +18,7 @@ function messageScope(alias:string,phone:string){
 }
 export async function operatorServiceAttention(org:string,recipient:string,phone:string,operators:OperatorDayRow[],period:AnalyticsPeriod,now:Date){
  if(!operators.length)return summarizeOperatorService([],[],[],now);
+ const calendar=await serviceCalendar(org);
  const ids=operators.map(row=>row.userId),[baseline,reset]=await Promise.all([operationStartedAt(org,recipient),attentionStartedAt(org,recipient)]);
  const floor=baseline&&reset?new Date(Math.max(+baseline,+reset)):baseline||reset;
  const [openRows,responses]=await Promise.all([
@@ -32,7 +35,7 @@ export async function operatorServiceAttention(org:string,recipient:string,phone
     WHERE t."organizationId"=${org} AND t.source='WHATSAPP_API' AND t."recipientEmail"=${recipient} AND t."isSpam"=false AND t."mergedIntoId" IS NULL
     AND o.direction::text='OUTBOUND' AND o."receivedAt">=${period.start} AND o."receivedAt"<${period.end} AND o."receivedAt"<=${now}
     AND (${baseline}::timestamptz IS NULL OR o."receivedAt">=${baseline}) AND ${messageScope("o",phone)} ORDER BY o."receivedAt",o.id LIMIT 20001), measured AS (
-   SELECT actor."userId",EXTRACT(EPOCH FROM (o."receivedAt"-burst."pendingSince"))/60.0::float8 AS minutes FROM outgoing o
+   SELECT actor."userId",${businessMinutesSql(Prisma.sql`burst."pendingSince"`,Prisma.sql`o."receivedAt"`,calendar)}::float8 AS minutes FROM outgoing o
    JOIN LATERAL (SELECT u.id AS "userId" FROM "OrganizationMember" om JOIN "User" u ON u.id=om."userId"
     WHERE om."organizationId"=${org} AND u.id IN (${Prisma.join(ids)}) AND (u.id=o."providerMetadata"->>'userId' OR LOWER(u.email)=LOWER(o."fromEmail") OR EXISTS(SELECT 1 FROM "ServiceTicketHistory" h WHERE h."ticketId"=o."ticketId" AND h."userId"=u.id AND (h.type='WHATSAPP_REPLIED' OR h.type IN ('WHATSAPP_MEDIA_UPLOAD','WHATSAPP_FORWARDED') AND h.metadata->>'state'='SENT') AND (h.metadata->>'messageId'=o.id OR h.metadata->>'externalMessageId'=o."externalMessageId")))
     ORDER BY CASE WHEN u.id=o."providerMetadata"->>'userId' THEN 0 WHEN LOWER(u.email)=LOWER(o."fromEmail") THEN 1 ELSE 2 END,u.id LIMIT 1) actor ON true
@@ -44,5 +47,5 @@ export async function operatorServiceAttention(org:string,recipient:string,phone
    ORDER BY o."receivedAt",o.id)
    SELECT "userId",minutes,false AS limited FROM measured UNION ALL SELECT '',0::float8,COUNT(*)>20000 FROM outgoing`),
  ]);
- return summarizeOperatorService(operators,openRows.slice(0,5000),responses.filter(row=>row.userId).slice(0,20000).map(row=>({...row,minutes:Number(row.minutes)})),now,floor,openRows.length>5000||responses.some(row=>row.limited===true));
+ return summarizeOperatorService(operators,openRows.slice(0,5000),responses.filter(row=>row.userId).slice(0,20000).map(row=>({...row,minutes:Number(row.minutes)})),now,floor,openRows.length>5000||responses.some(row=>row.limited===true),calendar);
 }

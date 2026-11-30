@@ -12,7 +12,7 @@ const dateTime=(value:string)=>new Intl.DateTimeFormat("pt-BR",{timeZone:"Americ
 const statuses:Record<string,string>={NEW:"Na fila",IN_PROGRESS:"Em atendimento",WAITING_CUSTOMER:"Aguardando cliente",WAITING_INTERNAL:"Aguardando resposta"};
 export function MonitoringQueue({data}:{data:MonitoringData}){
  const queue=data.insights?.currentQueue;
- return <div className={styles.queue}><Text fw={800}>Fila de atendimento</Text><Text size="xs" c="dimmed">Conversas sem responsável agora · tempos de espera em tempo corrido</Text><div className={styles.queueGrid}>
+ return <div className={styles.queue}><Text fw={800}>Fila de atendimento</Text><Text size="xs" c="dimmed">Entradas em dias sem expediente começam às 08h30 do próximo dia útil (DF). Depois, a espera continua em tempo corrido.</Text><div className={styles.queueGrid}>
   {[{label:"Aguardando atendimento",value:String(queue?.count??data.summary.queue)},{label:"Espera média",value:duration(queue?.averageMinutes??0)},{label:"Maior espera",value:duration(queue?.longestMinutes??0)},{label:"Acima de 15 minutos",value:String(queue?.overSla??0)}].map(item=><div key={item.label}><Text size="xs" c="dimmed">{item.label}</Text><div className={styles.queueValue}>{item.value}</div></div>)}
  </div></div>;
 }
