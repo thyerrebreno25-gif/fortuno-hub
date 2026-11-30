@@ -2,11 +2,12 @@ import {beforeEach,it,expect,vi} from "vitest";
 vi.mock("server-only",()=>({}));
 vi.mock("@/modules/operations/routine-client-state",()=>({routineClientSuspended:async()=>false}));
 vi.mock("@/modules/operations/routine-ownership-server",()=>({inheritedOwner:async()=>null,propagateRoutineOwner:async()=>({transferred:0,pausedTimers:0})}));
-const m=vi.hoisted(()=>({member:vi.fn(),client:vi.fn(),process:vi.fn(),previous:vi.fn(),create:vi.fn(),upsert:vi.fn(),generate:vi.fn(),person:vi.fn(),detach:vi.fn(),transaction:vi.fn(),lock:vi.fn()}));
+const m=vi.hoisted(()=>({member:vi.fn(),client:vi.fn(),process:vi.fn(),previous:vi.fn(),create:vi.fn(),upsert:vi.fn(),generate:vi.fn(),person:vi.fn(),detach:vi.fn(),transaction:vi.fn(),lock:vi.fn(),manager:vi.fn()}));
 vi.mock("@/modules/operations/auth",()=>({getOperationMember:m.member,canManageOperations:(role:string)=>["MASTER","ADMIN","MANAGER"].includes(role)}));
 vi.mock("@/modules/operations/team-catalog",()=>({operationTeamCatalog:async()=>({options:["Elite do Fluxo","Força Tática Financeira"]})}));
 vi.mock("@/lib/prisma",()=>({prisma:{$transaction:m.transaction,client:{findFirst:m.client},operationProcess:{findFirst:m.process},operationClientProcess:{findMany:m.previous,create:m.create},organizationMember:{findFirst:m.person},operationActivity:{updateMany:m.detach}}}));
 vi.mock("@/modules/operations/recurrence",()=>({generateActivitiesForConfigurationRange:m.generate}));
+vi.mock("@/modules/operations/manager-owner-server",()=>({defaultClientManager:m.manager}));
 import {POST} from "./route";
 it("rejects routine creation for a management profile without edit permission",async()=>{m.member.mockResolvedValue({role:"MANAGER",organizationId:"org",canEdit:false});expect((await POST(request())).status).toBe(403);expect(m.create).not.toHaveBeenCalled();});
 it("requires valid monthly dates and persists multiple fixed dates",async()=>{
@@ -16,7 +17,7 @@ it("requires valid monthly dates and persists multiple fixed dates",async()=>{
  expect(m.create.mock.calls[0][0].data.recurrenceData.monthDays).toEqual([5,20]);
 });
 const request=(patch:Record<string,unknown>={})=>new Request("https://hub.test/api/operations/configurations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clientId:"client",processId:"process",createOnly:true,recurrenceType:"CUSTOM",recurrenceData:{startDate:"2027-01-05",weekdays:[1,3,5]},...patch})});
-beforeEach(()=>{vi.resetAllMocks();m.member.mockResolvedValue({role:"MANAGER",userId:"user",organizationId:"org"});m.client.mockResolvedValue({id:"client"});m.process.mockResolvedValue({id:"process",defaultPriority:"MEDIUM"});m.previous.mockResolvedValue([]);m.transaction.mockImplementation(async fn=>fn({$executeRaw:m.lock,operationClientProcess:{findMany:m.previous,create:m.create}}));m.create.mockResolvedValue({id:"cfg"});m.generate.mockResolvedValue({created:39});});
+beforeEach(()=>{vi.resetAllMocks();m.manager.mockResolvedValue("pedro");m.member.mockResolvedValue({role:"MANAGER",userId:"user",organizationId:"org"});m.client.mockResolvedValue({id:"client"});m.process.mockResolvedValue({id:"process",defaultPriority:"MEDIUM"});m.previous.mockResolvedValue([]);m.transaction.mockImplementation(async fn=>fn({$executeRaw:m.lock,operationClientProcess:{findMany:m.previous,create:m.create}}));m.create.mockResolvedValue({id:"cfg"});m.generate.mockResolvedValue({created:39});});
 it("creates a scoped routine, retains weekdays and generates exactly 90 calendar days from a future start",async()=>{const r=await POST(request());expect(r.status).toBe(201);expect(m.client.mock.calls[0][0].where).toEqual({id:"client",organizationId:"org"});expect(m.create.mock.calls[0][0].data.recurrenceData.weekdays).toEqual([1,3,5]);const args=m.generate.mock.calls[0];expect(args[1].toISOString().slice(0,10)).toBe("2027-01-05");expect((args[2].getTime()-args[1].getTime())/86400000).toBe(89);});
 it("preserves an existing active routine and generates no new work for it",async()=>{m.previous.mockResolvedValue([{id:"existing",active:true,recurrenceType:"CUSTOM",recurrenceData:{startDate:"2027-01-05",weekdays:[5,1,3]}}]);const r=await POST(request());expect((await r.json()).skipped).toBe(true);expect(m.create).not.toHaveBeenCalled();expect(m.upsert).not.toHaveBeenCalled();expect(m.generate).not.toHaveBeenCalled();});
 it("rejects missing or invalid custom weekdays before writes",async()=>{for(const weekdays of [[],[7],[1.5],null]){expect((await POST(request({recurrenceData:{weekdays}}))).status).toBe(400);}expect(m.create).not.toHaveBeenCalled();});
@@ -41,4 +42,8 @@ it("retains a historical calendar anchor while generating only today forward",as
  const response=await POST(request({recurrenceType:"MONTHLY",recurrenceData:{startDate:"2026-01-01",monthDays:[1,16],interval:1}}));
  expect(response.status).toBe(201);expect(m.create.mock.calls[0][0].data.recurrenceData.startDate).toBe("2026-01-01");
  const {brazilDay}=await import("@/modules/operations/analytics");expect(m.generate.mock.calls[0][1].toISOString().slice(0,10)).toBe(brazilDay());
+});
+it('defaults management routines to the client manager and respects a manually chosen different responsible',async()=>{
+ m.process.mockResolvedValue({id:'process',name:'Auditoria Mensal',defaultPriority:'MEDIUM'});expect((await POST(request())).status).toBe(201);expect(m.create.mock.calls[0][0].data.responsibleId).toBe('pedro');expect(m.manager).toHaveBeenCalledWith(expect.anything(),'org',{id:'client'});
+ m.create.mockClear();m.manager.mockClear();m.person.mockResolvedValue({userId:'manual'});expect((await POST(request({responsibleId:'manual'}))).status).toBe(201);expect(m.create.mock.calls[0][0].data.responsibleId).toBe('manual');expect(m.manager).not.toHaveBeenCalled();
 });

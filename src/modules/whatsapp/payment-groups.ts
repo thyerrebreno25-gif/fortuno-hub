@@ -8,7 +8,7 @@ export function groupPaymentRequests<T extends {clientId:string|null;clientName:
 
 
 export function paymentTeamName(row:{clientTeam?:string|null;clientSquad?:string|null}){
- return canonicalTeam(row.clientTeam)||(row.clientSquad==="SQUAD_1"?"Squad 1":row.clientSquad==="SQUAD_2"?"Squad 2":null);
+ return canonicalTeam(row.clientTeam)||canonicalTeam(row.clientSquad);
 }
 
 

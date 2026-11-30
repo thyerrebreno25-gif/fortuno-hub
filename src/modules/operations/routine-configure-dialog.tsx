@@ -1,4 +1,5 @@
 "use client";
+import {managerRoutine} from "./manager-owner";
 import {useEffect,useRef,useState} from "react";
 import {Alert,Button,Group,Modal,MultiSelect,Select,Stack,Text,TextInput} from "@mantine/core";
 import {inheritedRoutineFamily} from "./routine-ownership";
@@ -10,7 +11,7 @@ import {routineCalendarDescription} from "./routine-calendar";
 import {reconciliation,routinePriority} from "./routine-policy";
 type Member={id:string;name:string|null;email:string};
 export function RoutineConfigureDialog({client,column,members,inheritedResponsibleId,onClose,onChanged}:{client:RoutineClient;column:RoutineColumn;members:Member[];inheritedResponsibleId?:string|null;teams:string[];onClose:()=>void;onChanged:()=>Promise<void>}){
- const [responsibleId,setResponsibleId]=useState<string|null>(inheritedResponsibleId||null),[frequency,setFrequency]=useState<RoutineFrequency|null>(null),[monthDays,setMonthDays]=useState<string[]>([]),[startDate,setStartDate]=useState("");
+ const [responsibleId,setResponsibleId]=useState<string|null>(inheritedResponsibleId||(managerRoutine(column.processName)?client.managerId:null)||null),[frequency,setFrequency]=useState<RoutineFrequency|null>(null),[monthDays,setMonthDays]=useState<string[]>([]),[startDate,setStartDate]=useState("");
  const [processId,setProcessId]=useState(column.processId||""),[resume,setResume]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const needsFrequency=routineColumnNeedsFrequency(column),custom=column.kind==="customAgenda",cadence=routineFixedFrequency(column)||frequency;
  const needsStart=custom||cadence==="MONTHLY"||cadence==="FORTNIGHTLY";
@@ -31,7 +32,7 @@ export function RoutineConfigureDialog({client,column,members,inheritedResponsib
  useEffect(()=>{saveRef.current=save;});
  return <Modal opened onClose={()=>{if(!busy){void onChanged();onClose();}}} title="Marcar rotina" centered size="sm" closeOnClickOutside={!busy} closeOnEscape={!busy} withCloseButton={!busy}><Stack gap="sm">
   <div><Text fw={700} size="sm">{client.name}</Text><Text c="dimmed" size="sm">{column.label}</Text></div>{error&&<Alert color="red">{error}</Alert>}
-  {inherited?<Text size="sm" c={inheritedResponsibleId?undefined:"orange"}>{inheritedResponsibleId?"Responsável da conciliação: "+(members.find(m=>m.id===inheritedResponsibleId)?.name||members.find(m=>m.id===inheritedResponsibleId)?.email||"Colaborador definido"):"Configure primeiro o responsável da conciliação de "+(inherited==="payments"?"pagamentos":"recebimentos")+" deste cliente."}</Text>:<Select required label="Responsável" searchable data={members.map(m=>({value:m.id,label:m.name||m.email}))} value={responsibleId} onChange={setResponsibleId} disabled={busy||Boolean(resume)}/>}
+  {inherited?<Text size="sm" c={inheritedResponsibleId?undefined:"orange"}>{inheritedResponsibleId?"Responsável da conciliação: "+(members.find(m=>m.id===inheritedResponsibleId)?.name||members.find(m=>m.id===inheritedResponsibleId)?.email||"Colaborador definido"):"Configure primeiro o responsável da conciliação de "+(inherited==="payments"?"pagamentos":"recebimentos")+" deste cliente."}</Text>:<Select required label="Responsável" description={managerRoutine(column.processName)?client.managerId?"Gestor do cliente selecionado por padrão. Você pode escolher outro responsável.":"Gestor não identificado. Defina o líder no cadastro do cliente ou selecione um responsável.":undefined} searchable data={members.map(m=>({value:m.id,label:m.name||m.email}))} value={responsibleId} onChange={setResponsibleId} disabled={busy||Boolean(resume)}/>}
   {needsFrequency&&<Select required label="Recorrência" placeholder="Selecione a frequência" data={[{value:"DAILY",label:"Diária"},{value:"WEEKLY",label:"Semanal"},{value:"FORTNIGHTLY",label:"Quinzenal"},{value:"MONTHLY",label:"Mensal"}]} value={frequency} onChange={value=>setFrequency(value as RoutineFrequency|null)} disabled={busy||Boolean(resume)}/>}
   {needsStart&&<TextInput required type="date" label="Data de início" description={custom?"A rotina respeitará os dias selecionados a partir desta data.":cadence==="MONTHLY"?"Escolha a primeira data prevista. A atividade se repetirá nesse dia de cada mês.":"A atividade se repetirá a cada 15 dias corridos a partir desta data, mantendo essa referência nas próximas ocorrências."} value={startDate} onChange={event=>setStartDate(event.currentTarget.value)} disabled={busy||Boolean(resume)} error={startDate&&!validStart?"Selecione uma data válida.":undefined}/>}
   {custom&&<MultiSelect required label="Dias específicos do mês" data={Array.from({length:31},(_,i)=>({value:String(i+1),label:`Dia ${i+1}`}))} value={monthDays} onChange={setMonthDays} disabled={busy||Boolean(resume)}/>}

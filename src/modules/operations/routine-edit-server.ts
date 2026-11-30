@@ -1,3 +1,5 @@
+import {managerRoutine} from "./manager-owner";
+import {defaultClientManager} from "./manager-owner-server";
 import {reassignRoutine} from "./routine-reassign-server";
 import {inheritedOwner,propagateRoutineOwner} from "./routine-ownership-server";
 import {routineClientSuspended} from "./routine-client-state";
@@ -30,7 +32,7 @@ export async function editRoutine(member: Member, id: string, input: RoutineEdit
     if (!configuration) throw new OperationTimerError("Rotina não encontrada.", 404);
     if (configuration.updatedAt.toISOString() !== input.expectedUpdatedAt) throw new OperationTimerError("A rotina mudou. Reabra a edição para conferir os dados atuais.", 409);
     if(await routineClientSuspended(tx,member.organizationId,configuration.clientId))throw new OperationTimerError("Reative as rotinas deste cliente antes de alterar a programação.",409);
-    const responsibleId = await inheritedOwner(tx,configuration.clientId,configuration.process.name,true) || input.responsibleId || responsibleForProcess(configuration.client, configuration.process);
+    const responsibleId = managerRoutine(configuration.process.name)?input.responsibleId||await defaultClientManager(tx,member.organizationId,configuration.client):await inheritedOwner(tx,configuration.clientId,configuration.process.name,true) || input.responsibleId || responsibleForProcess(configuration.client, configuration.process);
     const responsibleChanged = (configuration.responsibleId ?? null) !== responsibleId;
     if (responsibleChanged && responsibleId) {
       await tx.$queryRaw`SELECT "userId" FROM "OrganizationMember" WHERE "organizationId"=${member.organizationId} AND "userId"=${responsibleId} FOR SHARE`;

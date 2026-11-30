@@ -1,3 +1,4 @@
+import {canonicalTeam,teamRoutingSquad} from "@/modules/operations/teams";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { NotionError, notionFetch, notionToken } from "./server";
@@ -62,7 +63,7 @@ export async function syncNotionClients(organizationId: string, force = false) {
       }
       const newAliases = [...new Set([...(client.serviceAliases || "").split(/[,;\n]/).map((name) => name.trim()), row.alias].filter(Boolean))].join("\n") || null;
       if (newAliases !== client.serviceAliases) changes.serviceAliases = newAliases;
-      if (row.squad && row.squad !== client.notionSquad) changes.notionSquad = row.squad;
+      const squad=canonicalTeam(row.squad);if (squad && squad !== client.notionSquad) changes.notionSquad = squad;const routingSquad=teamRoutingSquad(squad);if(routingSquad&&client.serviceSquad!==routingSquad)changes.serviceSquad=routingSquad;
       const cluster = ["A", "B", "C"].includes(row.cluster) ? row.cluster as "A" | "B" | "C" : null;
       if (cluster && client.cluster !== cluster) changes.cluster = cluster;
       let updated = false;

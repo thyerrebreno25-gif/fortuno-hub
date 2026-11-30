@@ -1,3 +1,4 @@
+import {canonicalTeam} from "@/modules/operations/teams";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getServiceCenterMember } from "@/modules/atendimento/auth";
@@ -158,6 +159,7 @@ export async function PATCH(request: Request) {
     data: {
       operationLeaderId: body.operationLeaderId || null,
       serviceSquad,
+      notionSquad:canonicalTeam(serviceSquad),
       payableResponsibleId: body.payableResponsibleId || null,
       receivableResponsibleId: body.receivableResponsibleId || null,
       generalResponsibleId: body.generalResponsibleId || null,

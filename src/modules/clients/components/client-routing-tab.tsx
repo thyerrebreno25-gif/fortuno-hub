@@ -1,4 +1,5 @@
 "use client";
+import {canonicalTeam} from "@/modules/operations/teams";
 
 import {
   Alert,
@@ -130,7 +131,7 @@ export function ClientRoutingTab({ clientId }: Props) {
     field: K,
     value: RoutingClient[K],
   ) {
-    setRouting((current) => ({ ...current, [field]: value }));
+    setRouting((current) => ({ ...current, [field]: value,...(field==="serviceSquad"?{notionSquad:canonicalTeam(typeof value==="string"?value:null)}:{}) }));
     setSuccess("");
   }
 
@@ -196,11 +197,11 @@ export function ClientRoutingTab({ clientId }: Props) {
           <Text fw={800}>Equipe e distribuição de e-mails</Text>
           {routing.notionSquad && <Badge variant="light">{routing.notionSquad}</Badge>}
           {routing.notionSyncedAt && <Badge color="green" variant="light">Sincronizado com Notion</Badge>}
-          {routing.serviceSquad && (
+          {routing.serviceSquad && canonicalTeam(routing.notionSquad)!==canonicalTeam(routing.serviceSquad) && (
             <Badge variant="light">
               {routing.serviceSquad === "SQUAD_1"
-                ? "Squad 1"
-                : "Squad 2"}
+                ? "Força Tática Financeira"
+                : "Elite do Fluxo"}
             </Badge>
           )}
         </Group>
@@ -219,8 +220,8 @@ export function ClientRoutingTab({ clientId }: Props) {
           description="Equipe operacional principal deste cliente."
           clearable
           data={[
-            { value: "SQUAD_1", label: "Squad 1" },
-            { value: "SQUAD_2", label: "Squad 2" },
+            { value: "SQUAD_1", label: "Força Tática Financeira" },
+            { value: "SQUAD_2", label: "Elite do Fluxo" },
           ]}
           value={routing.serviceSquad}
           onChange={(value) =>
@@ -232,8 +233,8 @@ export function ClientRoutingTab({ clientId }: Props) {
         />
 
         <Select
-          label="Líder"
-          description="Supervisiona a operação deste cliente."
+          label="Gestor do cliente"
+          description="Supervisiona a operação e é o responsável padrão pelas rotinas de gestão deste cliente."
           searchable
           clearable
           data={memberOptions}

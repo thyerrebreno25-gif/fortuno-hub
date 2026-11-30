@@ -1,3 +1,5 @@
+import {managerRoutine} from "@/modules/operations/manager-owner";
+import {defaultClientManager} from "@/modules/operations/manager-owner-server";
 import {inheritedOwner,propagateRoutineOwner} from "@/modules/operations/routine-ownership-server";
 import {routineClientSuspended} from "@/modules/operations/routine-client-state";
 import {OperationTimerError} from "@/modules/operations/timer-server";
@@ -59,7 +61,8 @@ export async function POST(request: Request) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"operations-reset-" + member.organizationId}))`;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${member.organizationId + ":" + clientId + ":" + processId}))`;
       if(await routineClientSuspended(tx,member.organizationId,clientId))throw new OperationTimerError("Reative as rotinas deste cliente antes de marcar atividades.",409);
-      const responsibleId=await inheritedOwner(tx,clientId,process.name,true)|| (typeof body.responsibleId === "string" && body.responsibleId ? body.responsibleId : null);
+      const chosen=typeof body.responsibleId === "string" && body.responsibleId ? body.responsibleId : null;
+      const responsibleId=managerRoutine(process.name)?chosen||await defaultClientManager(tx,member.organizationId,client):await inheritedOwner(tx,clientId,process.name,true)||chosen;
       const existing = await tx.operationClientProcess.findMany({where:{clientId,processId,active:true,client:{organizationId:member.organizationId}},orderBy:{createdAt:"asc"}});
       if (resume) {
         const configuration = existing.find(row => row.id === resume);

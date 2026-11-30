@@ -36,3 +36,4 @@ it("preserves cadastros when the source cannot be fully read", async () => {
   m.fetch.mockReset().mockResolvedValueOnce(schema).mockRejectedValueOnce(new Error("provider unavailable"));
   expect(await syncNotionClients("org", true)).toHaveProperty("error"); expect(m.client.updateMany).not.toHaveBeenCalled(); expect(m.connection.update).toHaveBeenLastCalledWith({ where: { organizationId: "org" }, data: { clientSyncLeaseUntil: null } });
 });
+it('canonicalizes team aliases coming from Notion instead of reintroducing numbered labels',async()=>{m.fetch.mockReset().mockResolvedValueOnce(schema).mockResolvedValueOnce({results:[{...page,properties:{...page.properties,Squad:{type:'select',select:{name:'Equipe 2'}}}}],has_more:false});await syncNotionClients('org',true);expect(m.client.updateMany.mock.calls[0][0].data).toMatchObject({notionSquad:'Elite do Fluxo',serviceSquad:'SQUAD_2'});});

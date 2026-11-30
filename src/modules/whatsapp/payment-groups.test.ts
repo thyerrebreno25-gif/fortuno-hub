@@ -17,6 +17,6 @@ it("nests clients inside their registered team and combines legacy team spelling
 it("keeps clients without a team visible and falls back to an explicitly configured service squad",()=>{
  const row={clientId:null,clientName:null,ticketId:"a",senderName:"Contato A",clientTeam:null};
  const groups=groupPaymentRequestsByTeam([row,{...row,ticketId:"b",clientId:"cl",clientName:"Cliente",clientSquad:"SQUAD_2"}]);
- expect(groups.map(group=>group.name)).toEqual(["Equipe não definida","Squad 2"]);
- expect(groups[0].clients[0].rows[0].ticketId).toBe("a");
+ expect(groups.map(group=>group.name)).toEqual(["Elite do Fluxo","Equipe não definida"]);
+ expect(groups[1].clients[0].rows[0].ticketId).toBe("a");
 });

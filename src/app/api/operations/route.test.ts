@@ -1,11 +1,15 @@
+vi.mock("@/modules/operations/routine-client-state",()=>({routineClientStates:async()=>[]}));
+vi.mock("server-only",()=>({}));
 import { beforeEach, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ member: vi.fn(), activities: vi.fn(), clients: vi.fn(), processes: vi.fn(), members: vi.fn(), configurations: vi.fn(), count: vi.fn() }));
+const m = vi.hoisted(() => ({ member: vi.fn(), activities: vi.fn(), clients: vi.fn(), processes: vi.fn(), members: vi.fn(), configurations: vi.fn(), count: vi.fn(),manager:vi.fn(),create:vi.fn(),findClient:vi.fn(),findProcess:vi.fn(),findPerson:vi.fn(),event:vi.fn() }));
 vi.mock("@/modules/operations/auth", () => ({ getOperationMember: m.member }));
 vi.mock("@/modules/operations/team-catalog", () => ({ operationTeamCatalog: async () => ({ values: ["Força Tatica Financeira", "Força Tatitca Financeira", "Elite Do Fluxo"], options: ["Elite do Fluxo", "Força Tática Financeira"] }) }));
-vi.mock("@/lib/prisma", () => ({ prisma: { operationActivity: { findMany: m.activities, count: m.count }, client: { findMany: m.clients }, operationProcess: { findMany: m.processes }, organizationMember: { findMany: m.members }, operationClientProcess: { findMany: m.configurations } } }));
-import { GET } from "./route";
+vi.mock("@/lib/prisma", () => ({ prisma: { operationActivity: { findMany: m.activities, count: m.count,create:m.create }, client: { findMany: m.clients,findFirst:m.findClient }, operationProcess: { findMany: m.processes,findFirst:m.findProcess }, organizationMember: { findMany: m.members,findFirst:m.findPerson }, operationClientProcess: { findMany: m.configurations } } }));
+vi.mock("@/modules/operations/manager-owner-server",()=>({defaultClientManager:m.manager,managerClientFields:{id:true,active:true,notionSquad:true,serviceSquad:true,operationLeaderId:true,payableResponsibleId:true,receivableResponsibleId:true,generalResponsibleId:true}}));
+vi.mock("@/modules/operations/activity",()=>({activityInclude:{},createEvent:m.event}));
+import { GET,POST } from "./route";
 beforeEach(() => {
-  vi.resetAllMocks(); m.member.mockResolvedValue({ userId: "u", organizationId: "org", role: "MASTER", canEdit: true });
+  vi.resetAllMocks();m.manager.mockResolvedValue("pedro");m.findClient.mockResolvedValue({id:"client",operationLeaderId:"pedro",notionSquad:"Equipe 1",cluster:"A"});m.findProcess.mockResolvedValue({id:"process",name:"Auditoria Mensal",department:"Financeiro",defaultPriority:"MEDIUM",subjectToFine:false,checklistTemplates:[]});m.create.mockResolvedValue({id:"activity"});m.findPerson.mockResolvedValue({userId:"manual"}); m.member.mockResolvedValue({ userId: "u", organizationId: "org", role: "MASTER", canEdit: true,user:{name:"Master",email:"master@test"} });
   m.activities.mockResolvedValue([{ id: "a", team: "Força Tatitca Financeira" }]); m.configurations.mockResolvedValue([{ id: "r", team: "Elite Do Fluxo" }]); m.clients.mockResolvedValue([]); m.processes.mockResolvedValue([]); m.members.mockResolvedValue([]); m.count.mockResolvedValue(0);
 });
 it("filters all historical spellings and returns canonical labels with a standard selection", async () => {
@@ -24,3 +28,10 @@ it("keeps operator assignment and organization boundaries while making standard 
   expect(m.configurations).not.toHaveBeenCalled();
 });
 it("includes every registered client for the routines matrix without changing activity client selection",async()=>{m.clients.mockResolvedValueOnce([{id:"active",active:true}]).mockResolvedValueOnce([{id:"active",active:true},{id:"inactive",active:false}]);const body=await(await GET(new Request("https://hub.test/api/operations"))).json();expect(body.clients).toHaveLength(1);expect(body.routineClients).toHaveLength(2);expect(m.clients.mock.calls[1][0].where).toEqual({organizationId:"org"});expect(m.clients.mock.calls[0][0].where).toEqual({organizationId:"org",active:true});});
+it('exposes the client manager as the editable routine default while prioritizing the client registration',async()=>{
+ m.clients.mockResolvedValueOnce([]).mockResolvedValueOnce([{id:'client',name:'Cliente',operationLeaderId:'bruna',notionSquad:'Equipe 1',payableResponsibleId:'operator'}]);m.members.mockResolvedValue([{id:'m1',userId:'bruna',role:'MANAGER',user:{id:'bruna',name:'Bruna'}},{id:'m2',userId:'pedro',role:'MANAGER',user:{id:'pedro',name:'Pedro'}},{id:'op',userId:'operator',role:'OPERATOR',teamLeaderId:'m2',user:{id:'operator',name:'Operador'}}]);const body=await(await GET(new Request('https://hub.test/api/operations'))).json();expect(body.routineClients[0]).toMatchObject({team:'Força Tática Financeira',managerId:'bruna'});
+});
+const create=(responsibleId?:string)=>POST(new Request('https://hub.test/api/operations',{method:'POST',body:JSON.stringify({clientId:'client',processId:'process',responsibleId})}));
+it('defaults a standalone management activity to the client manager and its canonical team',async()=>{expect((await create()).status).toBe(201);expect(m.create.mock.calls[0][0].data).toMatchObject({responsibleId:'pedro',team:'Força Tática Financeira'});expect(m.manager).toHaveBeenCalledWith(expect.anything(),'org',expect.objectContaining({id:'client'}));});
+it('preserves a manually selected member on standalone management tasks',async()=>{expect((await create('manual')).status).toBe(201);expect(m.create.mock.calls[0][0].data.responsibleId).toBe('manual');expect(m.manager).not.toHaveBeenCalled();expect(m.findPerson.mock.calls[0][0].where).toMatchObject({organizationId:'org',userId:'manual',role:{not:'CLIENT'}});});
+it('does not let read-only profiles create tasks or accept a responsible outside the organization',async()=>{m.member.mockResolvedValueOnce({role:'MASTER',canEdit:false});expect((await create()).status).toBe(403);m.findPerson.mockResolvedValueOnce(null);expect((await create('foreign')).status).toBe(400);expect(m.create).not.toHaveBeenCalled();});

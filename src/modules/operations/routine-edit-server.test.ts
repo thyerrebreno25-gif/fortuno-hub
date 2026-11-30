@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-const m = vi.hoisted(() => ({ assignments:vi.fn(),bulkUpdate:vi.fn(),running:vi.fn(),stop:vi.fn(),events:vi.fn(),tx: vi.fn(), lock: vi.fn(), config: vi.fn(), others: vi.fn(), updateConfig: vi.fn(), activities: vi.fn(), update: vi.fn(), create: vi.fn(), holidays: vi.fn(), event: vi.fn(), member: vi.fn() }));
+const m = vi.hoisted(() => ({ assignments:vi.fn(),bulkUpdate:vi.fn(),running:vi.fn(),stop:vi.fn(),events:vi.fn(),tx: vi.fn(), lock: vi.fn(), config: vi.fn(), others: vi.fn(), updateConfig: vi.fn(), activities: vi.fn(), update: vi.fn(), create: vi.fn(), holidays: vi.fn(), event: vi.fn(), member: vi.fn(),manager:vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: m.tx, organizationMember: { findFirst: m.member } } }));
 vi.mock("./auth", () => ({ canManageOperations: (role: string) => ["MASTER", "ADMIN", "MANAGER"].includes(role) }));
 vi.mock("./team-catalog", () => ({ operationTeamCatalog: async () => ({ options: ["Equipe A"] }) }));
+vi.mock("./manager-owner-server",()=>({defaultClientManager:m.manager}));
 import { editRoutine } from "./routine-edit-server";
 import { ROUTINE_EDIT_REMOVAL } from "./routine-edit-plan";
 import type { RoutineEdit } from "./edit-model";
@@ -11,7 +12,7 @@ const member = { userId: "manager", organizationId: "org", role: "MANAGER", canE
 const input: RoutineEdit = { expectedUpdatedAt: "2026-11-23T12:00:00.000Z", responsibleId: null, team: null, priority: "MEDIUM", notifyClient: true, auditEnabled: false, recurrenceType: "ONCE", recurrenceData: { startDate: "2026-11-24", endDate: null, dueTime: "18:00", interval: 1, weekdays: [], monthDays: [], dailyMode: "ALL_DAYS", holidayBehavior: "KEEP" } };
 const row = (id: string, day = "2026-11-23") => ({ id, scheduledDate: new Date(day + "T00:00:00Z"), status: "OPEN", deletedAt: null, deletionReason: null, disregardReview: null, timeEntries: [], comments: [], attachments: [], checklistItems: [] });
 beforeEach(() => {
-  vi.resetAllMocks(); m.lock.mockResolvedValue([]); m.assignments.mockResolvedValue([]);m.running.mockResolvedValue([]);m.stop.mockResolvedValue({count:1});m.bulkUpdate.mockResolvedValue({count:0});vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-23T15:00:00Z"));
+  vi.resetAllMocks();m.manager.mockResolvedValue("pedro"); m.lock.mockResolvedValue([]); m.assignments.mockResolvedValue([]);m.running.mockResolvedValue([]);m.stop.mockResolvedValue({count:1});m.bulkUpdate.mockResolvedValue({count:0});vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-23T15:00:00Z"));
   m.config.mockResolvedValue({ id: "routine", responsibleId:null, updatedAt: new Date(input.expectedUpdatedAt), clientId: "client", processId: "process", client: { cluster: "A" }, process: { name: "Conciliação", department: "Financeiro", description: null, subjectToFine: false, checklistTemplates: [] } });
   m.others.mockResolvedValue([]); m.activities.mockResolvedValue([]); m.holidays.mockResolvedValue([]); m.member.mockResolvedValue({ id: "operator-member" });
   m.tx.mockImplementation(async run => run({ organizationMember:{findFirst:m.member}, $executeRaw: m.lock, $queryRaw: m.lock, operationClientProcess: { findFirst: m.config, findMany: m.others, update: m.updateConfig }, operationActivity: { findMany: (args:{where:{scheduledDate?:unknown;OR?:unknown}})=>(args.where.scheduledDate||args.where.OR)?m.activities(args):m.assignments(args), update: m.update, updateMany:m.bulkUpdate, create: m.create }, operationTimeEntry:{findMany:m.running,updateMany:m.stop}, operationHoliday: { findMany: m.holidays }, operationEvent: { create: m.event,createMany:m.events } }));
@@ -73,4 +74,7 @@ it("revalidates the new responsible inside the transaction before transferring a
 it('preserves an individually rescheduled occurrence when editing the routine, using its original key without creating it again',async()=>{
  m.activities.mockResolvedValue([{...row('moved','2026-11-25'),occurrenceDate:new Date('2026-11-24T00:00Z'),rescheduledAt:new Date()}]);
  expect(await editRoutine(member,'routine',input)).toMatchObject({preserved:1,created:0,updated:0,removed:0});expect(m.update).not.toHaveBeenCalled();expect(m.create).not.toHaveBeenCalled();
+});
+it('allows an override on management routines and restores the client manager when cleared',async()=>{
+ const configuration=await m.config();m.config.mockResolvedValue({...configuration,process:{...configuration.process,name:'Auditoria Mensal'}});await editRoutine(member,'routine',{...input,responsibleId:'manual'});expect(m.updateConfig.mock.lastCall![0].data.responsibleId).toBe('manual');expect(m.manager).not.toHaveBeenCalled();await editRoutine(member,'routine',input);expect(m.updateConfig.mock.lastCall![0].data.responsibleId).toBe('pedro');
 });

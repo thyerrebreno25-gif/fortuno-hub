@@ -1504,8 +1504,8 @@ export default function ClientesPage() {
                   description="Equipe operacional principal do cliente."
                   clearable
                   data={[
-                    { value: "SQUAD_1", label: "Squad 1" },
-                    { value: "SQUAD_2", label: "Squad 2" },
+                    { value: "SQUAD_1", label: "Força Tática Financeira" },
+                    { value: "SQUAD_2", label: "Elite do Fluxo" },
                   ]}
                   value={serviceSquad}
                   onChange={(value) =>
@@ -1514,8 +1514,8 @@ export default function ClientesPage() {
                 />
 
                 <Select
-                  label="Líder"
-                  description="Supervisiona a operação deste cliente."
+                  label="Gestor do cliente"
+                  description="Supervisiona a operação e é o responsável padrão pelas rotinas de gestão deste cliente."
                   searchable
                   clearable
                   disabled={loadingTeam}
@@ -1604,9 +1604,9 @@ export default function ClientesPage() {
                   <Text>
                     <strong>Equipe:</strong>{" "}
                     {serviceSquad === "SQUAD_1"
-                      ? "Squad 1"
+                      ? "Força Tática Financeira"
                       : serviceSquad === "SQUAD_2"
-                        ? "Squad 2"
+                        ? "Elite do Fluxo"
                         : "Não definida"}
                   </Text>
 

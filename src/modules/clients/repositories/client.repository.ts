@@ -1,3 +1,4 @@
+import {canonicalTeam} from "@/modules/operations/teams";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import type {
@@ -172,6 +173,7 @@ export const clientRepository = {
           document: input.document,
           active: true,
           serviceSquad: input.serviceSquad,
+          notionSquad: canonicalTeam(input.serviceSquad),
           operationLeaderId: input.operationLeaderId,
           payableResponsibleId: input.payableResponsibleId,
           receivableResponsibleId: input.receivableResponsibleId,
