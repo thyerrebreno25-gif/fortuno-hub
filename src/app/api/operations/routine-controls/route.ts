@@ -1,3 +1,4 @@
+import {automaticRoutine} from "@/modules/operations/automatic-routines";
 import {NextResponse} from "next/server";
 import {Prisma} from "@/generated/prisma/client";
 import {prisma} from "@/lib/prisma";
@@ -65,8 +66,8 @@ export async function POST(request:Request){
    return {changed:changed.count};
   },{maxWait:10000,timeout:50000});
   if(body.action==="resume"){
-   const routines=await prisma.operationClientProcess.findMany({where:{clientId:String(body.clientId),active:true,client:{organizationId:member.organizationId}},select:{id:true}});
-   try{for(const r of routines)await generateActivitiesForConfigurationRange(r.id,new Date(shiftDay(operationToday(),1)+"T12:00:00Z"),new Date(shiftDay(operationToday(),90)+"T12:00:00Z"),member.userId);}catch{return NextResponse.json({...result,warning:"Cliente reativado. Use Gerar próximos 90 dias para concluir a agenda."});}
+   const routines=await prisma.operationClientProcess.findMany({where:{clientId:String(body.clientId),active:true,client:{organizationId:member.organizationId}},include:{process:{select:{name:true}}}});
+   try{for(const r of routines){if(automaticRoutine(r.process.name))await (await import("@/modules/operations/automatic-routines-refresh")).refreshAutomaticRoutine(member,r);await generateActivitiesForConfigurationRange(r.id,new Date(shiftDay(operationToday(),1)+"T12:00:00Z"),new Date(shiftDay(operationToday(),90)+"T12:00:00Z"),member.userId);}}catch{return NextResponse.json({...result,warning:"Cliente reativado. Use Gerar próximos 90 dias para concluir a agenda."});}
   }
   return NextResponse.json(result);
  }catch(error){return NextResponse.json({error:error instanceof OperationTimerError?error.message:"Não foi possível atualizar as rotinas. Atualize e tente novamente."},{status:error instanceof OperationTimerError?error.status:500});}

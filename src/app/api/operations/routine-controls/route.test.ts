@@ -17,7 +17,7 @@ it("suspends only untouched future routine tasks, preserving work and the curren
  expect(m.update.mock.calls[0][0]).toMatchObject({where:{id:{in:["future"]}},data:{deletionReason:"Cliente com rotinas suspensas"}});expect(m.generate).not.toHaveBeenCalled();
 });
 it("reactivates only suspension removals and resumes the active schedules",async()=>{
- m.routines.mockResolvedValue([{id:"routine"}]);m.activities.mockResolvedValue([task("future")]);
+ m.routines.mockResolvedValue([{id:"routine",process:{name:"Conciliação de Recebimentos"}}]);m.activities.mockResolvedValue([task("future")]);
  expect((await POST(request({action:"resume",clientId:"client"}))).status).toBe(200);
  expect(m.activities.mock.calls[0][0].where).toMatchObject({deletionReason:"Cliente com rotinas suspensas",deletedAt:{not:null}});
  expect(m.update.mock.calls[0][0].data).toEqual({deletedAt:null,deletedById:null,deletionReason:null});expect(m.generate).toHaveBeenCalledWith("routine",new Date("2026-11-27T12:00Z"),expect.any(Date),"manager");

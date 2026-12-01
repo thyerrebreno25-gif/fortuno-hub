@@ -53,3 +53,9 @@ it('generates an unassigned report for its fortnightly auditor, using the select
  const configuration=await m.configuration();m.configuration.mockResolvedValue({...configuration,responsibleId:null,recurrenceType:'MONTHLY',recurrenceData:{startDate:'2026-11-01',monthDays:[7],reportCluster:'C'},process:{...configuration.process,name:'Envio de Relatório'}});m.live.mockResolvedValue({id:'routine'});m.reportOwner.mockResolvedValue('auditor');
  await generateActivityForConfiguration('routine',new Date('2026-12-07T12:00Z'),'master',new Set());expect(m.create.mock.lastCall![0].data).toMatchObject({responsibleId:'auditor',clientCluster:'C',scheduledDate:new Date('2026-12-07T00:00Z')});expect(m.manager).not.toHaveBeenCalled();
 });
+it('retains an explicit import owner instead of forcing the receipt reconciliation owner during generation',async()=>{
+ const configuration=await m.configuration();m.live.mockResolvedValue({id:'routine'});m.owner.mockResolvedValue('different-default');
+ m.configuration.mockResolvedValue({...configuration,responsibleId:'manual',recurrenceType:'MONTHLY',recurrenceData:{startDate:'2026-11-01',monthDays:[1,16]},process:{...configuration.process,name:'Importar Meios de Recebimento'}});
+ await generateActivityForConfiguration('routine',new Date('2026-12-01T12:00Z'),'master',new Set());
+ expect(m.create.mock.lastCall![0].data.responsibleId).toBe('manual');expect(m.owner).not.toHaveBeenCalled();
+});

@@ -1,3 +1,6 @@
+import {routineClientStates} from "@/modules/operations/routine-client-state";
+import {automaticRoutine} from "@/modules/operations/automatic-routines";
+import {refreshAutomaticRoutine} from "@/modules/operations/automatic-routines-refresh";
 import {reportRoutine,reportRoutineSchedule,validReportCluster,REPORT_POLICY} from "@/modules/operations/report-routine";
 import {editRoutine} from "@/modules/operations/routine-edit-server";
 import {NextResponse} from "next/server";
@@ -16,11 +19,13 @@ export async function POST(request:Request){
   if(!canManageOperations(member.role)||member.canEdit===false)return NextResponse.json({error:"Sem permissão para atualizar a agenda."},{status:403});
   const body=await request.json().catch(()=>({})) as {after?:unknown};
   if(body.after!==undefined&&(typeof body.after!=="string"||body.after.length>100))return NextResponse.json({error:"Cursor inválido."},{status:400});
-  const rows=await prisma.operationClientProcess.findMany({where:{active:true,client:{organizationId:member.organizationId},...(body.after?{id:{gt:body.after as string}}:{})},select:{id:true,updatedAt:true,recurrenceType:true,recurrenceData:true,responsibleId:true,team:true,priority:true,notifyClient:true,auditEnabled:true,createdAt:true,process:{select:{name:true}},client:{select:{cluster:true}}},orderBy:{id:"asc"}});
-  const pending=rows.filter(row=>{const data=(row.recurrenceData||{}) as {interval?:number;holidayBehavior?:string};return reportRoutine(row.process?.name)&&!(row.recurrenceData as {reportCalendarReady?:boolean})?.reportCalendarReady||nextBusinessRoutine(row.recurrenceType,data)&&data.holidayBehavior!=="NEXT_BUSINESS_DAY";});
+  const rows=await prisma.operationClientProcess.findMany({where:{active:true,client:{organizationId:member.organizationId},...(body.after?{id:{gt:body.after as string}}:{})},select:{id:true,clientId:true,updatedAt:true,recurrenceType:true,recurrenceData:true,responsibleId:true,team:true,priority:true,notifyClient:true,auditEnabled:true,createdAt:true,process:{select:{name:true}},client:{select:{cluster:true}}},orderBy:{id:"asc"}});
+  const suspended=new Set((await routineClientStates(member.organizationId)).filter(state=>state.suspended).map(state=>state.clientId));
+  const pending=rows.filter(row=>{if(suspended.has(row.clientId))return false;const data=(row.recurrenceData||{}) as {interval?:number;holidayBehavior?:string};return Boolean(automaticRoutine(row.process?.name))||reportRoutine(row.process?.name)&&!(row.recurrenceData as {reportCalendarReady?:boolean})?.reportCalendarReady||nextBusinessRoutine(row.recurrenceType,data)&&data.holidayBehavior!=="NEXT_BUSINESS_DAY";});
   const batch=pending.slice(0,3);let changed=0;
   const today=operationToday();
   for(const row of batch){
+   if(automaticRoutine(row.process?.name)){if(await refreshAutomaticRoutine(member,row))changed++;continue;}
    if(reportRoutine(row.process?.name)){
     const data=(row.recurrenceData||{}) as {reportCluster?:unknown;reportPolicy?:string;startDate?:string;dueTime?:string};
     const cluster=validReportCluster(data.reportCluster)?data.reportCluster:row.client.cluster;

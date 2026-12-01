@@ -1,6 +1,7 @@
+vi.mock("./automatic-routines-refresh",()=>({refreshReceiptWindowsSafely:m.refresh}));
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
-const m=vi.hoisted(()=>({tx:vi.fn(),lock:vi.fn(),query:vi.fn(),configs:vi.fn(),updateConfig:vi.fn(),activities:vi.fn(),update:vi.fn(),holidays:vi.fn(),audit:vi.fn()}));
+const m=vi.hoisted(()=>({tx:vi.fn(),lock:vi.fn(),query:vi.fn(),configs:vi.fn(),updateConfig:vi.fn(),activities:vi.fn(),update:vi.fn(),holidays:vi.fn(),audit:vi.fn(),refresh:vi.fn()}));
 vi.mock("@/lib/prisma",()=>({prisma:{$transaction:m.tx}}));
 vi.mock("./auth",()=>({canManageOperations:(role:string)=>["MASTER","ADMIN","MANAGER"].includes(role)}));
 import {uncheckRoutineCell,remainingRoutineSchedule} from "./routine-uncheck-server";
@@ -8,7 +9,7 @@ const member={userId:"manager",organizationId:"org",role:"MASTER",canEdit:true} 
 const stamp="2026-11-25T12:00:00.000Z",input={clientId:"client",columnId:"agenda-1",routines:[{id:"routine",updatedAt:stamp}]};
 const configuration=(patch:Record<string,unknown>={})=>({id:"routine",clientId:"client",processId:"agenda",updatedAt:new Date(stamp),recurrenceType:"WEEKLY",recurrenceData:{startDate:"2026-11-01",weekdays:[1],dueTime:"18:00"},process:{id:"agenda",name:"Agenda de Pagamentos",department:"Operação"},...patch});
 const row=(id:string,day="2026-11-30",patch:Record<string,unknown>={})=>({id,clientProcessId:"routine",scheduledDate:new Date(day+"T00:00Z"),dueAt:new Date(day+"T18:00-03:00"),status:"OPEN",disregardReview:null,timeEntries:[],comments:[],attachments:[],checklistItems:[],...patch});
-beforeEach(()=>{vi.resetAllMocks();m.query.mockResolvedValue([]);vi.useFakeTimers();vi.setSystemTime(new Date("2026-11-25T15:00Z"));m.tx.mockImplementation(async fn=>fn({$executeRaw:m.lock,$queryRaw:m.query,operationClientProcess:{findMany:m.configs,update:m.updateConfig},operationActivity:{findMany:m.activities,updateMany:m.update},operationHoliday:{findMany:m.holidays},auditLog:{create:m.audit}}));m.configs.mockResolvedValue([configuration()]);m.activities.mockResolvedValue([]);m.holidays.mockResolvedValue([]);m.update.mockImplementation(async arg=>({count:arg.where.id.in.length}));});
+beforeEach(()=>{vi.resetAllMocks();m.refresh.mockResolvedValue(undefined);m.query.mockResolvedValue([]);vi.useFakeTimers();vi.setSystemTime(new Date("2026-11-25T15:00Z"));m.tx.mockImplementation(async fn=>fn({$executeRaw:m.lock,$queryRaw:m.query,operationClientProcess:{findMany:m.configs,update:m.updateConfig},operationActivity:{findMany:m.activities,updateMany:m.update},operationHoliday:{findMany:m.holidays},auditLog:{create:m.audit}}));m.configs.mockResolvedValue([configuration()]);m.activities.mockResolvedValue([]);m.holidays.mockResolvedValue([]);m.update.mockImplementation(async arg=>({count:arg.where.id.in.length}));});
 afterEach(()=>vi.useRealTimers());
 it("unchecks a cell, stops recurrence and removes only untouched future work while retaining evidence and current-day deadlines",async()=>{
  m.activities.mockResolvedValue([row("today","2026-11-25"),row("past","2026-11-24"),row("future"),row("timer",undefined,{timeEntries:[{id:"t"}]}),row("completed",undefined,{status:"COMPLETED"}),row("checklist",undefined,{checklistItems:[{completed:true,disregardedAt:null,comment:null}]}),row("attachment",undefined,{attachments:[{}]}),row("comment",undefined,{comments:[{}]}),row("paused",undefined,{status:"PAUSED"}),row("due-today",undefined,{dueAt:new Date("2026-11-25T18:00-03:00")})]);
@@ -22,3 +23,8 @@ it("rejects foreign/stale/incomplete cell snapshots and profiles without edit pe
 });
 it("trims business-day coverage without losing its original daily cadence",()=>{expect(remainingRoutineSchedule("DAILY",{dailyMode:"BUSINESS_DAYS",interval:3},1)).toEqual({dailyMode:"CUSTOM_DAYS",interval:3,weekdays:[2,3,4,5]});expect(remainingRoutineSchedule("WEEKLY",{weekdays:[1]},1)).toBeNull();});
 it("keeps weekend and other weekday work when one day of an all-days agenda is unchecked",()=>{expect(remainingRoutineSchedule("DAILY",{dailyMode:"ALL_DAYS",interval:1},1)).toEqual({dailyMode:"CUSTOM_DAYS",interval:1,weekdays:[0,2,3,4,5,6]});});
+it('updates linked receipt windows after committing an agenda change and exposes a resumable failure',async()=>{
+ m.refresh.mockImplementation(async()=>{expect(m.updateConfig).toHaveBeenCalled();return 'Atualização pendente';});
+ expect(await uncheckRoutineCell(member,input)).toMatchObject({warning:'Atualização pendente'});
+ expect(m.refresh).toHaveBeenCalledWith(member,'client');
+});

@@ -1,3 +1,5 @@
+vi.mock("@/modules/operations/routine-client-state",()=>({routineClientStates:async()=>[]}));
+vi.mock("server-only",()=>({}));
 import {beforeEach,expect,it,vi} from "vitest";
 const m=vi.hoisted(()=>({member:vi.fn(),rows:vi.fn(),update:vi.fn(),generate:vi.fn(),edit:vi.fn(),live:vi.fn()}));
 vi.mock("@/modules/operations/auth",()=>({getOperationMember:m.member,canManageOperations:(role:string)=>["MASTER","ADMIN","MANAGER"].includes(role)}));

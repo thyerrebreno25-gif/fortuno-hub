@@ -1,3 +1,4 @@
+import {paymentWindowSource} from "./automatic-routines";
 import "server-only";
 import {routineClientSuspended} from "./routine-client-state";
 import {randomUUID} from "node:crypto";
@@ -21,7 +22,8 @@ export function remainingRoutineSchedule(type:string,data:Record<string,unknown>
 }
 export async function uncheckRoutineCell(member:Member,input:Input){
  if(!canManageOperations(member.role)||member.canEdit===false)throw new OperationTimerError("Sem permissão para alterar rotinas.",403);
- return prisma.$transaction(async tx=>{
+ let windowChanged=false;
+ const result=await prisma.$transaction(async tx=>{
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"operations-reset-"+member.organizationId}))`;
   await tx.$queryRaw`SELECT cp.id FROM "OperationClientProcess" cp JOIN "Client" c ON c.id=cp."clientId" WHERE cp."clientId"=${input.clientId} AND c."organizationId"=${member.organizationId} ORDER BY cp.id FOR UPDATE OF cp`;
   if(await routineClientSuspended(tx,member.organizationId,input.clientId))throw new OperationTimerError("Reative as rotinas deste cliente antes de desmarcar atividades.",409);
@@ -29,6 +31,7 @@ export async function uncheckRoutineCell(member:Member,input:Input){
   const columns=routineColumns(configurations.map(c=>c.process)),column=columns.find(c=>c.id===input.columnId);
   const selected=configurations.filter(c=>columnsForRoutine(c as unknown as ConfiguredRoutine,columns).includes(input.columnId));
   if(!column||!selected.length||selected.length!==input.routines.length||selected.some(c=>!input.routines.some(r=>r.id===c.id&&r.updatedAt===c.updatedAt.toISOString())))throw new OperationTimerError("As rotinas desta célula mudaram. Atualize a tabela antes de desmarcar.",409);
+  windowChanged=selected.some(c=>paymentWindowSource(c.process.name));
   const today=operationToday(),tomorrow=new Date(+new Date(today+"T00:00:00Z")+86400000),from=tomorrow.toISOString().slice(0,10),now=new Date(),auditId=randomUUID();
   const ids=selected.map(c=>c.id);
   await tx.$queryRaw(Prisma.sql`SELECT id FROM "OperationActivity" WHERE "organizationId"=${member.organizationId} AND "clientProcessId" IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`);
@@ -54,4 +57,6 @@ export async function uncheckRoutineCell(member:Member,input:Input){
   await tx.auditLog.create({data:{id:auditId,userId:member.userId,entity:"OperationClientProcess",entityId:input.clientId,action:"ROUTINE_CELL_UNCHECKED",beforeData:{configurations:before,activityIds:remove},afterData:{organizationId:member.organizationId,columnId:input.columnId,removed:remove.length,preserved,preserveThrough:today}}});
   return {removed:remove.length,preserved};
  },{maxWait:10000,timeout:50000});
+ if(windowChanged){const {refreshReceiptWindowsSafely}=await import("./automatic-routines-refresh");return {...result,warning:await refreshReceiptWindowsSafely(member,input.clientId)};}
+ return result;
 }

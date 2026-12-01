@@ -88,3 +88,23 @@ it('normalizes report schedules while preserving worked, completed and manually 
  await editRoutine(member,'routine',{...input,responsibleId:'override'});expect(m.updateConfig.mock.lastCall![0].data.responsibleId).toBe('override');expect(m.reportOwner).not.toHaveBeenCalled();
  await editRoutine(member,'routine',input);expect(m.updateConfig.mock.lastCall![0].data.responsibleId).toBe('auditor');expect(m.reportOwner).toHaveBeenCalled();expect(m.manager).not.toHaveBeenCalled();
 });
+it('normalizes linked payment days only after today and keeps evidence, manual dates, and the explicit owner',async()=>{
+ const configuration=await m.config();m.config.mockResolvedValue({...configuration,responsibleId:'manual',process:{...configuration.process,name:'Lançamento de Recebimento'},recurrenceData:{startDate:'2026-11-01'}});
+ const sources=[{clientId:'client',responsibleId:'receipts-default',process:{name:'Conciliação de Recebimentos'}},{clientId:'client',responsibleId:'payments',process:{name:'Agenda de Pagamentos'},recurrenceType:'WEEKLY',recurrenceData:{startDate:'2026-11-01',weekdays:[2]}}];
+ m.others.mockImplementation(async args=>args.where.id?[]:sources);
+ m.activities.mockResolvedValue([row('today'),row('remove','2026-11-26'),{...row('worked','2026-11-26'),timeEntries:[{id:'time'}]},{...row('manual-date','2026-11-27'),rescheduledAt:new Date()}]);
+ const result=await editRoutine(member,'routine',{...input,responsibleId:'manual'},{futureOnly:true});
+ expect(result).toMatchObject({removed:1,preserved:3,transferred:0});
+ expect(m.updateConfig.mock.lastCall![0].data).toMatchObject({responsibleId:'manual',recurrenceType:'DAILY',recurrenceData:{standardCalendarReady:true,standardPolicy:'RECEIPT_PAYMENT_WINDOWS_V1',paymentWindows:[{recurrenceType:'WEEKLY',recurrenceData:{startDate:'2026-11-01',weekdays:[2]}}]}});
+ expect(m.update.mock.calls.map(([arg])=>arg.where.id)).toEqual(['remove']);
+ expect(m.create.mock.calls[0][0].data).toMatchObject({responsibleId:'manual',scheduledDate:new Date('2026-11-24T00:00Z')});
+ expect(m.activities.mock.calls[0][0].where.OR).toEqual([{scheduledDate:{gte:new Date('2026-11-24T00:00Z')}},{occurrenceDate:{gte:new Date('2026-11-24T00:00Z')}}]);
+});
+it('fills an absent automatic owner only for future work during migration, without historical reassignment',async()=>{
+ const configuration=await m.config();m.config.mockResolvedValue({...configuration,responsibleId:null,process:{...configuration.process,name:'Importar Meios de Recebimento'},recurrenceData:{startDate:'2026-11-01'}});
+ m.others.mockImplementation(async args=>args.where.id?[]:[{clientId:'client',responsibleId:'receipts-default',process:{name:'Conciliação de Recebimentos'}}]);
+ m.activities.mockResolvedValue([row('today'),row('future','2026-12-01')]);
+ const result=await editRoutine(member,'routine',input,{futureOnly:true});
+ expect(result.transferred).toBe(0);expect(m.assignments).not.toHaveBeenCalled();expect(m.bulkUpdate).not.toHaveBeenCalled();
+ expect(m.update.mock.calls.map(([arg])=>arg.where.id)).toEqual(['future']);expect(m.update.mock.lastCall![0].data.responsibleId).toBe('receipts-default');
+});

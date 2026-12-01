@@ -1,3 +1,6 @@
+import {automaticRoutine,paymentWindowSource} from "@/modules/operations/automatic-routines";
+import {automaticRoutineSchedule} from "@/modules/operations/automatic-routines-server";
+import {refreshReceiptWindowsSafely} from "@/modules/operations/automatic-routines-refresh";
 import {reportRoutine,reportRoutineSchedule,validReportCluster} from "@/modules/operations/report-routine";
 import {defaultReportOwner} from "@/modules/operations/report-routine-server";
 import {managerRoutine} from "@/modules/operations/manager-owner";
@@ -41,6 +44,8 @@ export async function POST(request: Request) {
       prisma.operationProcess.findFirst({ where: { id: processId, organizationId: member.organizationId } }),
     ]);
     if (!client || !process) return NextResponse.json({ error: "Cliente ou processo não encontrado." }, { status: 404 });
+    const standard=await automaticRoutineSchedule(prisma,member.organizationId,clientId,process.name,brazilDay(),"18:00",false,typeof body.responsibleId==="string"?body.responsibleId:null);
+    if(standard)Object.assign(body,{recurrenceType:standard.recurrenceType,recurrenceData:standard.recurrenceData});
     const report=reportRoutine(process.name);
     if(report){
       const supplied=(body.recurrenceData as {reportCluster?:unknown}|undefined)?.reportCluster;
@@ -73,7 +78,10 @@ export async function POST(request: Request) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${member.organizationId + ":" + clientId + ":" + processId}))`;
       if(await routineClientSuspended(tx,member.organizationId,clientId))throw new OperationTimerError("Reative as rotinas deste cliente antes de marcar atividades.",409);
       const chosen=typeof body.responsibleId === "string" && body.responsibleId ? body.responsibleId : null;
-      const responsibleId=report?chosen||await defaultReportOwner(tx,member.organizationId,clientId):managerRoutine(process.name)?chosen||await defaultClientManager(tx,member.organizationId,client):await inheritedOwner(tx,clientId,process.name,true)||chosen;
+      const auto=standard?await automaticRoutineSchedule(tx,member.organizationId,clientId,process.name,brazilDay()):null;
+      if(auto)Object.assign(body,{recurrenceType:auto.recurrenceType,recurrenceData:auto.recurrenceData});
+      const responsibleId=auto?chosen||auto.defaultOwner:report?chosen||await defaultReportOwner(tx,member.organizationId,clientId):managerRoutine(process.name)?chosen||await defaultClientManager(tx,member.organizationId,client):await inheritedOwner(tx,clientId,process.name,true)||chosen;
+      if(automaticRoutine(process.name)&&!responsibleId)throw new OperationTimerError(automaticRoutine(process.name)==="accountingInfo"?"Configure primeiro o responsável do envio de relatório deste cliente.":"Configure primeiro o responsável da conciliação de recebimentos deste cliente.",409);
       const existing = await tx.operationClientProcess.findMany({where:{clientId,processId,active:true,client:{organizationId:member.organizationId}},orderBy:{createdAt:"asc"}});
       if (resume) {
         const configuration = existing.find(row => row.id === resume);
@@ -83,6 +91,7 @@ export async function POST(request: Request) {
       const key = routineScheduleKey(type, body.recurrenceData);
       const same = existing.find(row => routineScheduleKey(row.recurrenceType,row.recurrenceData) === key);
       if (same) return {configuration:same,skipped:true};
+      if(standard&&existing.length)return {configuration:existing[0],skipped:true};
       if(report&&existing.length)throw new OperationTimerError("Este cliente já possui uma rotina de envio. Edite a rotina existente para ajustar o cluster.",409);
       const configuration = await tx.operationClientProcess.create({data:{
         clientId,processId,
@@ -97,7 +106,8 @@ export async function POST(request: Request) {
     },{maxWait:5000,timeout:50000});
     if (!saved) return NextResponse.json({error:"A rotina para retomar não corresponde a este cliente e processo."},{status:409});
     const {configuration} = saved;
-    if (saved.skipped) return NextResponse.json({skipped:true,configurationId:configuration.id});
+    const warning=paymentWindowSource(process.name)?await refreshReceiptWindowsSafely(member,clientId):undefined;
+    if (saved.skipped) return NextResponse.json({skipped:true,configurationId:configuration.id,warning});
 
     const today=brazilDay();
     const requestedStart=typeof recurrence?.startDate==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(recurrence.startDate)?recurrence.startDate:today;
@@ -105,7 +115,8 @@ export async function POST(request: Request) {
     let generation;
     try{generation=await generateActivitiesForConfigurationRange(configuration.id, from, addDays(from, 89), member.userId);}
     catch{return NextResponse.json({error:"A rotina foi salva, mas a agenda não terminou de ser gerada. Tente novamente para retomar sem duplicar atividades.",configurationId:configuration.id},{status:503});}
-    return NextResponse.json({ configuration, generation }, { status: 201 });
+    if(standard)await prisma.operationClientProcess.updateMany({where:{id:configuration.id,active:true,updatedAt:configuration.updatedAt,client:{organizationId:member.organizationId}},data:{recurrenceData:{...(configuration.recurrenceData as Record<string,unknown>||{}),standardCalendarReady:true} as never}});
+    return NextResponse.json({ configuration, generation, warning }, { status: 201 });
   } catch (error) {
     if(error instanceof OperationTimerError)return NextResponse.json({error:error.message},{status:error.status});
     if((error as {code?:string})?.code==="P2002")return NextResponse.json({error:"Uma rotina deste processo já foi criada para o cliente. Atualize a lista antes de tentar novamente."},{status:409});

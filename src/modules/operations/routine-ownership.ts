@@ -1,3 +1,4 @@
+import {automaticRoutine} from "./automatic-routines";
 const normalize=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 export type RoutineOwnerFamily="payments"|"receipts";
 export function reconciliationFamily(name:string):RoutineOwnerFamily|null {
@@ -5,7 +6,7 @@ export function reconciliationFamily(name:string):RoutineOwnerFamily|null {
 }
 export function inheritedRoutineFamily(name:string):RoutineOwnerFamily|null {
  const n=normalize(name);
- if(reconciliationFamily(name))return null;
+ if(reconciliationFamily(name)||automaticRoutine(name))return null;
  if(n.includes("agenda")&&n.includes("pagamento")||n.includes("fatura")&&n.includes("cart"))return "payments";
  if(n.includes("rendimento")&&n.includes("aplica")||n.includes("meio")&&n.includes("receb")||n.includes("adquirente")||n.includes("import")&&/recebive|recebimento/.test(n)||/emi(ss|t)/.test(n)&&n.includes("nota")||n.includes("lanc")&&n.includes("recebimento"))return "receipts";
  return null;
