@@ -12,3 +12,13 @@
 @media(prefers-reduced-motion:reduce){.spinner,.rotationTrack>div{animation:none;transition:none}}
 
 .tv .content{overflow:hidden;padding-bottom:0}.tv .notes{display:none}
+
+:global([data-tv-fit="true"]) .metrics{gap:12px}
+:global([data-tv-fit="true"]) .metric{padding:14px 18px;gap:7px;border-radius:14px}
+:global([data-tv-fit="true"]) .metricValue{font-size:clamp(28px,2.3vw,46px)}
+:global([data-tv-fit="true"]) :is(.agendaGrid,.detailGrid){min-height:0;height:100%;gap:14px}
+:global([data-tv-fit="true"]) .panel{min-height:0;gap:12px;padding:16px;overflow:hidden}
+:global([data-tv-fit="true"]) .panelHead{flex:none}
+:global([data-tv-fit="true"]) .panelHead h3{font-size:20px}
+:global([data-tv-fit="true"]) .context{flex:none;font-size:10px;margin-top:0}
+:global([data-tv-fit="true"]) .summaryStrip{gap:12px;padding:12px 16px}

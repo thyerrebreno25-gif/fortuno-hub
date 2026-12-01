@@ -20,3 +20,49 @@
 
 :global([data-tv-fit="true"]) .loop[data-loop-running="true"],:global([data-tv-fit="true"]) .loop.horizontal[data-loop-running="true"],:global([data-tv-fit="true"]) .loop.horizontal[data-loop-running="true"]:hover,:global([data-tv-fit="true"]) .loop.horizontal[data-loop-running="true"]:focus-within{overflow:hidden}
 :global([data-tv-fit="true"]) .loop[data-loop-running="true"]:focus-within>.loopTrack{animation-play-state:running}
+
+/* TV keeps all sections visible; only long lists move inside their own cards. */
+:global([data-tv-fit="true"]) :is(.overviewGrid,.bottomGrid,.threeGrid,.volumeGrid){min-height:0;height:100%;gap:14px}
+:global([data-tv-fit="true"]) .panel{min-height:0;padding:14px;gap:10px;border-radius:14px}
+:global([data-tv-fit="true"]) .panel h3{font-size:clamp(15px,1.1vw,21px)}
+:global([data-tv-fit="true"]) .kicker{font-size:9px;letter-spacing:1px}
+:global([data-tv-fit="true"]) .stats{gap:12px}
+:global([data-tv-fit="true"]) .stat{padding:12px 16px;gap:5px;border-radius:12px}
+:global([data-tv-fit="true"]) .stat>strong{font-size:clamp(26px,2.2vw,44px)}
+:global([data-tv-fit="true"]) .stat>span{font-size:12px}
+:global([data-tv-fit="true"]) .stat>small{font-size:10px}
+:global([data-tv-fit="true"]) .miniStats{gap:8px}
+:global([data-tv-fit="true"]) .miniStats .stat{padding:10px;gap:4px}
+:global([data-tv-fit="true"]) .miniStats .stat>strong{font-size:clamp(22px,1.6vw,32px)}
+:global([data-tv-fit="true"]) .loop{flex:1;min-height:0;max-height:none}
+:global([data-tv-fit="true"]) .loop.horizontal{flex:1;min-height:0}
+:global([data-tv-fit="true"]) .ranking{min-height:0;display:flex;flex-direction:column;flex:1}
+:global([data-tv-fit="true"]) .rankingHead{flex:none;padding-bottom:10px;gap:10px;grid-template-columns:minmax(160px,1.6fr) repeat(4,minmax(65px,.8fr))}
+:global([data-tv-fit="true"]) .rankingRow{gap:10px;grid-template-columns:minmax(160px,1.6fr) repeat(4,minmax(65px,.8fr));min-height:68px;padding:10px 0}
+:global([data-tv-fit="true"]) .chart{flex:1;height:auto;min-height:80px}
+:global([data-tv-fit="true"]) .smallChart{flex:1;height:auto;min-height:70px}
+:global([data-tv-fit="true"]) .volumeGrid>.panel{min-height:0}
+:global([data-tv-fit="true"]) .moneyHighlight{gap:5px;padding-top:10px}
+:global([data-tv-fit="true"]) .moneyHighlight>strong{font-size:28px}
+:global([data-tv-fit="true"]) .satisfaction strong{font-size:clamp(28px,2.4vw,46px)}
+:global([data-tv-fit="true"]) .note{font-size:10px;line-height:1.4}
+:global([data-tv-fit="true"]) .focus strong{font-size:32px}
+:global([data-tv-fit="true"]) .workCard{gap:6px;padding-inline:16px}
+:global([data-tv-fit="true"]) .workCard .gauge{height:80px}
+:global([data-tv-fit="true"]) .workCard .gauge svg{height:80px}
+:global([data-tv-fit="true"]) .workCard .largeFace{width:46px;height:46px}
+:global([data-tv-fit="true"][data-scene="2"]) .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+:global([data-tv-fit="true"]:is([data-scene="1"],[data-scene="2"],[data-scene="4"],[data-scene="6"])) :is(.bottomGrid,.threeGrid){grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(0,1fr)}
+:global([data-tv-fit="true"][data-scene="7"]) .volumeGrid .panel{padding:12px}
+@container (max-height:560px){
+ :global([data-tv-fit="true"]) .workCard{gap:3px}
+ :global([data-tv-fit="true"]) .workCard .largeFace{width:30px;height:30px}
+ :global([data-tv-fit="true"]) .workCard .workName{min-height:20px;font-size:13px}
+ :global([data-tv-fit="true"]) .workCard .gauge,:global([data-tv-fit="true"]) .workCard .gauge svg{height:50px}
+ :global([data-tv-fit="true"]) .workCard .gauge strong{font-size:22px}
+ :global([data-tv-fit="true"]) .workCard .gauge span{font-size:9px}
+ :global([data-tv-fit="true"]) .workCard .workCounts strong{font-size:16px}
+ :global([data-tv-fit="true"]) .workCard .workCounts span{font-size:9px}
+ :global([data-tv-fit="true"]) .workCard .cardFoot{padding-top:5px;gap:3px}
+ :global([data-tv-fit="true"]) .workCard .cardFoot>span{font-size:9px}
+}
