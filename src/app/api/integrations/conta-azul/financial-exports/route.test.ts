@@ -328,36 +328,43 @@ describe("confirmação real no CA e proteção contra reenvio", () => {
 });
 
 describe("adquirentes com receitas e taxas no mesmo cadastro", () => {
-  function acquirerBody() {
+  function acquirerBody(acquirer = "REDE", clientId = "client1") {
     const data = body(false, true);
-    return { ...data, module: "ACQUIRER", counterpartyHint: "REDE", sourceKey: "rede-fixture.xlsx", sourceName: "rede-fixture.xlsx",
+    return { ...data, module: "ACQUIRER", clientId, counterpartyHint: acquirer, sourceKey: "acquirer-fixture.xlsx", sourceName: "acquirer-fixture.xlsx",
       lines: data.lines.map((line, index) => index ? line : { ...line, direction: "RECEIVABLE", categoryName: "Reembolsos" }),
     };
   }
-  function legacyRede({ throwAfterSave = false, reject = false } = {}) {
+  function legacyAcquirer({ throwAfterSave = false, reject = false, name = "REDE", document = "01425787000104" } = {}) {
     const original = mocks.request.getMockImplementation()!;
     let updated = false;
     mocks.request.mockImplementation(async (...args) => {
       const [, path, init] = args;
-      if (path.startsWith("/v1/pessoas?")) return { items: [{ id: CONTACT, nome: "REDE" }], totalItems: 1 };
+      if (path.startsWith("/v1/pessoas?")) return { items: [{ id: CONTACT, nome: name }], totalItems: 1 };
       if (path === `/v1/pessoas/${CONTACT}`) {
         if (init?.method === "PATCH") {
-          expect(JSON.parse(init.body)).toEqual({ cnpj: "01425787000104", tipo_pessoa: "Jurídica", perfis: [{ tipo_perfil: "Cliente" }, { tipo_perfil: "Fornecedor" }] });
+          expect(JSON.parse(init.body)).toEqual({ cnpj: document, tipo_pessoa: "Jurídica", perfis: [{ tipo_perfil: "Cliente" }, { tipo_perfil: "Fornecedor" }] });
           if (reject) throw Object.assign(Error("Rejeição no cadastro"), { status: 400 });
           updated = true;
           if (throwAfterSave) throw Object.assign(Error("Ocorreu um erro ao tentar atualizar parcialmente a pessoa"), { status: 500 });
           return {};
         }
-        return { id: CONTACT, nome: "REDE", ativo: true, documento: updated ? "01425787000104" : "", tipo_pessoa: "JURIDICA", perfis: updated ? ["Cliente", "Fornecedor"] : ["Cliente"] };
+        return { id: CONTACT, nome: name, ativo: true, documento: updated ? document : "", tipo_pessoa: "JURIDICA", perfis: updated ? ["Cliente", "Fornecedor"] : ["Cliente"] };
       }
       return original(...args);
     });
   }
-  it.each([false, true])("confirma a identidade/perfis antes de criar e baixar receitas e despesas; erro após salvar=%s", async throwAfterSave => {
-    legacyRede({ throwAfterSave });
-    const response = await send(acquirerBody());
+  it.each([
+    ["REDE", "REDE", "01425787000104", "client1", false],
+    ["REDE", "REDE", "01425787000104", "client1", true],
+    ["PAGARME", "Pagar.me", "18727053000174", "client1", false],
+    ["PAGARME", "Pagar.me", "18727053000174", "client1", true],
+    ["PAGARME", "Pagar.me", "18727053000174", "client2", false],
+  ] as const)("confirma identidade/perfis antes de enviar %s (%s, %s, %s, erro após salvar=%s)", async (acquirer, name, document, clientId, throwAfterSave) => {
+    legacyAcquirer({ throwAfterSave, name, document });
+    const response = await send(acquirerBody(acquirer, clientId));
     expect(response.status).toBe(200); expect((await response.json()).done).toBe(true);
     const calls = mocks.request.mock.calls;
+    expect(calls.every(call => call[0] === clientId)).toBe(true);
     const patches = calls.filter(call => call[2]?.method === "PATCH");
     expect(patches).toHaveLength(1);
     expect(calls.indexOf(patches[0])).toBeLessThan(calls.indexOf(financialCreates()[0]));
@@ -367,13 +374,16 @@ describe("adquirentes com receitas e taxas no mesmo cadastro", () => {
     expect(settlementCreates()).toHaveLength(2);
     expect(calls.some(call => call[1] === "/v1/pessoas" && call[2]?.method === "POST")).toBe(false);
     // Reopening the same send must neither recreate the person nor the entries.
-    expect((await (await send(acquirerBody())).json()).done).toBe(true);
+    expect((await (await send(acquirerBody(acquirer, clientId))).json()).done).toBe(true);
     expect(financialCreates()).toHaveLength(2); expect(settlementCreates()).toHaveLength(2);
     expect(mocks.request.mock.calls.filter(call => call[2]?.method === "PATCH")).toHaveLength(1);
   });
-  it("does not start financial writes when the required supplier profile is rejected", async () => {
-    legacyRede({ reject: true });
-    const response = await send(acquirerBody());
+  it.each([
+    ["REDE", "REDE", "01425787000104"],
+    ["PAGARME", "Pagar.me", "18727053000174"],
+  ])("does not start financial writes when the required supplier profile is rejected for %s", async (acquirer, name, document) => {
+    legacyAcquirer({ reject: true, name, document });
+    const response = await send(acquirerBody(acquirer));
     expect(response.status).toBe(502); expect((await response.json()).error).toContain("não confirmou o perfil Fornecedor");
     expect(financialCreates()).toHaveLength(0); expect(settlementCreates()).toHaveLength(0); expect(batch).toBeNull();
     expect(mocks.db.documentImportDispatchLease.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: { expiresAt: new Date(0) } }));

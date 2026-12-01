@@ -9,12 +9,17 @@ Legacy persons without a document can fail when adding the second profile. The
 CA help center documents this requirement:
 https://ajuda.contaazul.com/hc/pt-br/articles/44422468381965-Lan%C3%A7amentos-financeiros-por-que-preciso-informar-CPF-ou-CNPJ-ao-importar-planilha
 
-The resolver supplies verified public corporate identities for Cielo and
-Rede/Redecard, including their exact legal-name aliases. Sources checked on
-2026-11-24:
+The resolver supplies verified public corporate identities for Cielo,
+Rede/Redecard and Pagar.me, including their exact legal-name aliases. Cielo and
+Rede sources were checked on 2026-11-24; Pagar.me on 2026-12-01:
 
 - Cielo: 01.027.058/0001-91, https://www.cielo.com.br/
 - Rede/Redecard: 01.425.787/0001-04, https://developer.userede.com.br/
+- Pagar.me: 18.727.053/0001-74, verified 2026-12-01 in its own legal terms:
+  https://pagar.me/documentos/termos-de-uso.pdf#page=29
+  Exact aliases include PAGARME, Pagar.me, Pagar-me and the legal names. Name
+  lookup uses their common prefix, but accepts only an exact verified alias or
+  matching corporate document; it never treats an arbitrary similar name as a match.
 
 These identities are shared across client integrations, not copied from a client.
 Existing branch CNPJs belonging to the same corporate root remain unchanged.

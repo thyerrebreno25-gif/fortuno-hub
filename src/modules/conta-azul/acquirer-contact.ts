@@ -5,6 +5,21 @@ const profileNames:Record<string,string>={cliente:"Cliente",fornecedor:"Forneced
 // Public identities verified in the providers' own legal notices. Do not infer a
 // corporate document from an arbitrary name, account or the importing client's CNPJ.
 const corporateDocuments: Record<string, string> = {
+    // https://pagar.me/documentos/termos-de-uso.pdf (Pagar.me legal identity)
+    pagarme: "18727053000174",
+    "pagar me": "18727053000174",
+    "pagarme sa": "18727053000174",
+    "pagarme s a": "18727053000174",
+    "pagar me sa": "18727053000174",
+    "pagar me s a": "18727053000174",
+    "pagarme pagamentos sa": "18727053000174",
+    "pagarme pagamentos s a": "18727053000174",
+    "pagar me pagamentos sa": "18727053000174",
+    "pagar me pagamentos s a": "18727053000174",
+    "pagarme instituicao de pagamento sa": "18727053000174",
+    "pagarme instituicao de pagamento s a": "18727053000174",
+    "pagar me instituicao de pagamento sa": "18727053000174",
+    "pagar me instituicao de pagamento s a": "18727053000174",
     cielo: "01027058000191", // https://www.cielo.com.br/
     "cielo sa": "01027058000191",
     "cielo s a": "01027058000191",
@@ -15,6 +30,12 @@ const corporateDocuments: Record<string, string> = {
     "redecard instituicao de pagamento sa": "01425787000104",
     "redecard instituicao de pagamento s a": "01425787000104",
 };
+function sameAcquirerName(actual: string, requested: string) {
+    const actualName = normalizeContaAzulLabel(actual);
+    const requestedName = normalizeContaAzulLabel(requested);
+    return actualName === requestedName || Boolean(corporateDocuments[actualName]
+        && corporateDocuments[actualName] === corporateDocuments[requestedName]);
+}
 function personDocument(person: Record<string, unknown>) {
     return String(person.documento || person.cnpj || person.cpf || "").replace(/[^a-z\d]/gi, "").toUpperCase();
 }
@@ -102,14 +123,18 @@ export async function resolveAcquirerContact(clientId: string, direction: "PAYAB
         const actualName = normalizeContaAzulLabel(String(person.nome || ""));
         const requestedName = normalizeContaAzulLabel(label);
         const actualDocument=personDocument(person);
-        if(document&&actualDocument&&!sameCorporateIdentity(actualDocument,document)&&actualName===requestedName)throw Error("O cadastro da adquirente localizado possui outro CNPJ. Confira o cadastro no CA antes de enviar.");
-        if (actualName === requestedName || document && sameCorporateIdentity(actualDocument,document)){await ensureProfile(clientId,knownId,person,direction,document);return { value: knownId, label: String(person.nome || label) };}
+        if(document&&actualDocument&&!sameCorporateIdentity(actualDocument,document)&&sameAcquirerName(actualName, requestedName))throw Error("O cadastro da adquirente localizado possui outro CNPJ. Confira o cadastro no CA antes de enviar.");
+        if (sameAcquirerName(actualName, requestedName) || document && sameCorporateIdentity(actualDocument,document)){await ensureProfile(clientId,knownId,person,direction,document);return { value: knownId, label: String(person.nome || label) };}
     }
+    // The parser emits PAGARME; legacy CA registrations also use Pagar.me,
+    // Pagar-me or the legal name. Search their shared prefix, then accept only
+    // verified exact aliases or the matching corporate document, never fuzzy names.
+    const searchName = document === "18727053000174" ? "Pagar" : label;
     const candidates = new Map<string, Record<string, unknown>>();
     for (const profile of ["Fornecedor", "Cliente", "Transportadora"]) {
         for (const personType of ["Jurídica", "Física"]) {
             for (const search of document ? ["document", "name"] : ["name"]) {
-                const params = new URLSearchParams({ pagina: "1", tamanho_pagina: "1000", busca: label, tipo_perfil: profile, tipos_pessoa: personType, com_endereco: "false" });
+                const params = new URLSearchParams({ pagina: "1", tamanho_pagina: "1000", busca: searchName, tipo_perfil: profile, tipos_pessoa: personType, com_endereco: "false" });
                 if (document && search === "document") {
                     params.delete("busca");
                     params.set("documentos", document);
@@ -124,7 +149,7 @@ export async function resolveAcquirerContact(clientId: string, direction: "PAYAB
                     throw Error("A busca da adquirente ficou incompleta. Nenhum fornecedor foi criado.");
                 for (const row of rows) {
                     const rowDocument = personDocument(row);
-                    const sameName = normalizeContaAzulLabel(String(row.nome || "")) === normalizeContaAzulLabel(label);
+                    const sameName = sameAcquirerName(String(row.nome || ""), label);
                     if (document && sameName && rowDocument && !sameCorporateIdentity(rowDocument, document))
                         throw Error("O cadastro da adquirente localizado possui outro CNPJ. Confira o cadastro no CA antes de enviar.");
                     if (typeof row.id === "string" && (document ? sameCorporateIdentity(rowDocument,document) || sameName && !rowDocument : normalizeContaAzulLabel(String(row.nome || "")) === normalizeContaAzulLabel(label)))

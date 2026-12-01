@@ -107,3 +107,45 @@ it("does not overwrite a concurrent profile removal after an uncertain update",a
  let patched=false;request.mockImplementation(async(_client,_path,init)=>{if(init?.method==='PATCH'){patched=true;throw Object.assign(Error('timeout'),{status:504});}return {id:'known',nome:'REDE',ativo:true,documento:'01425787000104',perfis:patched?['Cliente']:['Cliente','Transportadora']};});
  await expect(resolveAcquirerContact('beef','PAYABLE','REDE','known')).rejects.toThrow('mudou durante');expect(request.mock.calls.filter(call=>call[2]?.method==='PATCH')).toHaveLength(1);
 });
+
+
+it.each(['PAGARME', 'Pagar.me', 'Pagar-me', 'Pagar Me', 'Pagar.me Pagamentos S.A.', 'Pagar.me Instituição de Pagamento S.A.'])("repairs the known documentless Pagar.me registration for alias %s", async label => {
+ let person:Record<string,unknown>={id:'known',nome:'Pagar.me',ativo:true,tipo_pessoa:'Jurídica',perfis:['Cliente'],email:'preserve@example.test'};
+ request.mockImplementation(async(_client,_path,init)=>{if(init?.method==='PATCH'){const patch=JSON.parse(init.body);expect(patch).toEqual({cnpj:'18727053000174',tipo_pessoa:'Jurídica',perfis:[{tipo_perfil:'Cliente'},{tipo_perfil:'Fornecedor'}]});person={...person,documento:patch.cnpj,perfis:patch.perfis};return {};}return person;});
+ expect(await resolveAcquirerContact('beef','PAYABLE',label,'known')).toEqual({value:'known',label:'Pagar.me'});
+ expect(person.email).toBe('preserve@example.test');expect(request.mock.calls.filter(call=>call[2]?.method==='PATCH')).toHaveLength(1);
+ expect(request.mock.calls.every(call=>call[0]==='beef'&&call[1]==='/v1/pessoas/known')).toBe(true);
+});
+
+it.each(['beef','another-client'])("finds the parser's PAGARME as a dotted legal name in %s, keeping unrelated results separate",async clientId=>{
+ let person:Record<string,unknown>={id:'legacy',nome:'Pagar.me Instituição de Pagamento S.A.',ativo:true,perfis:['Fornecedor']};
+ request.mockImplementation(async(_client,path,init)=>{
+  if(init?.method==='PATCH'){const patch=JSON.parse(init.body);person={...person,documento:patch.cnpj,perfis:patch.perfis};return {};}
+  if(path.includes('?')){const query=new URL('https://fixture.test'+path).searchParams;if(query.has('documentos'))return {items:[],totalItems:0};expect(query.get('busca')).toBe('Pagar');return {items:[{id:'unrelated',nome:'Pagar Serviços Ltda.'},person],totalItems:2};}
+  expect(path).toBe('/v1/pessoas/legacy');return person;
+ });
+ expect(await resolveAcquirerContact(clientId,'RECEIVABLE','PAGARME')).toEqual({value:'legacy',label:'Pagar.me Instituição de Pagamento S.A.'});
+ const patch=request.mock.calls.find(call=>call[2]?.method==='PATCH')!;expect(JSON.parse(patch[2].body)).toEqual({cnpj:'18727053000174',tipo_pessoa:'Jurídica',perfis:[{tipo_perfil:'Fornecedor'},{tipo_perfil:'Cliente'}]});
+ expect(request.mock.calls.every(call=>call[0]===clientId)).toBe(true);expect(request.mock.calls.some(call=>call[2]?.method==='POST')).toBe(false);
+});
+
+it.each(['PAGARME','Pagar.me','Pagar.me Pagamentos S.A.'])("creates a missing %s with the verified CNPJ and both profiles at once",async label=>{
+ request.mockImplementation(async(_client,_path,init)=>init?.method==='POST'?{id:'00000000-0000-4000-8000-000000000001'}:{items:[],totalItems:0});
+ await resolveAcquirerContact('another-client','PAYABLE',label);
+ const posts=request.mock.calls.filter(call=>call[2]?.method==='POST');expect(posts).toHaveLength(1);expect(JSON.parse(posts[0][2].body)).toMatchObject({nome:label,cnpj:'18727053000174',perfis:[{tipo_perfil:'Fornecedor'},{tipo_perfil:'Cliente'}]});
+});
+
+it("rejects two documentless Pagar.me aliases rather than choosing or creating another",async()=>{
+ request.mockResolvedValue({items:[{id:'a',nome:'PAGARME'},{id:'b',nome:'Pagar.me'}],totalItems:2});
+ await expect(resolveAcquirerContact('beef','PAYABLE','PAGARME')).rejects.toThrow('mais de um cadastro');expect(request.mock.calls.every(call=>!call[2]?.method)).toBe(true);
+});
+
+it("keeps an existing Pagar.me branch document while adding the required profile",async()=>{
+ let updated=false;request.mockImplementation(async(_client,_path,init)=>{if(init?.method==='PATCH'){updated=true;expect(JSON.parse(init.body).cnpj).toBe('18727053000255');return {};}return {id:'known',nome:'Pagar.me',ativo:true,cnpj:'18.727.053/0002-55',perfis:updated?['Cliente','Fornecedor']:['Cliente']};});
+ expect(await resolveAcquirerContact('beef','PAYABLE','PAGARME','known')).toEqual({value:'known',label:'Pagar.me'});expect(request.mock.calls.some(call=>call[2]?.method==='POST')).toBe(false);
+});
+
+it.each(['01027058000191','12345678901'])("refuses a conflicting document in a Pagar.me alias: %s",async documento=>{
+ request.mockResolvedValue({id:'known',nome:'Pagar.me Instituição de Pagamento S.A.',ativo:true,documento,perfis:['Cliente','Fornecedor']});
+ await expect(resolveAcquirerContact('beef','PAYABLE','PAGARME','known')).rejects.toThrow('outro CNPJ');expect(request).toHaveBeenCalledOnce();
+});
