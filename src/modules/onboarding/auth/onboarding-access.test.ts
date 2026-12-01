@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("server-only",()=>({}));
 const db = vi.hoisted(() => ({
   user: { id: "user-1" } as { id: string } | null,
   member: { userId: "user-1", organizationId: "org-1", role: "MASTER" },
@@ -18,7 +19,11 @@ const cases = [
   [() => import("@/app/api/onboarding/dashboard/route"), "GET", "canView"],
   [() => import("@/app/api/onboarding/projects/route"), "GET", "canView"],
   [() => import("@/app/api/onboarding/projects/route"), "POST", "canCreate"],
+  [() => import("@/app/api/onboarding/projects/[id]/route"), "GET", "canView"],
   [() => import("@/app/api/onboarding/projects/[id]/route"), "PUT", "canEdit"],
+  [() => import("@/app/api/onboarding/projects/[id]/workflow/route"), "PATCH", "canEdit"],
+  [() => import("@/app/api/onboarding/projects/[id]/attachments/route"), "POST", "canEdit"],
+  [() => import("@/app/api/onboarding/projects/[id]/attachments/[attachmentId]/route"), "GET", "canView"],
   [() => import("@/app/api/onboarding/projects/[id]/route"), "DELETE", "canDelete"],
   [() => import("@/app/api/onboarding/templates/route"), "GET", "canView"],
   [() => import("@/app/api/onboarding/templates/route"), "POST", "canCreate"],

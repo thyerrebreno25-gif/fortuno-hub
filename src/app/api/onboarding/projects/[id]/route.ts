@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { normalizeProject,transitionParticipant } from "@/modules/onboarding/transition-server";
+import { isTransition } from "@/modules/onboarding/transition-workflow";
 import { prisma } from "@/lib/prisma";
 import {
   canManageOnboarding,
@@ -7,34 +9,21 @@ import {
 
 type Context = { params: Promise<{ id: string }> };
 
+export async function GET(_request:Request,context:Context) {
+  const member=await getOnboardingMember();if(!member)return NextResponse.json({error:"Sessão inválida."},{status:401});
+  const denied=await onboardingAccessDenied(member,"canView");if(denied)return denied;
+  const {id}=await context.params,row=await prisma.onboarding.findFirst({where:{id,organizationId:member.organizationId}});
+  if(!row)return NextResponse.json({error:"Processo não encontrado."},{status:404});
+  const project=normalizeProject(row);
+  if(isTransition(project)&&!canManageOnboarding(member.role)&&row.createdById!==member.userId&&!transitionParticipant(project,member.userId))return NextResponse.json({error:"Processo não encontrado."},{status:404});
+  return NextResponse.json({project});
+}
+
 const asDateOnly = (value: unknown) => {
   const text = typeof value === "string" ? value : "";
   const date = new Date(`${text}T12:00:00`);
   if (!text || Number.isNaN(date.getTime())) return null;
   return date;
-};
-
-const normalizeProject = (row: any) => {
-  const data = row.projectData && typeof row.projectData === "object" ? row.projectData : {};
-  return {
-    ...data,
-    id: row.id,
-    companyName: row.companyName ?? data.companyName ?? "",
-    tradeName: row.tradeName ?? data.tradeName ?? "",
-    cnpj: row.cnpj ?? data.cnpj ?? "",
-    contactName: row.contactName ?? data.contactName ?? "",
-    contactPhone: row.contactPhone ?? data.contactPhone ?? "",
-    contactEmail: row.contactEmail ?? data.contactEmail ?? "",
-    supervisor: row.supervisor ?? data.supervisor ?? "",
-    analystLead: row.analystLead ?? data.analystLead ?? "",
-    team: row.team ?? data.team ?? "",
-    responsible: row.responsibleName ?? data.responsible ?? "",
-    startDate: row.startDate.toISOString().slice(0, 10),
-    expectedEndDate: row.expectedEndDate.toISOString().slice(0, 10),
-    status: row.status,
-    notes: row.notes ?? data.notes ?? "",
-    createdAt: row.createdAt.toISOString(),
-  };
 };
 
 export async function PUT(request: Request, context: Context) {
@@ -51,6 +40,9 @@ export async function PUT(request: Request, context: Context) {
     });
     if (!existing) return NextResponse.json({ error: "Implantação não encontrada." }, { status: 404 });
 
+    if (existing.projectData && typeof existing.projectData === "object" && !Array.isArray(existing.projectData) && existing.projectData.workflowVersion === 2) {
+      return NextResponse.json({ error: "Use os controles da sua etapa para atualizar este processo." }, { status: 409 });
+    }
     const startDate = asDateOnly(body.startDate) ?? existing.startDate;
     const expectedEndDate = asDateOnly(body.expectedEndDate) ?? existing.expectedEndDate;
     const status = body.status === "COMPLETED" ? "COMPLETED" : body.status === "IN_PROGRESS" ? "IN_PROGRESS" : "OPEN";
