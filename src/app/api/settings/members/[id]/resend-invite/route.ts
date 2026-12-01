@@ -43,6 +43,7 @@ export async function POST(_request: Request, context: RouteContext) {
     const target = await prisma.organizationMember.findFirst({
       where: {
         id,
+        active:true,
         organizationId: current.organizationId,
       },
       select: {

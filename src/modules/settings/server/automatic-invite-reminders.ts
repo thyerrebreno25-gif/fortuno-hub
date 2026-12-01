@@ -33,6 +33,7 @@ export async function sendAutomaticPendingInviteReminders(now = new Date()) {
   const resendCutoff = new Date(now.getTime() - DAY_IN_MS);
   const members = await prisma.organizationMember.findMany({
     where: {
+      active:true,
       role: { not: "MASTER" },
       createdAt: { lte: resendCutoff },
     },
@@ -99,6 +100,7 @@ export async function sendAutomaticPendingInviteReminders(now = new Date()) {
     }),
     prisma.organizationMember.findMany({
       where: {
+        active:true,
         organizationId: { in: organizationIds },
         role: { in: ["MASTER", "ADMIN"] },
       },

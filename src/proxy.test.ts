@@ -1,8 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const session = vi.hoisted(() => ({ user: null as { id: string; last_sign_in_at?: string } | null, totp: true, aal: "aal2", daily: true }));
-beforeEach(() => { session.user = null; session.totp = true; session.aal = "aal2"; session.daily = true; });
+vi.mock("@/modules/settings/server/member-access",()=>({primaryMembershipIsActive:async()=>session.active}));
+const session = vi.hoisted(() => ({ user: null as { id: string; last_sign_in_at?: string } | null, active:true, totp: true, aal: "aal2", daily: true }));
+beforeEach(() => { session.user = null;session.active=true; session.totp = true; session.aal = "aal2"; session.daily = true; });
 vi.mock("@/lib/auth/daily-mfa", () => ({ DAILY_MFA_COOKIE_NAME: "daily", verifyDailyMfaToken: async () => session.daily }));
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
@@ -139,4 +140,11 @@ it("only exposes exact report documents without opening any Hub API or subpath",
  const response=await proxy(new NextRequest("https://example.test/relatorios/d/"+token));expect(response.headers.get("x-middleware-next")).toBe("1");
  for(const path of ["/relatorios/d/short","/relatorios/d/"+token+"/extra","/api/management/operator-report/share","/api/management/operator-report/html"]){expect((await proxy(new NextRequest("https://example.test"+path))).headers.get("location")).toBe("https://example.test/login");}
  expect((await proxy(new NextRequest("https://example.test/relatorios/d/"+token,{method:"POST"}))).headers.get("location")).toBe("https://example.test/login");
+});
+it('blocks existing sessions of inactive members before MFA or Hub APIs, while keeping public reports isolated',async()=>{
+ session.user={id:'inactive'};session.active=false;
+ const api=await proxy(new NextRequest('https://example.test/api/operations'));expect(api.status).toBe(403);expect(await api.json()).toMatchObject({code:'MEMBER_INACTIVE'});
+ expect((await proxy(new NextRequest('https://example.test/operacoes'))).headers.get('location')).toBe('https://example.test/auth/signout?reason=inactive');
+ expect((await proxy(new NextRequest('https://example.test/login'))).headers.get('location')).toBeNull();
+ expect((await proxy(new NextRequest('https://example.test/satisfacao/token'))).headers.get('x-middleware-next')).toBe('1');
 });

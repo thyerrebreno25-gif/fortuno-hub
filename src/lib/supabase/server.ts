@@ -1,10 +1,12 @@
+import {AuthError} from "@supabase/supabase-js";
+import {primaryMembershipIsActive} from "@/modules/settings/server/member-access";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
 export async function createClient() {
   const cookieStore = await cookies();
 
-  return createServerClient(
+  const client=createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
     {
@@ -21,4 +23,11 @@ export async function createClient() {
       },
     }
   );
+  const getUser=client.auth.getUser.bind(client.auth);
+  client.auth.getUser=async (...args)=>{
+    const result=await getUser(...args);
+    if(result.data.user&&!await primaryMembershipIsActive(result.data.user.id))return {data:{user:null},error:new AuthError("Seu acesso ao Hub está inativo. Procure um administrador.",403,"MEMBER_INACTIVE")};
+    return result;
+  };
+  return client;
 }

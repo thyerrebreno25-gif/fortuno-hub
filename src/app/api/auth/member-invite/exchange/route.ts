@@ -33,6 +33,7 @@ export async function POST(request: Request) {
         member: {
           select: {
             id: true,
+            active:true,
             user: {
               select: {
                 id: true,
@@ -54,6 +55,7 @@ export async function POST(request: Request) {
       );
     }
 
+    if(invite.member.active===false)return NextResponse.json({error:"Este acesso está inativo. Procure um administrador.",code:"MEMBER_INACTIVE"},{status:403});
     const admin = createAdminClient();
 
     if (!admin) {

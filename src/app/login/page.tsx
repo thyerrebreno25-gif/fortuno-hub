@@ -21,6 +21,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
+  useEffect(()=>{if(new URLSearchParams(window.location.search).get("inactive")==="1")setErrorMessage("Seu acesso ao Fortuno Hub está inativo. Procure um administrador.");},[]);
   const [hint,setHint]=useState<LoginProfileHint|null>(null),[hintSelected,setHintSelected]=useState(false);
   useEffect(()=>{try{setRemember(localStorage.getItem(REMEMBER_HINT_KEY)!=="false");if(new URLSearchParams(window.location.search).get("expired")==="1"){const parsed=parseLoginHint(localStorage.getItem(PROFILE_HINT_KEY));setHint(parsed);if(!parsed)localStorage.removeItem(PROFILE_HINT_KEY);}}catch{}},[]);
   function otherAccount(){setHint(null);setHintSelected(false);setEmail("");setPassword("");try{localStorage.removeItem(PROFILE_HINT_KEY);}catch{}}

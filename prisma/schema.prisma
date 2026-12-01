@@ -425,6 +425,7 @@ model User {
 }
 
 model OrganizationMember {
+  active         Boolean  @default(true)
   id             String   @id @default(cuid())
   organizationId String
   userId         String

@@ -38,6 +38,7 @@ export async function GET() {
         select: {
           id: true,
           role: true,
+          active:true,
           isTeamLeader: true,
           teamLeaderId: true,
           createdAt: true,
@@ -172,6 +173,7 @@ export async function GET() {
         return {
           id: item.id,
           role: item.role,
+          active:item.active,
           isTeamLeader: item.isTeamLeader,
           teamLeaderId: item.teamLeaderId,
           teamLeader: item.teamLeader

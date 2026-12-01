@@ -1,3 +1,4 @@
+import {primaryMembershipIsActive} from "@/modules/settings/server/member-access";
 import { signedInToday } from "@/modules/session/daily-policy";
 import {RECOVERY_INTENT_COOKIE,recoveryReturnPath} from "@/lib/auth/recovery-return";
 import { createServerClient } from "@supabase/ssr";
@@ -85,6 +86,11 @@ export async function proxy(request: NextRequest) {
   const isLoginPage = pathname === "/login";
   const isMfaPage = pathname === "/mfa";
 
+  if(user&&(!isPublicRoute||isLoginPage)&&pathname!=="/auth/signout"&&!await primaryMembershipIsActive(user.id)){
+    if(pathname.startsWith("/api/"))return NextResponse.json({error:"Seu acesso ao Hub está inativo. Procure um administrador.",code:"MEMBER_INACTIVE"},{status:403});
+    if(isLoginPage)return response;
+    return NextResponse.redirect(new URL("/auth/signout?reason=inactive",request.url));
+  }
   if (!user && !isPublicRoute) {
     return redirectTo(request, "/login");
   }

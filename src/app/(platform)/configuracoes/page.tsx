@@ -69,6 +69,7 @@ type SettingsData = {
     teamLeader: { id: string; name: string } | null;
     teamMembersCount: number;
     createdAt: string;
+    active:boolean;
     accessStatus: "PENDING" | "ACTIVATED" | "CONFIGURED" | "UNKNOWN";
     accessConfiguredAt: string | null;
     lastSignInAt: string | null;
@@ -185,6 +186,7 @@ export default function ConfiguracoesPage() {
   const [document, setDocument] = useState("");
   const [userName, setUserName] = useState("");
 
+  const [accessTarget,setAccessTarget]=useState<SettingsData["members"][number]|null>(null),[accessBusy,setAccessBusy]=useState(false),[accessError,setAccessError]=useState("");
   const [memberModal, setMemberModal] = useState(false);
   const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
   const [memberName, setMemberName] = useState("");
@@ -302,6 +304,10 @@ export default function ConfiguracoesPage() {
     setMemberModal(true);
   }
 
+  async function changeMemberAccess(){
+    if(!accessTarget||accessBusy)return;setAccessBusy(true);setAccessError("");
+    try{const response=await fetch(`/api/settings/members/${encodeURIComponent(accessTarget.id)}/status`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:accessTarget.active===false,expectedActive:accessTarget.active!==false})});const result=await response.json();if(!response.ok)throw new Error(result.error||"Não foi possível atualizar o acesso.");setAccessTarget(null);await load();setSuccess(result.active?"Colaborador reativado. O acesso ao Hub está liberado.":"Colaborador inativado. O histórico foi preservado.");}catch(cause){setAccessError(cause instanceof Error?cause.message:"Não foi possível atualizar o acesso.");}finally{setAccessBusy(false);}
+  }
   function openEdit(member: SettingsData["members"][number]) {
     setEditingMemberId(member.id);
     setMemberName(member.user.name);
@@ -699,6 +705,7 @@ export default function ConfiguracoesPage() {
                      <Table.Th>Usuário</Table.Th>
                      <Table.Th>Perfil</Table.Th>
                      <Table.Th>Equipe</Table.Th>
+                     <Table.Th>Situação</Table.Th>
                      <Table.Th>Status do acesso</Table.Th>
                      <Table.Th>Vinculado em</Table.Th>
                     <Table.Th />
@@ -742,6 +749,7 @@ export default function ConfiguracoesPage() {
                            <Text size="sm" c="dimmed">Sem líder definido</Text>
                          )}
                        </Table.Td>
+                       <Table.Td><Switch checked={member.active!==false} label={member.active===false?"Inativo":"Ativo"} aria-label={`${member.active===false?"Ativar":"Inativar"} colaborador ${member.user.name}`} color="teal" disabled={!data.currentUser.canAdminister||member.role==="MASTER"||member.user.id===data.currentUser.id||accessBusy} onChange={()=>{setAccessError("");setAccessTarget(member);}}/></Table.Td>
                        <Table.Td>
                          <Stack gap={2}>
                            <Badge
@@ -761,7 +769,7 @@ export default function ConfiguracoesPage() {
                                ? `Último acesso: ${formatDate(member.lastSignInAt)}`
                                : accessStatusData[member.accessStatus].detail}
                            </Text>
-                           {member.accessStatus === "PENDING" && (
+                           {member.active!==false&&member.accessStatus === "PENDING" && (
                              <Button
                                variant="light"
                                color="orange"
@@ -918,6 +926,9 @@ export default function ConfiguracoesPage() {
         </Tabs.Panel>
       </Tabs>
 
+      <Modal opened={Boolean(accessTarget)} onClose={()=>{if(!accessBusy)setAccessTarget(null);}} title={accessTarget?.active===false?"Ativar colaborador":"Inativar colaborador"} centered closeOnClickOutside={!accessBusy} closeOnEscape={!accessBusy}>
+        <Stack>{accessError&&<Alert color="red">{accessError}</Alert>}<Text fw={600}>{accessTarget?.user.name}</Text><Text size="sm">{accessTarget?.active===false?"O colaborador voltará a ter acesso ao Hub, com o perfil e os vínculos já cadastrados.":"O acesso ao Hub será bloqueado, inclusive nas próximas requisições de sessões abertas. Cadastro, tarefas, vínculos e histórico serão mantidos."}</Text><Group justify="flex-end"><Button variant="default" disabled={accessBusy} onClick={()=>setAccessTarget(null)}>Cancelar</Button><Button color={accessTarget?.active===false?"teal":"orange"} loading={accessBusy} onClick={()=>void changeMemberAccess()}>{accessTarget?.active===false?"Ativar":"Inativar"}</Button></Group></Stack>
+      </Modal>
       <Modal
         opened={Boolean(inviteToResend)}
         onClose={() => {
