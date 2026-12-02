@@ -1,0 +1,12 @@
+import {beforeEach,expect,it,vi} from 'vitest';
+const m=vi.hoisted(()=>({member:vi.fn(),permissions:vi.fn(),build:vi.fn(),image:vi.fn()}));
+vi.mock('@/modules/assistant/auth',()=>({getMemberForModule:m.member}));
+vi.mock('@/modules/permissions/permissions',()=>({getRolePermissions:m.permissions}));
+vi.mock('@/modules/management/operator-report-server',()=>({buildOperatorDayReport:m.build}));
+vi.mock('@/modules/management/operator-report-image',()=>({createOperatorReportImage:m.image,operatorImageName:()=> 'resumo.png'}));
+import {GET} from './route';
+beforeEach(()=>{vi.clearAllMocks();m.member.mockResolvedValue({id:'member',userId:'manager',organizationId:'org',role:'MANAGER'});m.permissions.mockResolvedValue({MANAGEMENT:{canView:true,canExport:true}});m.build.mockResolvedValue({day:'2026-11-25',rows:[]});m.image.mockResolvedValue(new Uint8Array([137,80,78,71]));});
+it.each([null,{role:'OPERATOR'},{role:'CLIENT'}])('denies unauthorized viewers before reading report data',async member=>{m.member.mockResolvedValue(member);expect((await GET(new Request('https://hub.test/api/management/operator-report/image?day=2026-11-25'))).status).toBe(403);expect(m.build).not.toHaveBeenCalled();});
+it('enforces both viewing and export permission, retaining the authenticated manager scope',async()=>{m.permissions.mockResolvedValueOnce({MANAGEMENT:{canView:true,canExport:false}});expect((await GET(new Request('https://hub.test?day=2026-11-25'))).status).toBe(403);const response=await GET(new Request('https://hub.test?day=2026-11-25'));expect(response.headers.get('Content-Type')).toBe('image/png');expect(response.headers.get('Cache-Control')).toBe('private, no-store');expect(response.headers.get('Content-Disposition')).toContain('attachment');expect(m.build).toHaveBeenCalledWith(expect.objectContaining({organizationId:'org',userId:'manager'}),'2026-11-25',expect.any(Date),'GENERAL');});
+it('rejects invalid dates and preserves service-only generation with an inline preview',async()=>{expect((await GET(new Request('https://hub.test?day=invalid'))).status).toBe(400);const response=await GET(new Request('https://hub.test?kind=SERVICE&day=2026-11-25&inline=1'));expect(response.headers.get('Content-Disposition')).toContain('inline');expect(m.build).toHaveBeenCalledWith(expect.anything(),'2026-11-25',expect.any(Date),'SERVICE');});
+it('rejects a collaborator outside the authenticated viewer scope',async()=>{expect((await GET(new Request('https://hub.test?day=2026-11-25&operator=foreign'))).status).toBe(400);expect(m.image).not.toHaveBeenCalled();});

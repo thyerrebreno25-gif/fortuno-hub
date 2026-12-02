@@ -6,10 +6,10 @@ import {prisma} from "@/lib/prisma";
 import type {AssistantMember} from "@/modules/assistant/auth";
 import {getRolePermissions} from "@/modules/permissions/permissions";
 import {OperatorChatError} from "./operator-chat-error";
-import {chatRequestId,postReportPdf,uploadReportPdf} from "./operator-report-delivery";
+import {chatRequestId,postReportPdf,uploadReportAttachment} from "./operator-report-delivery";
 import {reportChatAccessToken,validReportSpace} from "./operator-report-google";
 import {reportChatMessages,reportPeriod,type OperatorDayReport} from "./operator-report-model";
-import {createOperatorReportPdf} from "./operator-report-pdf";
+import {createOperatorReportImage} from "./operator-report-image";
 import {buildOperatorDayReport} from "./operator-report-server";
 
 type Member=Pick<AssistantMember,"id"|"organizationId"|"userId"|"role">;
@@ -68,16 +68,16 @@ export async function sendManualOperatorReport(member:Member,input:{day:string;r
    if(!await prisma.$executeRaw(Prisma.sql`UPDATE "OperatorReportManualDelivery" SET messages=${JSON.stringify(delivery.messages)}::jsonb WHERE ${liveLease}`))throw failure(phase);
   }
   const token=await reportChatAccessToken(member.organizationId,config.configuredById);
-  if(!delivery.pdfBase64){phase="geração do PDF";delivery.pdfBase64=Buffer.from(createOperatorReportPdf(delivery.snapshot).output("arraybuffer")).toString("base64");
-   phase="registro do PDF";if(!await prisma.$executeRaw(Prisma.sql`UPDATE "OperatorReportManualDelivery" SET "pdfBase64"=${delivery.pdfBase64} WHERE ${liveLease}`))throw failure(phase);}
-  if(!delivery.attachmentRef){phase="upload do PDF";if(!await allowed())throw failure(phase);delivery.attachmentRef=await uploadReportPdf(token,config.spaceName,input.day,Buffer.from(delivery.pdfBase64,"base64"));
+  if(!delivery.pdfBase64){phase="geração da imagem";delivery.pdfBase64=Buffer.from(await createOperatorReportImage(delivery.snapshot)).toString("base64");
+   phase="registro da imagem";if(!await prisma.$executeRaw(Prisma.sql`UPDATE "OperatorReportManualDelivery" SET "pdfBase64"=${delivery.pdfBase64} WHERE ${liveLease}`))throw failure(phase);}
+  if(!delivery.attachmentRef){phase="upload da imagem";if(!await allowed())throw failure(phase);delivery.attachmentRef=await uploadReportAttachment(token,config.spaceName,input.day,Buffer.from(delivery.pdfBase64,"base64"));
    phase="registro do anexo";if(!await prisma.$executeRaw(Prisma.sql`UPDATE "OperatorReportManualDelivery" SET "attachmentRef"=${JSON.stringify(delivery.attachmentRef)}::jsonb WHERE ${liveLease}`))throw failure(phase);}
   phase="publicação no Google Chat";if(!await allowed())throw failure(phase);
   await postReportPdf(token,config.spaceName,delivery.messages[0],delivery.attachmentRef,chatRequestId(member.organizationId,"manual:"+input.requestId));
   phase="confirmação da entrega";const sentAt=await prisma.$transaction(async tx=>{
    const [sent]=await tx.$queryRaw<Array<{sentAt:Date}>>(Prisma.sql`UPDATE "OperatorReportManualDelivery" SET status='SENT',"sentAt"=CURRENT_TIMESTAMP,"lastError"=NULL,"leaseId"=NULL,"leaseUntil"=NULL WHERE ${liveLease} RETURNING "sentAt"`);
    if(!sent)throw failure(phase);
-   await tx.auditLog.create({data:{userId:member.userId,action:"OPERATOR_REPORT_SENT_MANUALLY",entity:"Organization",entityId:member.organizationId,afterData:{requestId:input.requestId,day:input.day,destinationName:config.destinationName,spaceName:config.spaceName,format:"PDF"}}});
+   await tx.auditLog.create({data:{userId:member.userId,action:"OPERATOR_REPORT_SENT_MANUALLY",entity:"Organization",entityId:member.organizationId,afterData:{requestId:input.requestId,day:input.day,destinationName:config.destinationName,spaceName:config.spaceName,format:Buffer.from(delivery.pdfBase64!,"base64").subarray(0,5).toString()==="%PDF-"?"PDF":"PNG"}}});
    return sent.sentAt;
   });
   return result(false,sentAt);

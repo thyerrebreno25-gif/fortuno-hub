@@ -1,0 +1,5 @@
+import {expect,it} from 'vitest';
+import {reportSquadAssignments,SHARED_REPORT_SQUAD} from './report-squads';
+const client={notionSquad:null,serviceSquad:'SQUAD_1',operationLeaderId:'leader',payableResponsibleId:'operator',receivableResponsibleId:null,generalResponsibleId:null};
+it('uses the registered manager portfolio and canonical aliases, without hardcoded personal names',()=>{const teams=reportSquadAssignments([{userId:'operator',leaderId:'leader'},{userId:'leader',leaderId:null}],[client,{...client,notionSquad:'Equipe 1'}]);expect([...teams.values()]).toEqual(['Força Tática Financeira','Força Tática Financeira']);});
+it('falls back to a unique direct portfolio and keeps mixed or absent teams explicit',()=>{const people=[{userId:'operator',leaderId:null},{userId:'outside',leaderId:null}];expect(reportSquadAssignments(people,[client]).get('operator')).toBe('Força Tática Financeira');const teams=reportSquadAssignments(people,[client,{...client,serviceSquad:'SQUAD_2'}]);expect(teams.get('operator')).toBe(SHARED_REPORT_SQUAD);expect(teams.get('outside')).toBe(SHARED_REPORT_SQUAD);expect(teams.size).toBe(2);});

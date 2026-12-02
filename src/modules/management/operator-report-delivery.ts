@@ -1,3 +1,4 @@
+import {createOperatorReportImage,operatorImageName} from "./operator-report-image";
 import {publishExecutiveReport} from "./executive-report-share";
 import "server-only";
 import {createHash,randomUUID} from "node:crypto";
@@ -7,7 +8,7 @@ import {brazilDay,shiftDay} from "@/modules/operations/analytics";
 import {getRolePermissions} from "@/modules/permissions/permissions";
 import {buildOperatorDayReport} from "./operator-report-server";
 import {reportChatMessages,type OperatorDayReport,type ReportKind} from "./operator-report-model";
-import {createOperatorReportPdf,operatorPdfName} from "./operator-report-pdf";
+import {operatorPdfName} from "./operator-report-pdf";
 import {readReportSpace,reportChatAccessToken,reportGoogleStatus,validReportSpace} from "./operator-report-google";
 import {googleChatFailure,OperatorChatError} from "./operator-chat-error";
 type Config={organizationId:string;revision:string;configuredById:string;destinationName:string;spaceName:string|null;enabled:boolean;updatedAt:Date};
@@ -21,7 +22,7 @@ function attachmentRef(value:unknown):AttachmentRef{
 async function transferResponse(response:Response,stage:"upload"|"message"){
  let body:unknown;try{body=await response.json();}catch{body=null;}
  if(!response.ok){
-  const error=googleChatFailure(response.status,body),prefix=stage==="upload"?"O Google recusou o upload do PDF. ":"O Google recusou a publicação da mensagem. ";
+  const error=googleChatFailure(response.status,body),prefix=stage==="upload"?"O Google recusou o upload do anexo. ":"O Google recusou a publicação da mensagem. ";
   if(error.code!=="CHAT_UNAVAILABLE")throw new OperatorChatError(error.code,prefix+error.message,error.status,error.actionUrl);
   throw new OperatorChatError(stage==="upload"?"REPORT_UPLOAD_REJECTED":"REPORT_MESSAGE_REJECTED",prefix+(response.status===400?"Confira a configuração do aplicativo Chat e o formato do anexo.":"Tente novamente para retomar a mesma tentativa."),503);
  }
@@ -37,20 +38,22 @@ export async function saveReportConfig(input:{organizationId:string;userId:strin
  await prisma.$transaction(async tx=>{
   await tx.$executeRaw(Prisma.sql`INSERT INTO "OperatorReportConfig" ("organizationId",revision,"configuredById","destinationName","spaceName",enabled,"updatedAt") VALUES (${input.organizationId},${revision},${input.userId},${space.displayName},${space.name},${input.enabled},CURRENT_TIMESTAMP)
    ON CONFLICT ("organizationId") DO UPDATE SET revision=EXCLUDED.revision,"configuredById"=EXCLUDED."configuredById","destinationName"=EXCLUDED."destinationName","spaceName"=EXCLUDED."spaceName",enabled=EXCLUDED.enabled,"updatedAt"=EXCLUDED."updatedAt"`);
-  await tx.auditLog.create({data:{userId:input.userId,action:"OPERATOR_REPORT_CONFIGURED",entity:"Organization",entityId:input.organizationId,afterData:{destinationName:space.displayName,spaceName:space.name,enabled:input.enabled,format:"PDF",revision}}});
+  await tx.auditLog.create({data:{userId:input.userId,action:"OPERATOR_REPORT_CONFIGURED",entity:"Organization",entityId:input.organizationId,afterData:{destinationName:space.displayName,spaceName:space.name,enabled:input.enabled,format:"PNG",revision}}});
  });return reportConfig(input.organizationId,input.userId);
 }
 export async function disableReportConfig(organizationId:string,userId:string){
  await prisma.$transaction(async tx=>{await tx.$executeRaw(Prisma.sql`UPDATE "OperatorReportConfig" SET enabled=false,revision=${randomUUID()},"updatedAt"=CURRENT_TIMESTAMP WHERE "organizationId"=${organizationId}`);await tx.auditLog.create({data:{userId,action:"OPERATOR_REPORT_DISABLED",entity:"Organization",entityId:organizationId}});});return reportConfig(organizationId,userId);
 }
 export function chatRequestId(organizationId:string,day:string,part=0){const hex=createHash("sha256").update(`fortuno-operator-pdf:${organizationId}:${day}:${part}`).digest("hex");return `${hex.slice(0,8)}-${hex.slice(8,12)}-4${hex.slice(13,16)}-a${hex.slice(17,20)}-${hex.slice(20,32)}`;}
-export async function uploadReportPdf(token:string,spaceName:string,day:string,pdf:Uint8Array,kind:ReportKind="GENERAL"){
- if(!validReportSpace(spaceName)||pdf.length>20*1024*1024||Buffer.from(pdf.subarray(0,5)).toString()!=="%PDF-")throw new Error("PDF ou espaço inválido.");
- const boundary="fortuno_"+randomUUID(),name=operatorPdfName(day,kind);
- const body=Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({filename:name})}\r\n--${boundary}\r\nContent-Type: application/pdf\r\n\r\n`),Buffer.from(pdf),Buffer.from(`\r\n--${boundary}--\r\n`)]);
+export async function uploadReportAttachment(token:string,spaceName:string,day:string,pdf:Uint8Array,kind:ReportKind="GENERAL"){
+ const png=Buffer.from(pdf.subarray(0,8)).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+ if(!validReportSpace(spaceName)||pdf.length>20*1024*1024||!png&&Buffer.from(pdf.subarray(0,5)).toString()!=="%PDF-")throw new Error("Imagem ou espaço inválido.");
+ const boundary="fortuno_"+randomUUID(),name=png?operatorImageName(day,kind):operatorPdfName(day,kind),mime=png?"image/png":"application/pdf";
+ const body=Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({filename:name})}\r\n--${boundary}\r\nContent-Type: ${mime}\r\n\r\n`),Buffer.from(pdf),Buffer.from(`\r\n--${boundary}--\r\n`)]);
  const response=await fetch(`https://chat.googleapis.com/upload/v1/${spaceName}/attachments:upload?uploadType=multipart`,{method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":`multipart/related; boundary=${boundary}`},body:new Uint8Array(body),redirect:"error",signal:AbortSignal.timeout(20000)});
- const result=await transferResponse(response,"upload");try{return attachmentRef(result?.attachmentDataRef);}catch{throw new OperatorChatError("REPORT_UPLOAD_UNCONFIRMED","O Google respondeu ao upload, mas não confirmou o anexo do PDF. A mensagem não foi enviada.",503);}
+ const result=await transferResponse(response,"upload");try{return attachmentRef(result?.attachmentDataRef);}catch{throw new OperatorChatError("REPORT_UPLOAD_UNCONFIRMED","O Google respondeu ao upload, mas não confirmou o anexo do relatório. A mensagem não foi enviada.",503);}
 }
+export const uploadReportPdf=uploadReportAttachment;
 export async function postReportPdf(token:string,spaceName:string,text:string,ref:AttachmentRef,requestId:string){
  if(!validReportSpace(spaceName))throw new Error("Espaço inválido.");const url=new URL(`https://chat.googleapis.com/v1/${spaceName}/messages`);url.searchParams.set("requestId",requestId);
  const response=await fetch(url,{method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({text,attachment:[{attachmentDataRef:attachmentRef(ref)}]}),redirect:"error",signal:AbortSignal.timeout(20000)});
@@ -84,10 +87,10 @@ export async function processDailyOperatorReports(now=new Date(),kind:ReportKind
    if(!await prisma.$executeRaw(Prisma.sql`UPDATE ${table} SET messages=${JSON.stringify(delivery.messages)}::jsonb WHERE "organizationId"=${config.organizationId} AND day=${day} AND "leaseId"=${leaseId}`))throw new Error("Dashboard não confirmado.");
   }
   const token=await reportChatAccessToken(config.organizationId,config.configuredById);
-  if(!delivery.pdfBase64){delivery.pdfBase64=Buffer.from(createOperatorReportPdf(delivery.snapshot).output("arraybuffer")).toString("base64");const saved=await prisma.$executeRaw(Prisma.sql`UPDATE ${table} SET "pdfBase64"=${delivery.pdfBase64} WHERE "organizationId"=${config.organizationId} AND day=${day} AND "leaseId"=${leaseId}`);if(!saved)throw new Error("PDF não confirmado.");}
-  if(!delivery.attachmentRef){if(!await allowed())throw new Error("Configuração alterada.");delivery.attachmentRef=await uploadReportPdf(token,config.spaceName,day,Buffer.from(delivery.pdfBase64,"base64"),kind);const saved=await prisma.$executeRaw(Prisma.sql`UPDATE ${table} SET "attachmentRef"=${JSON.stringify(delivery.attachmentRef)}::jsonb WHERE "organizationId"=${config.organizationId} AND day=${day} AND "leaseId"=${leaseId}`);if(!saved)throw new Error("Anexo não confirmado.");}
+  if(!delivery.pdfBase64){delivery.pdfBase64=Buffer.from(await createOperatorReportImage(delivery.snapshot)).toString("base64");const saved=await prisma.$executeRaw(Prisma.sql`UPDATE ${table} SET "pdfBase64"=${delivery.pdfBase64} WHERE "organizationId"=${config.organizationId} AND day=${day} AND "leaseId"=${leaseId}`);if(!saved)throw new Error("Imagem não confirmada.");}
+  if(!delivery.attachmentRef){if(!await allowed())throw new Error("Configuração alterada.");delivery.attachmentRef=await uploadReportAttachment(token,config.spaceName,day,Buffer.from(delivery.pdfBase64,"base64"),kind);const saved=await prisma.$executeRaw(Prisma.sql`UPDATE ${table} SET "attachmentRef"=${JSON.stringify(delivery.attachmentRef)}::jsonb WHERE "organizationId"=${config.organizationId} AND day=${day} AND "leaseId"=${leaseId}`);if(!saved)throw new Error("Anexo não confirmado.");}
   if(!await allowed())throw new Error("Configuração alterada.");
   await postReportPdf(token,config.spaceName,delivery.messages[0],delivery.attachmentRef,chatRequestId(config.organizationId,kind==="SERVICE"?"service:"+day:day));
   await prisma.$executeRaw(Prisma.sql`UPDATE ${table} SET status='SENT',"sentParts"=1,"sentAt"=CURRENT_TIMESTAMP,"lastError"=NULL,"leaseId"=NULL,"leaseUntil"=NULL WHERE "organizationId"=${config.organizationId} AND day=${day} AND "leaseId"=${leaseId}`);
- }catch(error){const message=error instanceof OperatorChatError?error.message:"Entrega do PDF não confirmada. Confira a conexão Google e o espaço de gestores.";if(leaseId)await prisma.$executeRaw(Prisma.sql`UPDATE ${table} SET status='FAILED',"lastError"=${message},"retryAt"=CURRENT_TIMESTAMP+INTERVAL '5 minutes',"leaseId"=NULL,"leaseUntil"=NULL WHERE "organizationId"=${config.organizationId} AND day=${day} AND "leaseId"=${leaseId}`).catch(()=>undefined);}}
+ }catch(error){const message=error instanceof OperatorChatError?error.message:"Entrega da imagem não confirmada. Confira a conexão Google e o espaço de gestores.";if(leaseId)await prisma.$executeRaw(Prisma.sql`UPDATE ${table} SET status='FAILED',"lastError"=${message},"retryAt"=CURRENT_TIMESTAMP+INTERVAL '5 minutes',"leaseId"=NULL,"leaseUntil"=NULL WHERE "organizationId"=${config.organizationId} AND day=${day} AND "leaseId"=${leaseId}`).catch(()=>undefined);}}
 }

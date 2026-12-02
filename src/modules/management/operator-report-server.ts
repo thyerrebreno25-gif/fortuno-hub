@@ -1,3 +1,4 @@
+import {reportSquadAssignments} from "./report-squads";
 import "server-only";
 import {Prisma} from "@/generated/prisma/client";
 import {prisma} from "@/lib/prisma";
@@ -16,8 +17,11 @@ export async function buildOperatorDayReport(member:Pick<AssistantMember,"id"|"o
  const period=kind==="SERVICE"?analyticsPeriod(day||brazilDay(now),day||brazilDay(now)):reportPeriod(day,now),org=member.organizationId,permissions=await getRolePermissions(org,member.role);
  if(kind==="SERVICE"&&period.from>brazilDay(now))throw new Error("Selecione uma data até hoje.");
  if(!permissions.MANAGEMENT.canView)throw new Error("Sem permissão para Gestão.");
- const members=await prisma.organizationMember.findMany({where:{organizationId:org,role:kind==="SERVICE"?{not:"CLIENT"}:"OPERATOR",...(member.role==="MANAGER"?{OR:[{userId:member.userId},{teamLeaderId:member.id}]}:{})},select:{userId:true,user:{select:{name:true,email:true,avatar:true}},teamLeader:{select:{user:{select:{name:true,email:true}}}}},orderBy:{user:{name:"asc"}}});
- const rows:OperatorDayRow[]=members.map(person=>({userId:person.userId,name:person.user.name||person.user.email,avatar:person.user.avatar||null,leader:person.teamLeader?.user.name||person.teamLeader?.user.email||null,messages:0,conversations:0,clients:0,resolved:0,openCalls:0,tasksCompleted:0,tasksPending:0,dailyCompleted:0,dailyPending:0,seconds:0,openTimers:0}));
+ const members=await prisma.organizationMember.findMany({where:{organizationId:org,role:kind==="SERVICE"?{not:"CLIENT"}:"OPERATOR",...(member.role==="MANAGER"?{OR:[{userId:member.userId},{teamLeaderId:member.id}]}:{})},select:{userId:true,user:{select:{name:true,email:true,avatar:true}},teamLeader:{select:{userId:true,user:{select:{name:true,email:true}}}}},orderBy:{user:{name:"asc"}}});
+ const routingIds=[...new Set(members.flatMap(person=>[person.userId,person.teamLeader?.userId].filter((id):id is string=>Boolean(id))))];
+ const routing=await prisma.client.findMany({where:{organizationId:org,active:true,OR:[{operationLeaderId:{in:routingIds}},{payableResponsibleId:{in:routingIds}},{receivableResponsibleId:{in:routingIds}},{generalResponsibleId:{in:routingIds}}]},select:{notionSquad:true,serviceSquad:true,operationLeaderId:true,payableResponsibleId:true,receivableResponsibleId:true,generalResponsibleId:true}});
+ const squads=reportSquadAssignments(members.map(person=>({userId:person.userId,leaderId:person.teamLeader?.userId||null})),routing);
+ const rows:OperatorDayRow[]=members.map(person=>({userId:person.userId,squad:squads.get(person.userId),name:person.user.name||person.user.email,avatar:person.user.avatar||null,leader:person.teamLeader?.user.name||person.teamLeader?.user.email||null,messages:0,conversations:0,clients:0,resolved:0,openCalls:0,tasksCompleted:0,tasksPending:0,dailyCompleted:0,dailyPending:0,seconds:0,openTimers:0}));
  const index=new Map(rows.map(row=>[row.userId,row])),ids=rows.map(row=>row.userId);
  const available={whatsapp:permissions.WHATSAPP.canView,operations:kind!=="SERVICE"&&permissions.OPERATIONS.canView,daily:kind!=="SERVICE"&&permissions.DAILY_ACTIVITIES.canView},warnings:string[]=[];
  const pendingWork:PendingReportWork[]=[];

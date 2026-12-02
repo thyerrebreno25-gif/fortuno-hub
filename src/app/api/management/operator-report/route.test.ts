@@ -8,7 +8,7 @@ const get=()=>GET(new Request("https://hub/api/management/operator-report?day=20
 const put=(data:unknown)=>PUT(new Request("https://hub/api/management/operator-report",{method:"PUT",body:JSON.stringify(data)}));
 it("restricts previews to managers and uses only server-authenticated organization scope",async()=>{
  for(const role of ["OPERATOR","CLIENT"]){m.member.mockResolvedValueOnce({...member,role});expect((await get()).status).toBe(403);}
- const response=await get();expect(response.status).toBe(200);expect(response.headers.get("Cache-Control")).toBe("private, no-store");expect(m.build).toHaveBeenCalledWith(member,"2026-11-23");expect(m.config).not.toHaveBeenCalled();
+ const response=await get();expect(response.status).toBe(200);expect(response.headers.get("Cache-Control")).toBe("private, no-store");expect(m.build).toHaveBeenCalledWith(member,"2026-11-23",expect.any(Date),"GENERAL");expect(m.config).not.toHaveBeenCalled();
 });
 it("allows administrators to stop future deliveries without reconnecting to Google",async()=>{expect((await DELETE()).status).toBe(403);m.member.mockResolvedValue({...member,role:"MASTER"});expect((await DELETE()).status).toBe(200);expect(m.disable).toHaveBeenCalledWith("org","me");});
 it("allows only Master/admin with management privileges to configure and rejects forged scope",async()=>{
