@@ -1,3 +1,4 @@
+import {overdueActivityDates,operationDayRange} from "@/modules/operations/activity-deadline";
 import {reportSquadAssignments} from "./report-squads";
 import "server-only";
 import {Prisma} from "@/generated/prisma/client";
@@ -54,11 +55,18 @@ export async function buildOperatorDayReport(member:Pick<AssistantMember,"id"|"o
    const cohort=await prisma.operationActivity.findMany({where:{organizationId:org,createdAt:{lt:workEnd},AND:[{OR:[{scheduledDate:{gte:new Date(period.from+"T00:00Z"),lt:new Date(+new Date(period.from+"T00:00Z")+86400000)}},{scheduledDate:null,dueAt:{gte:period.start,lt:period.end}}]},{OR:[{deletedAt:null},{deletedAt:{gte:workEnd}}]}]},select:{responsibleId:true,status:true,completedAt:true,deletedAt:true,updatedAt:true,events:{where:{type:{in:["CREATED","ASSIGNED","STARTED","RESUMED","PAUSED","BLOCKED","DISREGARDED","COMPLETED","ACTIVITY_DELETED","STATUS_CHANGED"]}},select:{type:true,message:true,metadata:true,createdAt:true},orderBy:{createdAt:"desc"}}},take:20001});
    if(cohort.length>20000)warnings.push("A programação do dia ultrapassou o limite de consulta; o percentual de execução não foi calculado.");
    else{for(const row of rows)Object.assign(row,{scheduled:0,deliveredScheduled:0,pendingAtClose:0,ignoredScheduled:0,unknownAtClose:0,blockedAtClose:0,notStartedScheduled:0});for(const activity of cohort){const state=activityAtDayClose(activity,workEnd),row=index.get(state.responsibleId||"");if(!row||state.status==="REMOVED")continue;row.scheduled!++;if(state.status==="COMPLETED")row.deliveredScheduled!++;else if(state.status==="DISREGARDED")row.ignoredScheduled!++;else if(state.status==="UNKNOWN")row.unknownAtClose!++;else{row.pendingAtClose!++;if(state.status==="OPEN")row.notStartedScheduled!++;if(state.status==="BLOCKED")row.blockedAtClose!++;}}}
-   const [completions,pending,entries]=await Promise.all([
+   const today=brazilDay(now),dayStart=new Date(today+"T00:00:00-03:00");
+   const currentPending={organizationId:org,deletedAt:null,responsibleId:{in:ids},status:{notIn:["COMPLETED","DISREGARDED"] as Array<"COMPLETED"|"DISREGARDED">},createdAt:{lt:now}};
+   const [completions,pending,entries,dueToday,overdue]=await Promise.all([
     prisma.operationEvent.groupBy({by:["userId","activityId"],where:{type:"COMPLETED",userId:{in:ids},createdAt:{gte:period.start,lt:workEnd},activity:{organizationId:org,deletedAt:null}},_count:{_all:true}}),
     prisma.operationActivity.groupBy({by:["responsibleId"],where:{organizationId:org,deletedAt:null,responsibleId:{in:ids},status:{notIn:["COMPLETED","DISREGARDED"]},createdAt:{lt:workEnd},OR:[{dueAt:{lt:period.end}},{dueAt:null,scheduledDate:{lt:period.end}},{dueAt:null,scheduledDate:null}]},_count:{_all:true}}),
     prisma.operationTimeEntry.findMany({where:{userId:{in:ids},activity:{organizationId:org,deletedAt:null},startedAt:{lt:workEnd},OR:[{endedAt:null},{endedAt:{gte:period.start}}]},select:{userId:true,startedAt:true,endedAt:true,seconds:true,source:true}}),
+    prisma.operationActivity.groupBy({by:["responsibleId"],where:{...currentPending,OR:[{scheduledDate:operationDayRange(today)},{scheduledDate:null,dueAt:{gte:dayStart,lt:new Date(+dayStart+86400000)}}]},_count:{_all:true}}),
+    prisma.operationActivity.groupBy({by:["responsibleId"],where:{...currentPending,...overdueActivityDates(now)},_count:{_all:true}}),
    ]);
+   for(const row of rows)Object.assign(row,{tasksDueToday:0,tasksOverdue:0});
+   for(const item of dueToday){const target=index.get(item.responsibleId||"");if(target)target.tasksDueToday=item._count._all;}
+   for(const item of overdue){const target=index.get(item.responsibleId||"");if(target)target.tasksOverdue=item._count._all;}
    for(const row of completions){const target=index.get(row.userId);if(target)target.tasksCompleted++;}
    const details=await prisma.operationActivity.findMany({where:{organizationId:org,deletedAt:null,responsibleId:{in:ids},status:{notIn:["COMPLETED","DISREGARDED"]},createdAt:{lt:workEnd},OR:[{dueAt:{lt:period.end}},{dueAt:null,scheduledDate:{lt:period.end}},{dueAt:null,scheduledDate:null}]},select:{id:true,title:true,responsibleId:true,dueAt:true,status:true,client:{select:{name:true}}},orderBy:[{dueAt:"asc"},{id:"asc"}],take:1001});
    for(const item of details.slice(0,1000))pendingWork.push({id:item.id,userId:item.responsibleId!,title:item.title,client:item.client.name,dueAt:item.dueAt?.toISOString()||null,status:item.status,kind:"TASK"});

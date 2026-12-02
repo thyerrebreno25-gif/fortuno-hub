@@ -1,0 +1,9 @@
+import React,{type ReactNode} from 'react';
+import {expect,it,vi} from 'vitest';
+import type {OperatorDayReport,OperatorDayRow} from './operator-report-model';
+const state=vi.hoisted(()=>({scene:null as unknown}));
+vi.mock('next/og',()=>({ImageResponse:class{constructor(scene:unknown){state.scene=scene;}arrayBuffer(){return Promise.resolve(new Uint8Array([1]).buffer);}}}));
+import {createOperatorReportImage} from './operator-report-image';
+const text=(node:ReactNode):string=>typeof node==='string'||typeof node==='number'?String(node):Array.isArray(node)?node.map(text).join(' '):React.isValidElement<{children?:ReactNode}>(node)?text(node.props.children):'';
+const row=(name:string,squad:string):OperatorDayRow=>({userId:name,name,squad,leader:null,messages:1,conversations:1,clients:1,resolved:1,openCalls:1,tasksCompleted:5,tasksPending:7,tasksDueToday:4,tasksOverdue:3,dailyCompleted:2,dailyPending:1,seconds:60,openTimers:0,scheduled:8,deliveredScheduled:5,pendingAtClose:3});
+it.each(['GENERAL','SERVICE'] as const)('shows people and separate pending/overdue counts in %s while omitting the unnamed squad',async kind=>{const report:OperatorDayReport={day:'2026-12-01',generatedAt:'2026-12-02T11:00Z',kind,scope:'Fixture',available:{whatsapp:true,operations:true,daily:true},warnings:[],rows:[row('Ana Exemplo','Elite do Fluxo'),row('Bruno Exemplo','Força Tática Financeira'),row('Pessoa sem equipe','Compartilhado / sem squad')]};await createOperatorReportImage(report);const content=text(state.scene as ReactNode);expect(content).toContain('Ana Exemplo');expect(content).toContain('Bruno Exemplo');expect(content).toContain('Pendentes para hoje');expect(content).toContain('Atividades atrasadas');expect(content).toContain('Atrasadas');expect(content).not.toContain('Compartilhado');expect(content).not.toContain('Pessoa sem equipe');expect(content).toContain(kind==='GENERAL'?'RESUMO DAS 08H':'ACOMPANHAMENTO DAS 13H');});

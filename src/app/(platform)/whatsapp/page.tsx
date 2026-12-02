@@ -659,8 +659,11 @@ export default function WhatsAppPage() {
 
   if (loading) {
     return (
-      <div className={styles.loading}>
-        <Loader size="sm" /> <Text>Preparando a Central WhatsApp...</Text>
+      <div className={styles.loading} role="status" aria-label="Carregando Central WhatsApp">
+        <div className={styles.loadingLogo} aria-hidden="true">
+          <IconBrandWhatsapp size={88} stroke={1.5} />
+          <IconBrandWhatsapp size={88} stroke={1.5} className={styles.loadingFill} />
+        </div>
       </div>
     );
   }
