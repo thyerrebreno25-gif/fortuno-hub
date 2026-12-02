@@ -6,6 +6,7 @@ import type {
   ListClientsInput,
 } from "../types/client.types";
 import { normalizeText } from "../utils/client-normalizers";
+import {clientTransitionStatus} from "../transition-status";
 
 export const clientRepository = {
   async findOperationalMemberIds(
@@ -113,6 +114,7 @@ export const clientRepository = {
         createdAt: "desc",
       },
       include: {
+        onboardings:{orderBy:[{createdAt:"desc"},{id:"desc"}],take:1,select:{status:true,projectData:true}},
         payableResponsible: { select: { name: true, email: true } },
         receivableResponsible: { select: { name: true, email: true } },
         operationLeader: { select: { name: true, email: true } },
@@ -154,7 +156,7 @@ export const clientRepository = {
   ]);
 
   return {
-    clients,
+    clients:clients.map(({onboardings,...client})=>({...client,lifecycleStatus:clientTransitionStatus(onboardings[0])})),
     total,
   };
 },

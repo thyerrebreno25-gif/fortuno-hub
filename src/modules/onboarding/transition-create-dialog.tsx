@@ -2,13 +2,13 @@
 import {useState} from "react";
 import {Alert,Button,Checkbox,Divider,Group,Modal,Select,SimpleGrid,Stack,Text,Textarea,TextInput} from "@mantine/core";
 import type {Project,TransitionAssignments,TransitionClient,TransitionKind,TransitionMember,TransitionRole} from "./project-types";
-import {transitionRoleLabels,transitionStages} from "./transition-workflow";
+import {augustoMember,EXIT_RECURRENCES_TASK,transitionRoleLabels,transitionStages} from "./transition-workflow";
 import {operationToday} from "@/modules/operations/activity-deadline";
 
 export function TransitionCreateDialog({members,clients,initialKind,onClose,onCreated}:{members:TransitionMember[];clients:TransitionClient[];initialKind:TransitionKind;onClose:()=>void;onCreated:(project:Project)=>void}) {
-  const augustos=members.filter(member=>/^augusto(?:\s|$)/i.test(member.name||""));
+  const augusto=augustoMember(members);
   const [kind,setKind]=useState<TransitionKind>(initialKind);
-  const [roles,setRoles]=useState<TransitionAssignments>({commercial:"",financial:augustos.length===1?augustos[0].id:"",supervisor:"",operator:"",manager:""});
+  const [roles,setRoles]=useState<TransitionAssignments>({commercial:"",financial:augusto?.id||"",supervisor:"",operator:"",manager:""});
   const [form,setForm]=useState({clientId:"",companyName:"",tradeName:"",cnpj:"",contactName:"",contactPhone:"",contactEmail:"",team:"",startDate:operationToday(),expectedEndDate:"",notes:""});
   const [registration,setRegistration]=useState({segment:"",taxRegime:"",address:"",scope:"",monthlyFee:"",implementationFee:"",billingDay:""});
   const [itemOwners,setItemOwners]=useState<Record<string,string>>({}),[handoverReceived,setHandoverReceived]=useState(false);
@@ -24,13 +24,13 @@ export function TransitionCreateDialog({members,clients,initialKind,onClose,onCr
     const response=await fetch("/api/onboarding/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...form,clientId:form.clientId||null,expectedEndDate:end,workflowType:kind,assignments:roles,itemOwners,registration,handoverReceived})});
     const result=await response.json();if(!response.ok)throw new Error(result.error||"Não foi possível criar o processo.");onCreated(result.project);
   }catch(cause){setError(cause instanceof Error?cause.message:"Não foi possível criar o processo.");}finally{setBusy(false);}}
-  const missing=!form.companyName.trim()||!form.cnpj.trim()||!form.contactName.trim()||!form.contactPhone.trim()||!form.contactEmail.trim()||!form.team||!form.startDate||!roles.financial||!roles.supervisor||!roles.operator||!roles.manager||(kind==="ONBOARDING"?!roles.commercial:!form.expectedEndDate);
+  const missing=!form.companyName.trim()||!form.cnpj.trim()||!form.contactName.trim()||!form.contactPhone.trim()||!form.contactEmail.trim()||!form.team||!form.startDate||!roles.financial||!roles.supervisor||!roles.operator||!roles.manager||(kind==="ONBOARDING"?!roles.commercial:!form.expectedEndDate||!augusto);
   return <Modal opened onClose={()=>!busy&&onClose()} title={kind==="ONBOARDING"?"Novo onboarding":"Novo offboarding"} size="xl" closeOnClickOutside={!busy} closeOnEscape={!busy} withCloseButton={!busy}>
     <Stack gap="lg">
       <Select label="Tipo de processo" data={[{value:"ONBOARDING",label:"Entrada do cliente · Onboarding"},{value:"OFFBOARDING",label:"Saída do cliente · Offboarding"}]} value={kind} onChange={value=>{setKind(value as TransitionKind);setItemOwners({});}} disabled={busy}/>
       <Alert color="blue">{kind==="ONBOARDING"?"Comercial → Financeiro interno → Supervisor e operação. Cada etapa concluída libera a próxima.":"Devolução da operação em oito passos, com um responsável por item e liberação em sequência."}</Alert>
       {error&&<Alert color="red">{error}</Alert>}
-      <Select clearable searchable label="Cliente já cadastrado (opcional)" placeholder="Selecione para preencher os dados disponíveis" data={clients.map(client=>({value:client.id,label:client.name}))} value={form.clientId||null} onChange={chooseClient} disabled={busy}/>
+      <Select clearable searchable label={kind==="OFFBOARDING"?"Cliente da saída":"Cliente já cadastrado (opcional)"} description={kind==="OFFBOARDING"?"O cliente ficará com status Saída ao criar este processo.":"Ao criar o onboarding, o cadastro do cliente é criado ou vinculado automaticamente pelo CNPJ."} placeholder="Selecione para preencher os dados disponíveis" data={clients.map(client=>({value:client.id,label:client.name}))} value={form.clientId||null} onChange={chooseClient} disabled={busy}/>
       <SimpleGrid cols={{base:1,sm:2}}>
         <TextInput required label="Razão social / empresa" value={form.companyName} onChange={event=>set("companyName",event.currentTarget.value)} disabled={busy}/>
         <TextInput label="Nome fantasia" value={form.tradeName} onChange={event=>set("tradeName",event.currentTarget.value)} disabled={busy}/>
@@ -53,7 +53,7 @@ export function TransitionCreateDialog({members,clients,initialKind,onClose,onCr
         <Select required searchable label="Responsável gerencial" data={options} value={roles.manager||null} onChange={id=>setRole("manager",id)} disabled={busy}/>
         <Select required label="Equipe / squad" data={["Força Tática Financeira","Elite do Fluxo"]} value={form.team||null} onChange={value=>set("team",value||"")} disabled={busy}/>
       </SimpleGrid>
-      {kind==="ONBOARDING"?<Checkbox label="O repasse comercial já foi concluído antes da abertura" checked={handoverReceived} onChange={event=>setHandoverReceived(event.currentTarget.checked)} disabled={busy}/>:<Stack gap="sm"><Text fw={700}>Responsável de cada item da saída</Text>{transitionStages("OFFBOARDING").map((stage,index)=>{const task=stage.tasks[0];return <Select key={task.id} required searchable label={`${index+1}. ${task.title}`} description={transitionRoleLabels[task.role!]} data={options} value={itemOwners[task.id]||roles[task.role!]||null} onChange={id=>setItemOwners(current=>({...current,[task.id]:id||roles[task.role!]}))} disabled={busy}/>;})}</Stack>}
+      {kind==="ONBOARDING"?<Checkbox label="O repasse comercial já foi concluído antes da abertura" checked={handoverReceived} onChange={event=>setHandoverReceived(event.currentTarget.checked)} disabled={busy}/>:<Stack gap="sm"><Text fw={700}>Responsável de cada item da saída</Text>{transitionStages("OFFBOARDING").map((stage,index)=>{const task=stage.tasks[0];return <Select key={task.id} required searchable label={`${index+1}. ${task.title}`} description={task.id===EXIT_RECURRENCES_TASK?"Sempre Augusto · responsável fixo":transitionRoleLabels[task.role!]} data={options} value={task.id===EXIT_RECURRENCES_TASK?augusto?.id||null:itemOwners[task.id]||roles[task.role!]||null} onChange={id=>setItemOwners(current=>({...current,[task.id]:id||roles[task.role!]}))} disabled={busy||task.id===EXIT_RECURRENCES_TASK}/>;})}{!augusto&&<Alert color="orange">Cadastre e ative Augusto para criar o offboarding. A segunda etapa é de responsabilidade fixa dele.</Alert>}</Stack>}
       <SimpleGrid cols={{base:1,sm:2}}><TextInput required type="date" label="Data de início" value={form.startDate} onChange={event=>set("startDate",event.currentTarget.value)} disabled={busy}/><TextInput required={kind==="OFFBOARDING"} type="date" label={kind==="OFFBOARDING"?"Data de corte / conclusão":"Conclusão prevista"} description={kind==="ONBOARDING"?"Se ficar vazio, serão sugeridos 30 dias após o início.":"Defina o prazo aprovado para devolução da operação."} value={form.expectedEndDate} onChange={event=>set("expectedEndDate",event.currentTarget.value)} disabled={busy}/></SimpleGrid>
       <Textarea label={kind==="OFFBOARDING"?"Motivo da saída / orientações":"Observações iniciais / passagem de bastão"} minRows={3} value={form.notes} onChange={event=>set("notes",event.currentTarget.value)} disabled={busy}/>
       <Text size="xs" c="dimmed">Após criar, anexe o contrato e os documentos nas atividades correspondentes. Somente o responsável pode alterar sua etapa liberada.</Text>

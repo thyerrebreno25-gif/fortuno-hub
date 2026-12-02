@@ -2,6 +2,7 @@ import "server-only";
 import type { Onboarding, Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
+import {normalizeText} from "@/modules/clients/utils/client-normalizers";
 import type { Project, TransitionAttachment, TransitionMember } from "./project-types";
 import { assignedStages, applyTransitionCommand, isTransition, TRANSITION_VERSION, TransitionError, type TransitionCommand } from "./transition-workflow";
 
@@ -47,15 +48,27 @@ export async function createTransition(organizationId:string,userId:string,input
   const cnpj=digits.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,"$1.$2.$3/$4-$5");
   return prisma.$transaction(async tx=>{
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"transition-create:"+organizationId+":"+digits}))`;
-    if(body.clientId&&!await tx.client.findFirst({where:{id:body.clientId,organizationId},select:{id:true}}))throw new TransitionError("Cliente não encontrado nesta organização.",404);
+    const selected=body.clientId?await tx.client.findFirst({where:{id:body.clientId,organizationId},select:{id:true,document:true}}):null;
+    if(body.clientId&&!selected)throw new TransitionError("Cliente não encontrado nesta organização.",404);
+    if(selected?.document&&selected.document.replace(/\D/g,"")!==digits)throw new TransitionError("O CNPJ informado não corresponde ao cliente selecionado.");
     const existing=await tx.onboarding.findMany({where:{organizationId,cnpj:{in:[digits,cnpj]},status:{in:["OPEN","IN_PROGRESS"]}},select:{projectData:true}});
     if(existing.some(row=>{const data=row.projectData as Record<string,unknown>|null;return (data?.workflowType||"ONBOARDING")===body.workflowType;}))throw new TransitionError("Já existe um processo deste tipo em andamento para este CNPJ.",409);
-    const project={...body,cnpj,workflowVersion:TRANSITION_VERSION,stages,supervisor:name(body.assignments.supervisor),analystLead:name(body.assignments.operator),responsible:name(body.assignments.supervisor),attachments:[]};
-    return tx.onboarding.create({data:{organizationId,createdById:userId,clientId:body.clientId||null,companyName:body.companyName,tradeName:body.tradeName||null,cnpj,contactName:body.contactName,contactPhone:body.contactPhone,contactEmail:body.contactEmail,supervisor:project.supervisor,analystLead:project.analystLead,team:body.team,responsibleName:project.responsible,responsibleId:body.assignments.supervisor,status:body.handoverReceived&&body.workflowType==="ONBOARDING"?"IN_PROGRESS":"OPEN",startDate:new Date(body.startDate+"T12:00:00Z"),expectedEndDate:new Date(body.expectedEndDate+"T12:00:00Z"),notes:body.notes||null,projectData:jsonData(project),history:{create:{userId,action:"TRANSITION_CREATED",entity:"ONBOARDING_PROJECT",afterData:jsonData({workflowType:body.workflowType,workflowVersion:TRANSITION_VERSION,assignments:body.assignments,handoverReceived:body.handoverReceived})}}}});
+    const candidates=await tx.client.findMany({where:{organizationId,OR:[{document:{in:[digits,cnpj]}},{normalizedName:normalizeText(body.companyName)}]},select:{id:true,document:true}});
+    if(candidates.some(client=>client.document&&client.document.replace(/\D/g,"")!==digits))throw new TransitionError("Já existe um cliente com este nome e outro CNPJ. Confira o cadastro.",409);
+    let clientId=selected?.id||candidates[0]?.id;
+    if(selected&&candidates.some(client=>client.id!==selected.id))throw new TransitionError("Este CNPJ pertence a outro cadastro de cliente.",409);
+    if(!clientId&&body.workflowType==="OFFBOARDING")throw new TransitionError("Selecione o cliente cadastrado para registrar sua saída.");
+    if(!clientId){
+      const client=await tx.client.create({data:{organizationId,name:body.companyName,normalizedName:normalizeText(body.companyName),document:digits,active:true,operationalEmail:body.contactEmail,operationLeaderId:body.assignments.supervisor,generalResponsibleId:body.assignments.operator,serviceSquad:body.team==="Força Tática Financeira"?"SQUAD_1":body.team==="Elite do Fluxo"?"SQUAD_2":null,notionSquad:body.team}});
+      clientId=client.id;
+      await tx.auditLog.create({data:{userId,action:"CLIENT_CREATED_FROM_ONBOARDING",entity:"Client",entityId:client.id,afterData:jsonData({name:body.companyName,document:digits})}});
+    }
+    const project={...body,clientId,cnpj,workflowVersion:TRANSITION_VERSION,...(body.workflowType==="OFFBOARDING"?{offboardingRulesVersion:2}:{}),stages,supervisor:name(body.assignments.supervisor),analystLead:name(body.assignments.operator),responsible:name(body.assignments.supervisor),attachments:[]};
+    return tx.onboarding.create({data:{organizationId,createdById:userId,clientId,companyName:body.companyName,tradeName:body.tradeName||null,cnpj,contactName:body.contactName,contactPhone:body.contactPhone,contactEmail:body.contactEmail,supervisor:project.supervisor,analystLead:project.analystLead,team:body.team,responsibleName:project.responsible,responsibleId:body.assignments.supervisor,status:body.handoverReceived&&body.workflowType==="ONBOARDING"?"IN_PROGRESS":"OPEN",startDate:new Date(body.startDate+"T12:00:00Z"),expectedEndDate:new Date(body.expectedEndDate+"T12:00:00Z"),notes:body.notes||null,projectData:jsonData(project),history:{create:{userId,action:"TRANSITION_CREATED",entity:"ONBOARDING_PROJECT",afterData:jsonData({workflowType:body.workflowType,workflowVersion:TRANSITION_VERSION,assignments:body.assignments,handoverReceived:body.handoverReceived})}}}});
   });
 }
 export function transitionParticipant(project:Project,userId:string) {
-  return Boolean(Object.values(project.assignments||{}).includes(userId)||project.stages?.some(stage=>stage.tasks.some(task=>task.responsibleId===userId)));
+  return Boolean(project.stages?.some(stage=>stage.tasks.some(task=>task.responsibleId===userId)));
 }
 export async function updateTransitionTask(organizationId:string,id:string,actor:{userId:string;name:string},command:TransitionCommand,expectedUpdatedAt:unknown) {
   if(typeof expectedUpdatedAt!=="string"||!Number.isFinite(+new Date(expectedUpdatedAt)))throw new TransitionError("Atualize o processo antes de salvar.",409);

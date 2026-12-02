@@ -10,6 +10,7 @@ import {
 } from "@/modules/notices/server/notice-auth";
 import { targetableNoticeMemberWhere } from "@/modules/notices/server/notice-targeting";
 import {noticeOriginLabel,noticeOriginWhere,validNoticeOrigin} from "@/modules/notices/origin";
+import {syncOnboardingNotices} from "@/modules/onboarding/pending-notices";
 
 const VALID_KINDS = new Set(["ALERT", "REMINDER", "NOTE"]);
 const VALID_SCOPES = new Set(["PERSONAL", "MEMBERS", "CLIENTS", "GENERAL"]);
@@ -42,6 +43,7 @@ function serializeNotice(
   return {
     id: notice.id,
     originLabel:noticeOriginLabel(notice),
+    onboardingHref:notice.id.startsWith("onboarding-open:")?`/onboarding?project=${encodeURIComponent(notice.id.split(":")[1])}`:undefined,
     kind: notice.kind,
     scope: notice.scope,
     priority: notice.priority,
@@ -153,6 +155,7 @@ export async function GET(request: Request) {
     });
   }
 
+  if(permissions.ONBOARDING?.canView)await syncOnboardingNotices(member.organizationId,now);
   const include = {
     author: { include: { user: true } },
     clients: { include: { client: true } },

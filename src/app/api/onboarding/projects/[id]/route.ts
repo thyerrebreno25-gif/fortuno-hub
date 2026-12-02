@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { normalizeProject,transitionParticipant } from "@/modules/onboarding/transition-server";
-import { isTransition } from "@/modules/onboarding/transition-workflow";
+import { isTransition,TransitionError } from "@/modules/onboarding/transition-workflow";
 import { prisma } from "@/lib/prisma";
 import {
   canManageOnboarding,
@@ -43,11 +43,20 @@ export async function PUT(request: Request, context: Context) {
     if (existing.projectData && typeof existing.projectData === "object" && !Array.isArray(existing.projectData) && existing.projectData.workflowVersion === 2) {
       return NextResponse.json({ error: "Use os controles da sua etapa para atualizar este processo." }, { status: 409 });
     }
+    const snapshot=existing.projectData as unknown as {stages?:Array<{id:string;tasks:Array<{id:string;responsibleId?:string;responsibleName?:string}>}>};
+    for(const stage of snapshot?.stages||[])for(const task of stage.tasks||[]){
+      const next=body.stages?.find((item:{id:string})=>item.id===stage.id)?.tasks?.find((item:{id:string})=>item.id===task.id);
+      if(next?.responsibleId!==task.responsibleId||next?.responsibleName!==task.responsibleName)return NextResponse.json({error:"A atribuição foi alterada. Atualize o processo; somente o Master pode trocar responsáveis pela edição do processo."},{status:409});
+      if(task.responsibleId&&task.responsibleId!==member.userId&&JSON.stringify(next)!==JSON.stringify(task))return NextResponse.json({error:"Você só pode alterar os itens atribuídos a você."},{status:403});
+    }
     const startDate = asDateOnly(body.startDate) ?? existing.startDate;
     const expectedEndDate = asDateOnly(body.expectedEndDate) ?? existing.expectedEndDate;
     const status = body.status === "COMPLETED" ? "COMPLETED" : body.status === "IN_PROGRESS" ? "IN_PROGRESS" : "OPEN";
 
     const row = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Onboarding" WHERE id=${id} AND "organizationId"=${member.organizationId} FOR UPDATE`;
+      const current=await tx.onboarding.findFirst({where:{id,organizationId:member.organizationId}});
+      if(!current||current.updatedAt.toISOString()!==existing.updatedAt.toISOString()||typeof body.updatedAt==="string"&&body.updatedAt!==current.updatedAt.toISOString())throw new TransitionError("O processo foi atualizado. Reabra a atividade para continuar.",409);
       const updated = await tx.onboarding.update({
         where: { id },
         data: {
@@ -86,6 +95,7 @@ export async function PUT(request: Request, context: Context) {
 
     return NextResponse.json({ project: normalizeProject(row) });
   } catch (error) {
+    if(error instanceof TransitionError)return NextResponse.json({error:error.message},{status:error.status});
     console.error("Erro ao salvar projeto de onboarding:", error);
     return NextResponse.json({ error: "Não foi possível salvar a implantação." }, { status: 500 });
   }

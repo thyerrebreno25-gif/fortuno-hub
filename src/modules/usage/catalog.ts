@@ -24,7 +24,7 @@ export const usagePages: Array<{ key: string; label: string; href: string; modul
   { key: "contracts", label: "Importação de contratos", href: "/contratos", module: "CONTRACT_IMPORTS" },
   { key: "exchange", label: "Motor Cambial", href: "/motor-cambial", module: "MOTOR_EXCHANGE" },
   { key: "mapping", label: "Mapeamento Operacional", href: "/mapeamento-operacional", module: "OPERATIONAL_MAPPING" },
-  { key: "onboarding", label: "Onboarding", href: "/onboarding", module: "ONBOARDING" },
+  { key: "onboarding", label: "Onboarding / Offboarding", href: "/onboarding", module: "ONBOARDING" },
   { key: "audit", label: "Auditoria", href: "/auditoria", module: "AUDIT" },
   { key: "reports", label: "Relatórios", href: "/relatorios", module: "REPORTS" },
   { key: "history", label: "Histórico", href: "/historico", module: "HISTORY" },

@@ -75,6 +75,7 @@ type ClientCategoryMapping = {
 };
 
 type Client = {
+  lifecycleStatus?:"EXITING"|"ONBOARDING"|null;
   id: string;
   name: string;
   document: string;
@@ -1145,10 +1146,10 @@ export default function ClientesPage() {
 
                         <Table.Td>
                           <Badge
-                            color={client.active ? "green" : "gray"}
+                            color={client.lifecycleStatus==="EXITING"?"orange":client.lifecycleStatus==="ONBOARDING"?"blue":client.active ? "green" : "gray"}
                             variant="light"
                           >
-                            {client.active ? "Ativo" : "Inativo"}
+                            {client.lifecycleStatus==="EXITING"?"Saída":client.lifecycleStatus==="ONBOARDING"?"Onboarding":client.active ? "Ativo" : "Inativo"}
                           </Badge>
                         </Table.Td>
                         <Table.Td ta="right">

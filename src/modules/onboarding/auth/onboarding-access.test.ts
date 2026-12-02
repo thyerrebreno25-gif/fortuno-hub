@@ -22,6 +22,7 @@ const cases = [
   [() => import("@/app/api/onboarding/projects/[id]/route"), "GET", "canView"],
   [() => import("@/app/api/onboarding/projects/[id]/route"), "PUT", "canEdit"],
   [() => import("@/app/api/onboarding/projects/[id]/workflow/route"), "PATCH", "canEdit"],
+  [() => import("@/app/api/onboarding/projects/[id]/configuration/route"), "PATCH", "canEdit"],
   [() => import("@/app/api/onboarding/projects/[id]/attachments/route"), "POST", "canEdit"],
   [() => import("@/app/api/onboarding/projects/[id]/attachments/[attachmentId]/route"), "GET", "canView"],
   [() => import("@/app/api/onboarding/projects/[id]/route"), "DELETE", "canDelete"],

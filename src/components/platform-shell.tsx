@@ -277,7 +277,7 @@ const menuItems: MenuItem[] = [
   },
   { label: "Mapeamento Operacional", href: "/mapeamento-operacional", moduleCode: "OPERATIONAL_MAPPING", icon: icons.activity, group: "Operações" },
   {
-    label: "Onboarding",
+    label: "Onboarding / Offboarding",
     href: "/onboarding",
     moduleCode: "ONBOARDING",
     icon: icons.rocket,

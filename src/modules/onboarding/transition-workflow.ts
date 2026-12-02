@@ -10,6 +10,11 @@ export class TransitionError extends Error {
 }
 export const taskDone = (task: Pick<Task, "status">) => ["COMPLETED", "NOT_APPLICABLE"].includes(task.status);
 export const isTransition = (project: Pick<Project, "workflowVersion">) => project.workflowVersion === TRANSITION_VERSION;
+export const EXIT_RECURRENCES_TASK = "exit-item-6";
+export function augustoMember(members:TransitionMember[]) {
+  const matches=members.filter(member=>/^(augusto|agusto)(?:\s|$)/i.test(member.name?.trim()||""));
+  return matches.length===1?matches[0]:null;
+}
 
 const initial: Array<{id:string;name:string;role:TransitionRole;weight:number;items:string[]}> = [
   {id:"commercial",name:"Receber repasse comercial",role:"commercial",weight:10,items:[
@@ -64,7 +69,7 @@ const exit: Array<{title:string;role:TransitionRole}> = [
   {title:"Concluir ou relacionar pendências até a data de corte.",role:"operator"},
   {title:"Organizar documentos, saldos e histórico para devolução ao cliente ou ao novo responsável.",role:"supervisor"},
   {title:"Conferir a entrega e registrar o recebimento.",role:"supervisor"},
-  {title:"Desativar recorrências futuras na data autorizada.",role:"supervisor"},
+  {title:"Desativar recorrências futuras na data autorizada.",role:"financial"},
   {title:"Revogar ou transferir acessos e vínculos do Conta Azul conforme titularidade e autorização.",role:"financial"},
   {title:"Atualizar cadastro, registrar motivo da saída e concluir comunicação de encerramento.",role:"manager"},
 ];
@@ -72,7 +77,8 @@ function makeTask(id: string, title: string, role: TransitionRole): Task {
   return { id, title, role, tip: "Registre as evidências e pendências desta etapa. Acessos e senhas permanecem no cofre autorizado.", status:"NOT_STARTED",estimatedMinutes:30,trackedSeconds:0,runningSince:null,comments:[] };
 }
 export function transitionStages(kind: TransitionKind): Stage[] {
-  if (kind === "OFFBOARDING") return exit.map((item,index)=>({id:`exit-${index+1}`,name:item.title,department:transitionRoleLabels[item.role],weight:index===7?16:12,completedAt:null,tasks:[makeTask(`exit-item-${index+1}`,item.title,item.role)]}));
+  // Keep persistent item IDs independent of their displayed order.
+  if (kind === "OFFBOARDING") return [0,5,1,2,3,4,6,7].map(index=>{const item=exit[index];return {id:`exit-${index+1}`,name:item.title,department:transitionRoleLabels[item.role],weight:index===7?16:12,completedAt:null,tasks:[makeTask(`exit-item-${index+1}`,item.title,item.role)]};});
   const stages: Stage[] = initial.map(stage=>({id:stage.id,name:stage.name,department:transitionRoleLabels[stage.role],weight:stage.weight,completedAt:null,tasks:stage.items.map((title,index)=>makeTask(`${stage.id}-${index+1}`,title,stage.role))}));
   const remaining = legacyStandardStages().slice(4);
   const weights = [8,8,12,12,8,7,5];
@@ -84,9 +90,11 @@ export function transitionStages(kind: TransitionKind): Stage[] {
 export function assignedStages(kind:TransitionKind, assignments:TransitionAssignments, members:TransitionMember[], itemOwners:Record<string,string> = {}): Stage[] {
   return transitionStages(kind).map(stage=>({...stage,tasks:stage.tasks.map(task=>{
     const id = kind === "OFFBOARDING" && itemOwners[task.id] ? itemOwners[task.id] : assignments[task.role!];
-    const user=members.find(member=>member.id===id);
+    const fixed=kind==="OFFBOARDING"&&task.id===EXIT_RECURRENCES_TASK;
+    const user=fixed?augustoMember(members):members.find(member=>member.id===id);
+    if(fixed&&!user)throw new TransitionError("Cadastre e ative Augusto como colaborador para atribuir a desativação de recorrências.");
     if (!user) throw new TransitionError("Selecione responsáveis ativos desta organização para todas as etapas.");
-    return {...task,responsibleId:id,responsibleName:user.name||user.email};
+    return {...task,responsibleId:user.id,responsibleName:user.name||user.email};
   })}));
 }
 export function stageUnlocked(project:Pick<Project,"stages">, stageId:string) {

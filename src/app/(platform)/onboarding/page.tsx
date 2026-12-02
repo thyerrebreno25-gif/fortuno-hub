@@ -3,6 +3,7 @@ import type {Task,Stage,Project,TaskStatus,TransitionMember,TransitionClient,Tra
 import { TransitionCreateDialog } from "@/modules/onboarding/transition-create-dialog";
 import { TransitionProjectDetail } from "@/modules/onboarding/transition-project-detail";
 import { TransitionTemplatePreview } from "@/modules/onboarding/transition-template-preview";
+import { ProjectEditDialog } from "@/modules/onboarding/project-edit-dialog";
 import { isTransition,transitionProgress } from "@/modules/onboarding/transition-workflow";
 import { FilterPanel } from "@/components/filter-panel";
 
@@ -69,6 +70,7 @@ export default function OnboardingPage() {
   const [members,setMembers]=useState<TransitionMember[]>([]),[clients,setClients]=useState<TransitionClient[]>([]),[userId,setUserId]=useState("");
   const [access,setAccess]=useState({canCreate:false,canEdit:false,canDelete:false});
   const [newKind,setNewKind]=useState<TransitionKind>("ONBOARDING"),[kindFilter,setKindFilter]=useState<string|null>(null);
+  const [canConfigure,setCanConfigure]=useState(false),[editing,setEditing]=useState(false);
 
   useEffect(() => {
     if (!projects.some(project=>project.stages.some(stage=>stage.tasks.some(task=>task.runningSince)))) return;
@@ -115,7 +117,7 @@ export default function OnboardingPage() {
           }
         }
 
-        if (active) setProjects(loadedProjects);
+        if (active) {setProjects(loadedProjects);setCanConfigure(Boolean(body.canConfigure));const requested=new URLSearchParams(window.location.search).get('project');if(requested){const target=loadedProjects.find((project:Project)=>project.id===requested);if(target){setDetail(target);setActiveTab('projects');}}}
       } catch (loadError) {
         if (active) setProjectsError(loadError instanceof Error ? loadError.message : "Erro ao carregar implantações.");
       } finally {
@@ -194,7 +196,7 @@ export default function OnboardingPage() {
     const next = structuredClone(detail) as Project;
     const stage = next.stages.find((s) => s.id === selectedTask.stageId);
     const current = stage?.tasks.find((t) => t.id === selectedTask.taskId);
-    if (!current) return;
+    if (!current || current.responsibleId && current.responsibleId !== userId) return;
     Object.assign(current, patch);
     updateProject(next);
   };
@@ -223,7 +225,7 @@ export default function OnboardingPage() {
       <Group justify="space-between" align="flex-end">
         <Stack gap={4}>
           <Text size="xs" fw={800} c="blue" tt="uppercase">Entrada e saída de clientes</Text>
-          <Title order={2}>Onboarding e offboarding</Title>
+          <Title order={2}>Onboarding / Offboarding</Title>
         </Stack>
         {access.canCreate&&<Group><Button variant="default" onClick={()=>openNew("OFFBOARDING")}>Novo offboarding</Button><Button leftSection={<IconPlus size={17}/>} onClick={()=>openNew()}>Novo onboarding</Button></Group>}
       </Group>
@@ -338,9 +340,11 @@ export default function OnboardingPage() {
 
       <Drawer opened={Boolean(detail)} onClose={() => { setDetail(null); setSelectedTask(null); }} position="right" size="92%" title={detail ? `${detail.workflowType==="OFFBOARDING"?"Offboarding":"Onboarding"} • ${detail.companyName}` : "Processo"}>
         {detail && <Stack gap="xl"><SimpleGrid cols={{ base: 1, sm: 2, xl: 5 }}><Paper withBorder p="lg"><Text size="xs" c="dimmed">Progresso</Text><Text fw={800} fz={28}>{projectProgress(detail)}%</Text></Paper><Paper withBorder p="lg"><Text size="xs" c="dimmed">Início</Text><Text fw={700}>{dateLabel(detail.startDate)}</Text></Paper><Paper withBorder p="lg"><Text size="xs" c="dimmed">Entrega</Text><Text fw={700}>{dateLabel(detail.expectedEndDate)}</Text></Paper><Paper withBorder p="lg"><Text size="xs" c="dimmed">Supervisor</Text><Text fw={700}>{detail.supervisor || detail.responsible || "Não definido"}</Text><Text size="xs" c="dimmed">{detail.team || "Equipe não definida"}</Text></Paper><Paper withBorder p="lg"><Text size="xs" c="dimmed">Timesheet</Text><Text fw={700}>{hoursLabel(trackedSeconds(detail, clockTick))}</Text></Paper></SimpleGrid><Progress value={projectProgress(detail)} size="xl" radius="xl" />
+          {canConfigure&&access.canEdit&&<Group justify="flex-end"><Button variant="light" leftSection={<IconSettings size={16}/>} onClick={()=>setEditing(true)}>Editar processo</Button></Group>}
+          {editing&&<ProjectEditDialog project={detail} members={members} onClose={()=>setEditing(false)} onSaved={projectUpdated}/>}
           {isTransition(detail)?<TransitionProjectDetail project={detail} userId={userId} canEdit={access.canEdit} now={clockTick} onUpdated={projectUpdated}/>:<>
           <Accordion multiple variant="separated" defaultValue={detail.stages.slice(0, 2).map((s) => s.id)}>
-            {detail.stages.map((stage) => <Accordion.Item key={stage.id} value={stage.id}><Accordion.Control><Group justify="space-between" pr="md"><Stack gap={0}><Text fw={800}>{stage.name}</Text><Text size="xs" c="dimmed">{stage.department} • peso {stage.weight}%</Text></Stack><Badge variant="light">{stageProgress(stage)}%</Badge></Group></Accordion.Control><Accordion.Panel><Stack gap="sm">{stage.tasks.map((t) => <Paper key={t.id} withBorder radius="md" p="md"><Group justify="space-between" align="center"><Group align="flex-start" style={{ flex: 1 }}><Checkbox checked={t.status === "COMPLETED"} onChange={(e) => { const next = structuredClone(detail) as Project; const target = next.stages.find((s) => s.id === stage.id)?.tasks.find((x) => x.id === t.id); if (target) target.status = e.currentTarget.checked ? "COMPLETED" : "NOT_STARTED"; updateProject(next); }} mt={3} /><Stack gap={3}><Text fw={700}>{t.title}</Text><Group gap="xs"><Badge size="sm" color={statusColor[t.status]} variant="light">{statusLabel[t.status]}</Badge><Text size="xs" c="dimmed">Previsto {t.estimatedMinutes}min • Realizado {hoursLabel(taskElapsedSeconds(t, clockTick))}</Text></Group></Stack></Group><Button variant="subtle" onClick={() => setSelectedTask({ stageId: stage.id, taskId: t.id })}>Detalhes</Button></Group></Paper>)}</Stack></Accordion.Panel></Accordion.Item>)}
+            {detail.stages.map((stage) => <Accordion.Item key={stage.id} value={stage.id}><Accordion.Control><Group justify="space-between" pr="md"><Stack gap={0}><Text fw={800}>{stage.name}</Text><Text size="xs" c="dimmed">{stage.department} • peso {stage.weight}%</Text></Stack><Badge variant="light">{stageProgress(stage)}%</Badge></Group></Accordion.Control><Accordion.Panel><Stack gap="sm">{stage.tasks.map((t) => <Paper key={t.id} withBorder radius="md" p="md"><Group justify="space-between" align="center"><Group align="flex-start" style={{ flex: 1 }}><Checkbox disabled={!access.canEdit||Boolean(t.responsibleId&&t.responsibleId!==userId)} checked={t.status === "COMPLETED"} onChange={(e) => { const next = structuredClone(detail) as Project; const target = next.stages.find((s) => s.id === stage.id)?.tasks.find((x) => x.id === t.id); if (target) target.status = e.currentTarget.checked ? "COMPLETED" : "NOT_STARTED"; updateProject(next); }} mt={3} /><Stack gap={3}><Text fw={700}>{t.title}</Text>{t.responsibleName&&<Text size="xs" c="dimmed">{t.responsibleName}</Text>}<Group gap="xs"><Badge size="sm" color={statusColor[t.status]} variant="light">{statusLabel[t.status]}</Badge><Text size="xs" c="dimmed">Previsto {t.estimatedMinutes}min • Realizado {hoursLabel(taskElapsedSeconds(t, clockTick))}</Text></Group></Stack></Group><Button variant="subtle" onClick={() => setSelectedTask({ stageId: stage.id, taskId: t.id })}>Detalhes</Button></Group></Paper>)}</Stack></Accordion.Panel></Accordion.Item>)}
           </Accordion>
           {projectProgress(detail) === 100 && <Alert color="green" icon={<IconCheck size={18} />} title="Implantação concluída">O próximo passo será gerar o cliente operacional com os dados, bancos, cartões, adquirentes e configurações coletados no onboarding.</Alert>}
           </>}

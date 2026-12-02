@@ -1,5 +1,6 @@
 import {expect,it} from "vitest";
 import {noticeOriginLabel,noticeOriginWhere,validNoticeOrigin} from "./origin";
+it('filters onboarding and offboarding reminders independently',()=>{expect(validNoticeOrigin('onboarding')).toBe(true);expect(noticeOriginWhere('onboarding')).toEqual({id:{startsWith:'onboarding-open:'}});expect(noticeOriginLabel({id:'onboarding-open:project:stage:user',title:'Etapa pendente',body:null})).toBe('Onboarding / Offboarding');});
 it("classifies old and newly generated Daily notices independently of their display title",()=>{
  expect(noticeOriginLabel({id:"daily-overdue:action",title:"Changed",body:null})).toBe("Atividades Daily");
  expect(noticeOriginLabel({id:"legacy",title:"Atividade não concluída · Fechamento",body:"Acompanhe em Atividades Daily ou na reunião: /reunioes?meeting=id"})).toBe("Atividades Daily");

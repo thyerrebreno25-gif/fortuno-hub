@@ -46,6 +46,7 @@ import styles from "./avisos.module.css";
 
 type Notice = {
   originLabel?:string;
+  onboardingHref?:string;
   operationApproval?:OperationApprovalNotice;
   id: string;
   kind: "ALERT" | "REMINDER" | "NOTE";
@@ -194,7 +195,7 @@ function NoticeCard({
           </div>
         </Group>
 
-        {isAuthor && !notice.operationApproval && (
+        {isAuthor && !notice.operationApproval && !notice.onboardingHref && (
           <Tooltip label="Excluir aviso">
             <ActionIcon
               variant="subtle"
@@ -304,7 +305,8 @@ function NoticeCard({
           Criado em {formatDate(notice.createdAt)}
         </Text>
         <Group gap="xs">
-          {!notice.operationApproval && !management && notice.mine && !isExpired && (
+          {notice.onboardingHref&&<Button component="a" href={notice.onboardingHref} size="xs" variant="light">Ver etapa no processo</Button>}
+          {!notice.operationApproval && !notice.onboardingHref && !management && notice.mine && !isExpired && (
             <Button
               size="xs"
               variant={complete ? "light" : "filled"}
@@ -315,7 +317,7 @@ function NoticeCard({
               {complete ? "Reabrir" : "Marcar como concluído"}
             </Button>
           )}
-          {!notice.operationApproval && management && isAuthor && !notice.closedAt && (
+          {!notice.operationApproval && !notice.onboardingHref && management && isAuthor && !notice.closedAt && (
             <Button
               size="xs"
               variant="light"

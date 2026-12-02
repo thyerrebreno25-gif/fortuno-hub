@@ -205,7 +205,7 @@ const features: Feature[] = [
     icon: <IconMail size={24} />,
   },
   {
-    title: "Onboarding",
+    title: "Onboarding / Offboarding",
     description:
       "Conduza a implantação de novos clientes e acompanhe as etapas do processo.",
     href: "/onboarding",

@@ -1,4 +1,5 @@
 import {beforeEach,expect,it,vi} from "vitest";
+vi.mock("@/modules/onboarding/pending-notices",()=>({syncOnboardingNotices:vi.fn()}));
 const m=vi.hoisted(()=>({member:vi.fn(),permissions:vi.fn(),notices:vi.fn(),members:vi.fn(),broad:false}));
 vi.mock("@/lib/prisma",()=>({prisma:{notice:{findMany:m.notices},organizationMember:{findMany:m.members}}}));
 vi.mock("@/modules/permissions/permissions",()=>({getRolePermissions:m.permissions}));
