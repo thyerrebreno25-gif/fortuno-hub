@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import {imageDownload} from "@/modules/whatsapp/image-download";
 import { currentWhatsAppAccount, accountMessageWhere } from "@/modules/whatsapp/account-scope";
 import {createAdminClient} from "@/lib/supabase/admin";
@@ -36,25 +37,9 @@ export async function GET(request: Request, context: Context) {
 
   const { id, attachmentId } = await context.params;
   const ticketId = await resolveWhatsappTicketId(id, member.organizationId);
-  const attachment = await prisma.serviceAttachment.findFirst({
-    where: {
-      id: attachmentId,
-      message: {
-        ticketId,
-        ...accountMessageWhere((await currentWhatsAppAccount(member.organizationId)).connection),
-        ticket: {
-          ...(await currentWhatsAppAccount(member.organizationId)).where,
-        },
-      },
-    },
-    select: {
-      name: true,
-      mimeType: true,
-      externalAttachmentId: true,
-      storagePath: true,
-      message:{select:{providerMetadata:true}},
-    },
-  });
+  const account=await currentWhatsAppAccount(member.organizationId);
+  const attachmentWhere={id:attachmentId,message:{ticketId,...accountMessageWhere(account.connection),ticket:account.where}};
+  const attachment=await prisma.serviceAttachment.findFirst({where:attachmentWhere,select:{name:true,mimeType:true,externalAttachmentId:true,storagePath:true,message:{select:{providerMetadata:true}}}});
 
   if (!attachment || !attachment.externalAttachmentId && !attachment.storagePath) {
     return NextResponse.json(
@@ -77,6 +62,20 @@ export async function GET(request: Request, context: Context) {
     }
     const preview = new URL(request.url).searchParams.get("preview") === "1";
     let safeMime = previewMime(file.body, file.mimeType || attachment.mimeType || "");
+    if(!attachment.storagePath&&safeMime?.startsWith("image/")){
+      // Keep a private copy of successfully recovered images instead of depending
+      // on the provider retaining the original indefinitely. Archive failures
+      // must not prevent an available file from opening.
+      try{
+        const storage=createAdminClient()?.storage.from(WHATSAPP_FILES_BUCKET);
+        if(storage){
+          const digest=createHash("sha256").update(attachmentId).update(file.body).digest("hex");
+          const storagePath=`${member.organizationId}/whatsapp-received/${digest}/original`;
+          const saved=await storage.upload(storagePath,file.body,{contentType:safeMime,upsert:true});
+          if(!saved.error)await prisma.serviceAttachment.updateMany({where:{...attachmentWhere,externalAttachmentId:attachment.externalAttachmentId,storagePath:null},data:{storagePath,mimeType:safeMime,size:file.body.length}});
+        }
+      }catch{console.warn("Não foi possível preservar a cópia privada da imagem do WhatsApp.");}
+    }
     if (preview && !safeMime) return NextResponse.json({ error: "Este formato está disponível somente para download." }, { status: 415 });
     let downloadName=attachment.name;
     if(!preview&&safeMime?.startsWith("image/")){

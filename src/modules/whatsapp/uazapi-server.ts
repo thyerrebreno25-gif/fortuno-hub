@@ -78,14 +78,19 @@ export async function downloadUazapiMedia(organizationId: string, externalId: st
   } finally { mediaPending.delete(key); }
 }
 async function recoverMedia(connection:NonNullable<Awaited<ReturnType<typeof whatsappConnection>>>,id:string,origin?:MediaOrigin):Promise<MediaFile>{
+  const attempted=new Set([id]);
   try{return await fetchMedia(connection,id);}catch(error){
     if(!providerNotFound(error))throw error;
     // Only resolve the exact authorized message in the same connected account/chat.
     if(origin?.chatId&&origin.messageId){
+      if(id!==origin.messageId&&id.split(":").at(-1)===origin.messageId){
+        attempted.add(origin.messageId);
+        try{return await fetchMedia(connection,origin.messageId);}catch(shortError){if(!providerNotFound(shortError))throw shortError;}
+      }
       try{
         const result=object(await uazapiRequest(connection.serverUrl,decryptIntegrationSecret(connection.tokenEncrypted),"/message/find",{id:origin.messageId,chatid:origin.chatId,limit:2},{timeoutMs:5000}));
         const matches=(Array.isArray(result.messages)?result.messages:[]).map(object).filter(message=>text(message.chatid)===origin.chatId&&(text(message.messageid)===origin.messageId||text(message.id).split(":").at(-1)===origin.messageId));
-        if(matches.length===1){const canonicalId=text(matches[0].id,250);if(canonicalId&&canonicalId!==id)return await fetchMedia(connection,canonicalId);}
+        if(matches.length===1){const canonicalId=text(matches[0].id,250);if(canonicalId&&!attempted.has(canonicalId))return await fetchMedia(connection,canonicalId);}
       }catch(recoveryError){if(!providerNotFound(recoveryError))throw recoveryError;}
     }
     throw new WhatsAppMediaUnavailableError();
