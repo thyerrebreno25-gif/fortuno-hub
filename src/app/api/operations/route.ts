@@ -1,3 +1,4 @@
+import {parseActivityStatuses} from "@/modules/operations/activity-status-filter";
 import {reportRoutine} from "@/modules/operations/report-routine";
 import {defaultReportOwner} from "@/modules/operations/report-routine-server";
 import {managerRoutine,clientManager} from "@/modules/operations/manager-owner";
@@ -7,7 +8,7 @@ import {overdueActivityDates} from "@/modules/operations/activity-deadline";
 import { operationTeamCatalog } from "@/modules/operations/team-catalog";
 import { operationClientTeam, canonicalTeam, activityTeamWhere } from "@/modules/operations/teams";
 import { responsibleForProcess } from "@/modules/operations/responsible";
-import type {Prisma,OperationActivityStatus,OperationPriority,ClientCluster} from "@/generated/prisma/client";
+import type {Prisma,OperationPriority,ClientCluster} from "@/generated/prisma/client";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getOperationMember } from "@/modules/operations/auth";
@@ -26,11 +27,12 @@ function parseNextDateStart(value:string){
 export async function GET(request:Request){
  const member=await getOperationMember();if(!member)return NextResponse.json({error:"Sessão inválida."},{status:401});
  const u=new URL(request.url);const where:Prisma.OperationActivityWhereInput={organizationId:member.organizationId,deletedAt:null};
- const from=u.searchParams.get("from"),to=u.searchParams.get("to"),status=u.searchParams.get("status"),clientId=u.searchParams.get("clientId"),requestedResponsibleId=u.searchParams.get("responsibleId"),processId=u.searchParams.get("processId"),team=u.searchParams.get("team"),priority=u.searchParams.get("priority"),cluster=u.searchParams.get("cluster"),pendingPrevious=u.searchParams.get("pendingPrevious")==="1";
+ const from=u.searchParams.get("from"),to=u.searchParams.get("to"),clientId=u.searchParams.get("clientId"),requestedResponsibleId=u.searchParams.get("responsibleId"),processId=u.searchParams.get("processId"),team=u.searchParams.get("team"),priority=u.searchParams.get("priority"),cluster=u.searchParams.get("cluster"),pendingPrevious=u.searchParams.get("pendingPrevious")==="1";
+ let statuses;try{statuses=parseActivityStatuses(u.searchParams);}catch{return NextResponse.json({error:"Selecione status válidos para as atividades."},{status:400});}
  const catalog=await operationTeamCatalog(member.organizationId);
  const responsibleId=member.role==="OPERATOR"?member.userId:requestedResponsibleId;
- if(pendingPrevious){Object.assign(where,overdueActivityDates());where.status={in:["OPEN","IN_PROGRESS","PAUSED","BLOCKED"]};}
- else {if(from||to)where.scheduledDate={...(from?{gte:parseDateStart(from)}:{}),...(to?{lt:parseNextDateStart(to)}:{})};if(status)where.status=status as OperationActivityStatus;}
+ if(pendingPrevious){Object.assign(where,overdueActivityDates());where.status={in:statuses.length?statuses.filter(status=>["OPEN","IN_PROGRESS","PAUSED","BLOCKED"].includes(status)):["OPEN","IN_PROGRESS","PAUSED","BLOCKED"]};}
+ else {if(from||to)where.scheduledDate={...(from?{gte:parseDateStart(from)}:{}),...(to?{lt:parseNextDateStart(to)}:{})};if(statuses.length)where.status={in:statuses};}
  if(clientId)where.clientId=clientId;if(responsibleId)where.responsibleId=responsibleId;if(processId)where.processId=processId;if(team)where.AND=[activityTeamWhere(team,catalog.values)];if(priority)where.priority=priority as OperationPriority;if(cluster)where.clientCluster=cluster as ClientCluster;
  const states=["MASTER","ADMIN","MANAGER"].includes(member.role)?await routineClientStates(member.organizationId):[];
  const [activities,clients,processes,members,configurations,overdueCount,routineClients]=await Promise.all([

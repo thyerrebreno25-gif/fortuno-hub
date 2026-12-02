@@ -43,3 +43,6 @@ it('defaults an individual report task to its auditor and preserves an explicit 
  expect((await POST(request())).status).toBe(201);expect(m.create.mock.lastCall![0].data.responsibleId).toBe('auditor');expect(m.manager).not.toHaveBeenCalled();
  expect((await POST(request('manual'))).status).toBe(201);expect(m.create.mock.lastCall![0].data.responsibleId).toBe('manual');
 });
+
+it('combines selected activity statuses with OR while preserving the operator and tenant scope',async()=>{m.member.mockResolvedValue({userId:'u',organizationId:'org',role:'OPERATOR'});await GET(new Request('https://hub.test/api/operations?status=OPEN,PAUSED&status=BLOCKED&responsibleId=other'));expect(m.activities.mock.calls[0][0].where).toMatchObject({organizationId:'org',responsibleId:'u',deletedAt:null,status:{in:['OPEN','PAUSED','BLOCKED']}});});
+it('intersects multiple statuses with pending previous activities and rejects invalid statuses',async()=>{await GET(new Request('https://hub.test/api/operations?pendingPrevious=1&status=PAUSED,COMPLETED'));expect(m.activities.mock.calls[0][0].where.status).toEqual({in:['PAUSED']});m.activities.mockClear();expect((await GET(new Request('https://hub.test/api/operations?status=OTHER'))).status).toBe(400);expect(m.activities).not.toHaveBeenCalled();});

@@ -27,10 +27,12 @@ it("counts only the overlapping part of a closed entry and preserves manual dura
  const result=await buildOperatorDayReport(member,"2026-11-23",new Date("2026-11-24T11:00:00Z"));expect(result.rows[0].seconds).toBe(4500);
 });
 
-it("builds today's service-only report without querying tasks and includes every non-client attendant",async()=>{
+it("builds today's service report with current activity metrics and includes every non-client attendant",async()=>{
  const result=await buildOperatorDayReport({...member,role:"MASTER"},"2026-11-26",new Date("2026-11-26T16:00Z"),"SERVICE");
  expect(result.kind).toBe("SERVICE");expect(result.day).toBe("2026-11-26");expect(m.members.mock.calls[0][0].where.role).toEqual({not:"CLIENT"});
- expect(result.available).toEqual({whatsapp:true,operations:false,daily:false});expect(m.events).not.toHaveBeenCalled();expect(m.daily).not.toHaveBeenCalled();expect(m.details).not.toHaveBeenCalled();
+ expect(result.available).toEqual({whatsapp:true,operations:true,daily:true});expect(m.events).toHaveBeenCalled();expect(m.daily).toHaveBeenCalled();expect(m.details).toHaveBeenCalled();expect(m.events.mock.calls[0][0].where.createdAt.lt).toEqual(new Date("2026-11-26T16:00Z"));
  expect(m.service.mock.calls[0][4]).toMatchObject({from:"2026-11-26",to:"2026-11-26"});
 });
 it('freezes the canonical squad from the registered manager portfolio using only the current organization',async()=>{m.members.mockResolvedValue([{userId:'ana',user:{name:'Ana',email:'ana@fixture.test'},teamLeader:{userId:'leader',user:{name:'Gestor'}}}]);m.routing.mockResolvedValue([{serviceSquad:'SQUAD_2',notionSquad:null,operationLeaderId:'leader',payableResponsibleId:null,receivableResponsibleId:null,generalResponsibleId:null}]);const result=await buildOperatorDayReport(member,'2026-11-23',new Date('2026-11-24T11:00Z'));expect(result.rows[0].squad).toBe('Elite do Fluxo');expect(m.routing.mock.calls[0][0].where).toMatchObject({organizationId:'org',active:true,OR:expect.arrayContaining([{operationLeaderId:{in:['ana','leader']}}])});});
+
+it('counts midday planned activities at generation time, including open and started work without future completions',async()=>{const now=new Date('2026-11-26T16:00Z');const activity=(status:string)=>({responsibleId:'ana',status,completedAt:null,deletedAt:null,updatedAt:new Date('2026-11-26T12:00Z'),events:[]});m.details.mockImplementation(async args=>args.select.events?['OPEN','IN_PROGRESS','COMPLETED','DISREGARDED','BLOCKED'].map(activity):[]);const result=await buildOperatorDayReport({...member,role:'MASTER'},'2026-11-26',now,'SERVICE');expect(result.rows[0]).toMatchObject({scheduled:5,deliveredScheduled:1,pendingAtClose:3,ignoredScheduled:1,notStartedScheduled:1,blockedAtClose:1});expect(m.events.mock.calls[0][0].where.createdAt.lt).toEqual(now);expect(m.daily.mock.calls[0][0].where.completedAt.lt).toEqual(now);});

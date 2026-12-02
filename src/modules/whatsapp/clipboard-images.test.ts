@@ -27,3 +27,5 @@ it("leaves text paste alone and does not relabel an executable disguised with a 
  const read=vi.fn();expect(clipboardAttachmentFiles({items:[{kind:"string",type:"text/plain",getAsFile:read}]})).toEqual([]);expect(read).not.toHaveBeenCalled();
  const file=new File(["MZ"],"arquivo.exe",{type:"video/mp4"});expect(clipboardAttachmentFiles({files:[file]})[0].name).toBe("arquivo.exe");
 });
+
+it('uses clipboard items as the authoritative source even when files supplies a second screenshot object with different metadata',()=>{const item=new File(['png'],'image.png',{type:'image/png',lastModified:1}),mirror=new File(['png'],'image.png',{type:'image/png',lastModified:2});expect(clipboardAttachmentFiles({items:[{kind:'file',type:item.type,getAsFile:()=>item}],files:[mirror]},123)).toEqual([item]);});

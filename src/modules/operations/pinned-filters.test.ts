@@ -1,6 +1,6 @@
 import {expect,it} from "vitest";
 import {captureActivityFilters,captureAnalyticsFilters,decodeActivityPinnedFilters,decodeAnalyticsPinnedFilters,pinnedFilterKey,restoreActivityFilters,restoreAnalyticsFilters,type ActivityFilters} from "./pinned-filters";
-const filters:ActivityFilters={responsibleId:"",clientId:"client",processId:"process",status:"OPEN",team:"Elite do Fluxo",priority:"HIGH",cluster:"A",search:"Pagamento"};
+const filters:ActivityFilters={responsibleId:"",clientId:"client",processId:"process",status:["OPEN"],team:"Elite do Fluxo",priority:"HIGH",cluster:"A",search:"Pagamento"};
 const current={from:"2026-11-18",to:"2026-11-18",mine:true,pendingPrevious:false,filters};
 it("restores Today relative to the next visit rather than freezing the pinned date",()=>{
  const pinned=captureActivityFilters(current,"2026-11-18");expect(pinned.period).toEqual({mode:"today"});expect(restoreActivityFilters(pinned,"2026-11-19")).toEqual({...current,from:"2026-11-19",to:"2026-11-19"});expect(decodeActivityPinnedFilters(JSON.stringify(pinned))).toEqual(pinned);
@@ -27,3 +27,5 @@ it("keeps custom analytics dates fixed while rolling the last seven or thirty da
  const base={from:"2026-10-01",to:"2026-10-31",preset:"custom",filters:{clientId:"",operatorId:"",processId:"",team:"",cluster:"" as const}};
  expect(restoreAnalyticsFilters(captureAnalyticsFilters(base),"2027-01-10")).toMatchObject({from:base.from,to:base.to});expect(restoreAnalyticsFilters(captureAnalyticsFilters({...base,preset:"week"}),"2027-01-03")).toMatchObject({from:"2026-12-28",to:"2027-01-03"});
 });
+
+it('keeps multiple pinned statuses and migrates existing single-status preferences',()=>{const value=captureActivityFilters({...current,filters:{...filters,status:['OPEN','PAUSED']}},'2026-11-18');expect(decodeActivityPinnedFilters(JSON.stringify(value))?.filters.status).toEqual(['OPEN','PAUSED']);expect(decodeActivityPinnedFilters(JSON.stringify({...value,filters:{...filters,status:'OPEN'}}))?.filters.status).toEqual(['OPEN']);expect(decodeActivityPinnedFilters(JSON.stringify({...value,filters:{...filters,status:''}}))?.filters.status).toEqual([]);});
