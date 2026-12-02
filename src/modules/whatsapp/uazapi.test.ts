@@ -88,3 +88,5 @@ it("keeps distinct group reactors and uses the structured emoji even when the me
  const message={key:{id:"react",remoteJid:"120363123@g.us",participant:"5511988888888@s.whatsapp.net"},pushName:"Maria",text:"",content:{reactionMessage:{key:{id:"our-message"},text:"👍"}}};
  expect(normalizeUazapiEvent({EventType:"messages",message})).toMatchObject({kind:"reaction",sender:"5511988888888@s.whatsapp.net",senderName:"Maria",targetId:"our-message",emoji:"👍"});
 });
+
+it('does not diagnose every 404 as an expired free instance',async()=>{vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('private provider response',{status:404})));await expect(uazapiRequest('https://fortuno.uazapi.com','private','/message/download',{id:'missing'})).rejects.toThrow('arquivo desta mensagem');await expect(uazapiRequest('https://free.uazapi.com','private','/instance/status')).rejects.toThrow('recurso solicitado');});

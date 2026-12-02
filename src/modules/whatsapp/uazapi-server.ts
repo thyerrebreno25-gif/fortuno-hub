@@ -48,10 +48,16 @@ export async function sendUazapiText(input: { organizationId: string; to: string
   return { messageId: "uazapi:" + (connection.phone || connection.instanceId) + ":" + id, instanceId: connection.instanceId, connectionId: connection.id, accountPhone: connection.phone };
 }
 type MediaFile = { body: Uint8Array; mimeType: string; size: number };
+type MediaOrigin = {chatId:string;messageId:string};
+export class WhatsAppMediaUnavailableError extends Error {
+  readonly code="WHATSAPP_MEDIA_UNAVAILABLE";
+  constructor(){super("O arquivo desta mensagem não está disponível na API do WhatsApp. Tente abri-lo no WhatsApp original; se também não abrir, solicite o reenvio.");}
+}
+const providerNotFound=(error:unknown)=>typeof error==="object"&&error!==null&&"status" in error&&error.status===404;
 // A bounded warm-instance cache avoids downloading the same audio for each range request.
 const mediaCache = new Map<string, { expires: number; file: MediaFile }>();
 const mediaPending = new Map<string, Promise<MediaFile>>();
-export async function downloadUazapiMedia(organizationId: string, externalId: string): Promise<MediaFile> {
+export async function downloadUazapiMedia(organizationId: string, externalId: string, origin?:MediaOrigin): Promise<MediaFile> {
   const connection = await whatsappConnection(organizationId);
   const [instance, ...parts] = externalId.replace(/^uazapi:/, "").split(":");
   if (!connection || connection.instanceId !== instance || !parts.length) throw new Error("Anexo de outra instância ou conexão indisponível.");
@@ -61,7 +67,7 @@ export async function downloadUazapiMedia(organizationId: string, externalId: st
   if (cached) return cached.file;
   const pending = mediaPending.get(key);
   if (pending) return pending;
-  const download = fetchMedia(connection, parts.join(":"));
+  const download = recoverMedia(connection, parts.join(":"),origin);
   mediaPending.set(key, download);
   try {
     const file = await download;
@@ -70,6 +76,20 @@ export async function downloadUazapiMedia(organizationId: string, externalId: st
     mediaCache.set(key, { file, expires: Date.now() + 120000 });
     return file;
   } finally { mediaPending.delete(key); }
+}
+async function recoverMedia(connection:NonNullable<Awaited<ReturnType<typeof whatsappConnection>>>,id:string,origin?:MediaOrigin):Promise<MediaFile>{
+  try{return await fetchMedia(connection,id);}catch(error){
+    if(!providerNotFound(error))throw error;
+    // Only resolve the exact authorized message in the same connected account/chat.
+    if(origin?.chatId&&origin.messageId){
+      try{
+        const result=object(await uazapiRequest(connection.serverUrl,decryptIntegrationSecret(connection.tokenEncrypted),"/message/find",{id:origin.messageId,chatid:origin.chatId,limit:2},{timeoutMs:5000}));
+        const matches=(Array.isArray(result.messages)?result.messages:[]).map(object).filter(message=>text(message.chatid)===origin.chatId&&(text(message.messageid)===origin.messageId||text(message.id).split(":").at(-1)===origin.messageId));
+        if(matches.length===1){const canonicalId=text(matches[0].id,250);if(canonicalId&&canonicalId!==id)return await fetchMedia(connection,canonicalId);}
+      }catch(recoveryError){if(!providerNotFound(recoveryError))throw recoveryError;}
+    }
+    throw new WhatsAppMediaUnavailableError();
+  }
 }
 async function fetchMedia(connection: NonNullable<Awaited<ReturnType<typeof whatsappConnection>>>, id: string): Promise<MediaFile> {
   const response = object(await uazapiRequest(connection.serverUrl, decryptIntegrationSecret(connection.tokenEncrypted), "/message/download", { id, return_base64: true, generate_mp3: false }));

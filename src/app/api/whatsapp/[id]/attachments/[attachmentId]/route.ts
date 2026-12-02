@@ -8,7 +8,8 @@ import {
   getServiceCenterMember,
   getWhatsAppPermission,
 } from "@/modules/atendimento/auth";
-import { downloadUazapiMedia } from "@/modules/whatsapp/uazapi-server";
+import { downloadUazapiMedia,WhatsAppMediaUnavailableError } from "@/modules/whatsapp/uazapi-server";
+import {object,text} from "@/modules/whatsapp/uazapi";
 import { byteRange, previewMime } from "@/modules/whatsapp/media";
 import { resolveWhatsappTicketId } from "@/modules/whatsapp/server";
 
@@ -17,6 +18,7 @@ type Context = {
 };
 
 export const runtime = "nodejs";
+export const maxDuration=60;
 
 export async function GET(request: Request, context: Context) {
   const member = await getServiceCenterMember();
@@ -50,6 +52,7 @@ export async function GET(request: Request, context: Context) {
       mimeType: true,
       externalAttachmentId: true,
       storagePath: true,
+      message:{select:{providerMetadata:true}},
     },
   });
 
@@ -69,7 +72,8 @@ export async function GET(request: Request, context: Context) {
       file={body:new Uint8Array(await stored.data.arrayBuffer()),mimeType:attachment.mimeType||"",size:stored.data.size};
     }else{
       if (!attachment.externalAttachmentId?.startsWith("uazapi:")) throw new Error("Anexo da integração anterior. Consulte o arquivo no WhatsApp original.");
-      file = await downloadUazapiMedia(member.organizationId, attachment.externalAttachmentId);
+      const metadata=object(attachment.message?.providerMetadata);
+      file = await downloadUazapiMedia(member.organizationId, attachment.externalAttachmentId,{chatId:text(metadata.chatId,150),messageId:text(metadata.messageId,200)});
     }
     const preview = new URL(request.url).searchParams.get("preview") === "1";
     let safeMime = previewMime(file.body, file.mimeType || attachment.mimeType || "");
@@ -98,6 +102,7 @@ export async function GET(request: Request, context: Context) {
       },
     });
   } catch (error) {
+    if(error instanceof WhatsAppMediaUnavailableError)return NextResponse.json({error:error.message,code:error.code},{status:404,headers:{"Cache-Control":"private, no-store"}});
     console.error("Falha ao baixar anexo do WhatsApp:", error);
     return NextResponse.json(
       {

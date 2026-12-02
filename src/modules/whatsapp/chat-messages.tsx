@@ -24,15 +24,17 @@ type Message = { id: string; sourceTicketId?: string; clientRequestId?:string|nu
 const delivery: Record<string, string> = { accepted: "Enviando", sent: "Enviada", delivered: "Entregue", read: "Lida", failed: "Falha no envio" };
 function AttachmentPreview({ conversationId, attachment, message, transcript }: { conversationId: string; attachment: Attachment; message: string;transcript?:string|null }) {
   const [opened, setOpened] = useState(false), [failed, setFailed] = useState(false);
+  const [mediaError,setMediaError]=useState<string|null>(null),[attempt,setAttempt]=useState(0);
   const src = `/api/whatsapp/${conversationId}/attachments/${attachment.id}`;
-  const preview = src + "?preview=1";
+  const preview = src + "?preview=1&attempt="+attempt;
+  useEffect(()=>{if(!failed)return;const controller=new AbortController();void fetch(preview,{cache:"no-store",signal:controller.signal}).then(async response=>{if(!response.ok){const body=await response.json();if(!controller.signal.aborted&&typeof body.error==="string")setMediaError(body.error);}}).catch(()=>{});return()=>controller.abort();},[failed,preview]);
   const kind = mediaKind(attachment.mimeType, attachment.name, message);
   return <div className={styles.attachment}>
     {!failed && kind === "image" && <><button type="button" className={styles.imageButton} onClick={() => setOpened(true)} aria-label="Ampliar imagem"><Image loading="lazy" decoding="async" src={preview} alt="Imagem da mensagem" fit="contain" className={styles.chatImage} onError={() => setFailed(true)} /></button><Modal opened={opened} onClose={() => setOpened(false)} title="Imagem da mensagem" size="xl" centered>{opened&&<ImageZoomViewer src={preview} download={src}/>}</Modal></>}
     {!failed && kind === "audio" && <audio controls preload="none" src={preview} className={styles.chatAudio} onError={() => setFailed(true)}>Seu navegador não suporta áudio.</audio>}
     {!failed && kind === "video" && <video controls preload="none" src={preview} className={styles.chatVideo} onError={() => setFailed(true)}><track kind="captions" />Seu navegador não suporta vídeo.</video>}
     {kind==="audio"&&<AudioTranscription conversationId={conversationId} attachmentId={attachment.id} initialText={transcript}/>}
-    {failed && <Text size="xs" c="red">Não foi possível carregar a prévia. Tente baixar o arquivo.</Text>}
+    {failed && <><Text size="xs" c="red">{mediaError||"Não foi possível carregar a prévia. Tente novamente ou baixe o arquivo."}</Text><Button size="compact-xs" variant="subtle" onClick={()=>{setMediaError(null);setFailed(false);setAttempt(value=>value+1);}}>Tentar novamente</Button></>}
     <Button component="a" href={src} target="_blank" rel="noreferrer" size="compact-xs" variant="subtle" color="gray" leftSection={<IconDownload size={13} />}>{kind === "file" ? attachment.name : kind === "audio" ? "Baixar áudio" : kind === "video" ? "Baixar vídeo" : "Baixar imagem"}</Button>
   </div>;
 }

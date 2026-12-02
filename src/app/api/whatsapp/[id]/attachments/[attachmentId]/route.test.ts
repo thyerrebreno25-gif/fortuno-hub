@@ -3,9 +3,10 @@ vi.mock("@/modules/whatsapp/server", () => ({ resolveWhatsappTicketId: async (id
 const m = vi.hoisted(() => ({ member: vi.fn(), permission: vi.fn(), find: vi.fn(), download: vi.fn(), stored: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: { whatsAppConnection: { findUnique: vi.fn(async () => ({ id: "conn", organizationId: "org", phone: "5511888888888", instanceId: "instance", status: "CONNECTED", expiresAt: null, webhookConfiguredAt: new Date() })) }, serviceAttachment: { findFirst: m.find } } }));
 vi.mock("@/modules/atendimento/auth", () => ({ getServiceCenterMember: m.member, getWhatsAppPermission: m.permission }));
-vi.mock("@/modules/whatsapp/uazapi-server", () => ({ downloadUazapiMedia: m.download }));
+vi.mock("@/modules/whatsapp/uazapi-server", () => ({ downloadUazapiMedia: m.download,WhatsAppMediaUnavailableError:class extends Error{readonly code="WHATSAPP_MEDIA_UNAVAILABLE";constructor(){super("Arquivo indisponível na API do WhatsApp.");}} }));
 vi.mock("@/lib/supabase/admin",()=>({createAdminClient:()=>({storage:{from:()=>({download:m.stored})}})}));
 import { GET } from "./route";
+import {WhatsAppMediaUnavailableError} from "@/modules/whatsapp/uazapi-server";
 const context = { params: Promise.resolve({ id: "ticket", attachmentId: "attachment" }) };
 beforeEach(() => { vi.clearAllMocks(); m.member.mockResolvedValue({ organizationId: "org", role: "MASTER" }); m.permission.mockResolvedValue({ canView: true }); m.find.mockResolvedValue({ name: "AudioMessage", mimeType: null, externalAttachmentId: "uazapi:i:msg" }); m.download.mockResolvedValue({ body: new TextEncoder().encode("OggS123456"), mimeType: "", size: 10 }); });
 describe("Authorized WhatsApp media previews", () => {
@@ -34,3 +35,5 @@ it("rejects a private storage path outside the authenticated organization",async
  m.find.mockResolvedValueOnce({name:"arquivo.pdf",mimeType:"application/pdf",externalAttachmentId:null,storagePath:"other/ticket/file.pdf"});
  expect((await GET(new Request("https://hub/file"),context)).status).toBe(502);expect(m.stored).not.toHaveBeenCalled();
 });
+
+it('returns an actionable media error and passes only the scoped original reference to recovery',async()=>{m.find.mockResolvedValueOnce({name:'ImageMessage',externalAttachmentId:'uazapi:instance:old',message:{providerMetadata:{chatId:'123@g.us',messageId:'original',privateField:'hidden'}}});m.download.mockRejectedValueOnce(new WhatsAppMediaUnavailableError());const response=await GET(new Request('https://hub/file?preview=1'),context);expect(response.status).toBe(404);expect(await response.json()).toEqual({error:'Arquivo indisponível na API do WhatsApp.',code:'WHATSAPP_MEDIA_UNAVAILABLE'});expect(m.download).toHaveBeenCalledWith('org','uazapi:instance:old',{chatId:'123@g.us',messageId:'original'});expect(response.headers.get('cache-control')).toContain('no-store');});

@@ -6,7 +6,7 @@ vi.mock("./directory", () => ({ scheduleDirectorySync: vi.fn() }));
 vi.mock("./history-sync", () => ({ scheduleHistorySync: vi.fn() }));
 vi.mock("@/modules/purchase-invoices/server/crypto", () => ({ decryptIntegrationSecret: () => "private-token" }));
 vi.mock("./uazapi", async (original) => ({ ...await original<typeof import("./uazapi")>(), uazapiRequest: m.request }));
-import { checkConnection, configureWebhook, connectionView, sendUazapiText, sendUazapiMedia, sendUazapiReaction, changeUazapiMessage, type whatsappConnection } from "./uazapi-server";
+import { checkConnection, configureWebhook, connectionView, sendUazapiText, sendUazapiMedia, sendUazapiReaction, changeUazapiMessage, type whatsappConnection,downloadUazapiMedia,WhatsAppMediaUnavailableError } from "./uazapi-server";
 const connection = { id: "connection", instanceId: "instance", organizationId: "org", serverUrl: "https://free.uazapi.com", tokenEncrypted: "encrypted-secret", tokenHash: "private-hash", status: "DISCONNECTED", expiresAt: null } as NonNullable<Awaited<ReturnType<typeof whatsappConnection>>>;
 beforeEach(() => { vi.clearAllMocks(); m.update.mockResolvedValue({}); });
 describe("Uazapi server-side connection", () => {
@@ -74,4 +74,16 @@ it("sends the durable tracking id with text so the webhook can reconcile an unce
 it.each([{}, {success:false,messageid:"id"}, {error:"failed",messageid:"id"}])("does not retry an unconfirmed text response %j",async(response)=>{
  m.find.mockResolvedValue({...connection,status:"CONNECTED",webhookConfiguredAt:new Date(),phone:"5511"});m.request.mockReset().mockResolvedValue(response);
  await expect(sendUazapiText({organizationId:"org",to:"123@g.us",body:"Texto"})).rejects.toThrow("não confirmou");expect(m.request).toHaveBeenCalledOnce();
+});
+
+describe('media recovery for an exact authorized message',()=>{
+ const origin={chatId:'123@g.us',messageId:'original'};
+ const bytes={base64Data:Buffer.from('image-data').toString('base64'),mimetype:'image/jpeg'};
+ const missing=()=>Object.assign(new Error('not found'),{status:404});
+ it('does not search when the original download succeeds',async()=>{m.find.mockResolvedValue(connection);m.request.mockReset().mockResolvedValue(bytes);expect((await downloadUazapiMedia('org','uazapi:instance:media-ok',origin)).size).toBe(10);expect(m.request).toHaveBeenCalledOnce();});
+ it('recovers a changed provider reference only for the same message and chat',async()=>{m.find.mockResolvedValue(connection);m.request.mockReset().mockRejectedValueOnce(missing()).mockResolvedValueOnce({messages:[{id:'owner:original',messageid:'original',chatid:origin.chatId}]}).mockResolvedValueOnce(bytes);expect((await downloadUazapiMedia('org','uazapi:instance:stale',origin)).size).toBe(10);expect(m.request.mock.calls.map(call=>call[2])).toEqual(['/message/download','/message/find','/message/download']);expect(m.request.mock.calls[2][3].id).toBe('owner:original');});
+ it.each([{id:'owner:original',messageid:'original',chatid:'other@g.us'},{id:'owner:other',messageid:'other',chatid:'123@g.us'}])('does not recover media from a different chat or message',async candidate=>{m.find.mockResolvedValue(connection);m.request.mockReset().mockRejectedValueOnce(missing()).mockResolvedValueOnce({messages:[candidate]});await expect(downloadUazapiMedia('org','uazapi:instance:missing-'+candidate.chatid+candidate.messageid,origin)).rejects.toBeInstanceOf(WhatsAppMediaUnavailableError);expect(m.request).toHaveBeenCalledTimes(2);});
+ it('explains unavailable media after bounded resolution and does not retry the same reference',async()=>{m.find.mockResolvedValue(connection);m.request.mockReset().mockRejectedValueOnce(missing()).mockResolvedValueOnce({messages:[{id:'original',messageid:'original',chatid:origin.chatId}]});await expect(downloadUazapiMedia('org','uazapi:instance:original',origin)).rejects.toMatchObject({code:'WHATSAPP_MEDIA_UNAVAILABLE'});expect(m.request).toHaveBeenCalledTimes(2);});
+ it('preserves authentication failures without searching or exposing credentials',async()=>{m.find.mockResolvedValue(connection);m.request.mockReset().mockRejectedValueOnce(Object.assign(new Error('token rejected'),{status:401}));await expect(downloadUazapiMedia('org','uazapi:instance:unauthorized',origin)).rejects.toThrow('token rejected');expect(m.request).toHaveBeenCalledOnce();});
+ it('does not query a different provider instance',async()=>{m.find.mockResolvedValue(connection);m.request.mockReset();await expect(downloadUazapiMedia('org','uazapi:other:original',origin)).rejects.toThrow('outra instância');expect(m.request).not.toHaveBeenCalled();});
 });
