@@ -72,6 +72,7 @@ import { WhatsAppQuickReplies } from "@/modules/whatsapp/quick-replies";
 import { WhatsAppSurveySettings } from "@/modules/whatsapp/survey-panel";
 import { WhatsAppOperationStart } from "@/modules/whatsapp/operation-start-dialog";
 import { WhatsAppFinalizeDialog } from "@/modules/whatsapp/finalize-dialog";
+import { WhatsAppFinalizeConfirmation } from "@/modules/whatsapp/finalize-confirmation";
 import { SaveWhatsAppContact } from "@/modules/whatsapp/save-contact";
 import { inboxFacets, matchesInboxFilters, searchInboxFilters, type InboxKind, type InboxStatus, type InboxView } from "@/modules/whatsapp/inbox-filters";
 import styles from "./whatsapp.module.css";
@@ -798,7 +799,7 @@ export default function WhatsAppPage() {
                     <Button size="xs" variant="light" loading={saving} onClick={() => mutate({ action: "assign" }, "Atendimento assumido.")}>Assumir</Button>
                   )}
                   {detail.status !== "RESOLVED" && (
-                    <Button size="xs" color="green" leftSection={<IconCheck size={15} />} loading={saving} onClick={() => mutate({ action: "finalize" }, "Atendimento finalizado.")}>Finalizar</Button>
+                    <WhatsAppFinalizeConfirmation key={detail.id} name={detail.senderName || detail.subject} saving={saving} onConfirm={() => mutate({ action: "finalize" }, "Atendimento finalizado.")} />
                   )}
                 </Group>
               </div>
