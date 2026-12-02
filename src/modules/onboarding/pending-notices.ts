@@ -35,7 +35,7 @@ export async function syncOnboardingNotices(organizationId:string,now=new Date()
           if(!isTransition(project)&&!pending.length)continue;
           const id=`onboarding-open:${project.id}:${stage.id}:${ownerId}`;desired.add(id);
           const title=`${project.workflowType==="OFFBOARDING"?"Offboarding":"Onboarding"} · etapa pendente`;
-          const body=`Cliente: ${project.companyName}\nEtapa: ${stage.name}\n${pending.length?`${pending.length} item(ns) em aberto:\n${pending.map(task=>"• "+task.title).join("\n")}`:"Checklist concluído. Finalize a etapa para liberar a próxima."}\nAbrir processo: /onboarding?project=${encodeURIComponent(project.id)}`;
+          const body=`Cliente: ${project.companyName}\nEtapa: ${stage.name}\n${pending.length?`${pending.length} item(ns) em aberto:\n${pending.map(task=>"• "+task.title).join("\n")}`:"Checklist concluído. Finalize a etapa para liberar a próxima."}`;
           const old=existing.find(notice=>notice.id===id);
           if(!old){await tx.notice.create({data:{id,organizationId,authorMemberId:members.find(member=>member.userId===row.createdById)?.id||recipient.id,scope:"MEMBERS",kind:"REMINDER",priority:"NORMAL",title,body,dueAt:row.expectedEndDate,recipients:{create:[{memberId:recipient.id}]}}});}
           else if(old.closedAt||old.title!==title||old.body!==body||old.dueAt?.toISOString()!==row.expectedEndDate.toISOString()){
