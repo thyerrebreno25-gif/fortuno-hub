@@ -1,3 +1,4 @@
+import {prisma} from "@/lib/prisma";
 import {processScheduledBroadcasts} from "@/modules/whatsapp/broadcast-schedule-worker";
 import {processDailyOperatorReports} from "@/modules/management/operator-report-delivery";
 import {processDailyActivities} from "@/modules/meetings/daily-server";
@@ -21,6 +22,7 @@ export async function POST(request: Request) {
   const expected = Buffer.from(`Bearer ${secret || ""}`), provided = Buffer.from(request.headers.get("authorization") || "");
   if (!secret || expected.length !== provided.length || !timingSafeEqual(expected, provided)) return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
   after(async () => { await Promise.allSettled([
+    prisma.$queryRaw`SELECT public.fortuno_close_ad_hoc_timers()`,
     processDailyActivities(),
     processScheduledBroadcasts(),
     processDailyOperatorReports(),

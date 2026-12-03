@@ -1,3 +1,5 @@
+import {adHocEntries} from "@/modules/operations/ad-hoc-server";
+import {AD_HOC_PROCESS_ID} from "@/modules/operations/ad-hoc-model";
 import {buildOperatorWorkload} from "@/modules/operations/workload";
 import { operationTeamCatalog } from "@/modules/operations/team-catalog";
 import { canonicalTeam,operationClientTeam,activityTeamWhere } from "@/modules/operations/teams";
@@ -36,8 +38,9 @@ export async function GET(request: Request) {
     ]);
     if (activities.length > 20000 || entries.length > 100000) return NextResponse.json({ error: "O período possui muitos registros. Reduza as datas ou filtre um cliente ou operador para consultar os totais completos." }, { status: 422 });
     const normalizedActivities=activities.map(a=>({...a,team:canonicalTeam(a.team)||operationClientTeam(a.client)})),normalizedEntries=entries.map(e=>({...e,activity:{...e.activity,team:canonicalTeam(e.activity.team)||operationClientTeam(e.activity.client)}}));
-    const analytics = buildOperationsAnalytics(normalizedActivities, normalizedEntries, period, new Date(), operatorId);
-    const result = { ...analytics,workload:buildOperatorWorkload(normalizedActivities,members.map(m=>m.user).filter(m=>!operatorId||m.id===operatorId),period,new Date()), options: { clients, operators: members.map((item) => ({ id: item.user.id, name: item.user.name || item.user.email })), processes, teams: catalog.options }, ownOnly, preferenceScope:member.organizationId+":"+member.userId, currentUserId: member.userId };
+    const avulsa=(!params.processId||params.processId===AD_HOC_PROCESS_ID)?(await adHocEntries(member.organizationId,previous.from,period.to,new Date(),operatorId?[operatorId]:undefined)).filter(e=>(!params.clientId||e.activity.client.id===params.clientId)&&(!params.team||canonicalTeam(e.activity.team)===canonicalTeam(params.team))&&(!params.cluster||e.activity.clientCluster===params.cluster)):[];
+    const analytics = buildOperationsAnalytics(normalizedActivities, [...normalizedEntries,...avulsa], period, new Date(), operatorId);
+    const result = { ...analytics,workload:buildOperatorWorkload(normalizedActivities,members.map(m=>m.user).filter(m=>!operatorId||m.id===operatorId),period,new Date()), options: { clients, operators: members.map((item) => ({ id: item.user.id, name: item.user.name || item.user.email })), processes:[...processes,{id:AD_HOC_PROCESS_ID,name:"Atividades avulsas"}], teams: catalog.options }, ownOnly, preferenceScope:member.organizationId+":"+member.userId, currentUserId: member.userId };
     if (Buffer.byteLength(JSON.stringify(result), "utf8") > 4000000) return NextResponse.json({ error: "O detalhamento deste período é muito extenso. Filtre por cliente, operador ou um período menor para obter o relatório completo." }, { status: 422 });
     return NextResponse.json(result);
   } catch (error) {

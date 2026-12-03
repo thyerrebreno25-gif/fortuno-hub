@@ -1,3 +1,4 @@
+vi.mock("@/modules/operations/ad-hoc-server",()=>({adHocEntries:async()=>[]}));
 import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ member: vi.fn(), activities: vi.fn(), entries: vi.fn(), clients: vi.fn(), members: vi.fn(), processes: vi.fn() }));
 vi.mock("@/modules/operations/auth", () => ({ getOperationMember: mocks.member }));

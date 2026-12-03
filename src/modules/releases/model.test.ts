@@ -12,5 +12,5 @@ it("includes every published change in that window, newest first, without future
 });
 it("keeps the history unique and records all requested changes without operational customer data",()=>{
  expect(new Set(releaseHistory.map(entry=>entry.id)).size).toBe(releaseHistory.length);
- const latest=releaseHistory.at(-1)!;expect(latest.changes).toHaveLength(6);for(const change of latest.changes){expect(change.text.length).toBeGreaterThan(20);expect(change.area).toBeTruthy();}
+ const latest=releaseHistory.find(entry=>entry.id==="2026-12-03-device-and-news")!;expect(latest.changes).toHaveLength(6);for(const change of latest.changes){expect(change.text.length).toBeGreaterThan(20);expect(change.area).toBeTruthy();}
 });

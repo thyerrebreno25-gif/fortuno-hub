@@ -1,13 +1,17 @@
+vi.mock("@/modules/operations/ad-hoc-server",()=>({currentAdHocTimer:m.adHoc}));
 import {beforeEach,expect,it,vi} from "vitest";
-const m=vi.hoisted(()=>({member:vi.fn(),find:vi.fn(),sum:vi.fn()}));
+const m=vi.hoisted(()=>({adHoc:vi.fn(),member:vi.fn(),find:vi.fn(),sum:vi.fn()}));
 vi.mock("@/modules/operations/auth",()=>({getOperationMember:m.member,canManageOperations:(role:string)=>["MASTER","ADMIN","MANAGER"].includes(role)}));
 vi.mock("@/lib/prisma",()=>({prisma:{operationTimeEntry:{findFirst:m.find,aggregate:m.sum}}}));
 import {GET} from "./route";
 const entry={activityId:"task",userId:"operator",startedAt:new Date("2026-11-13T12:00:00Z"),endedAt:null,activity:{id:"task",title:"Conciliação",status:"IN_PROGRESS",responsibleId:"operator",client:{name:"Cliente A"}}};
-beforeEach(()=>{vi.clearAllMocks();m.member.mockResolvedValue({userId:"operator",organizationId:"org",role:"OPERATOR",canEdit:true});m.find.mockResolvedValue(entry);m.sum.mockResolvedValue({_sum:{seconds:120}});});
+beforeEach(()=>{vi.clearAllMocks();m.adHoc.mockResolvedValue(null);m.member.mockResolvedValue({userId:"operator",organizationId:"org",role:"OPERATOR",canEdit:true});m.find.mockResolvedValue(entry);m.sum.mockResolvedValue({_sum:{seconds:120}});});
 it("rejects expired sessions before looking up timer details",async()=>{m.member.mockResolvedValue(null);expect((await GET()).status).toBe(401);expect(m.find).not.toHaveBeenCalled();});
 it("restores only the current user's recorded time across pages with private caching",async()=>{const response=await GET();expect(response.status).toBe(200);expect(response.headers.get("cache-control")).toBe("private, no-store");expect(await response.json()).toMatchObject({viewerKey:"org:operator",timer:{activityId:"task",running:true,seconds:120,clientName:"Cliente A",canResume:true,canComplete:true}});expect(m.find.mock.calls[0][0].where).toMatchObject({userId:"operator",endedAt:null,activity:{organizationId:"org",deletedAt:null,status:{notIn:["COMPLETED","DISREGARDED"]}}});expect(m.sum.mock.calls[0][0].where).toEqual({userId:"operator",activityId:"task",endedAt:{not:null}});});
 it("restores the latest paused task today without resuming it",async()=>{m.find.mockResolvedValueOnce(null).mockResolvedValueOnce({...entry,endedAt:new Date()});const body=await(await GET()).json();expect(body.timer).toMatchObject({running:false,startedAt:null,seconds:120});expect(m.find.mock.calls[1][0].where).toMatchObject({userId:"operator",activity:{organizationId:"org"}});expect(m.find.mock.calls[1][0].where.endedAt.gte).toBeInstanceOf(Date);});
 it("keeps a reassigned task stoppable but does not allow resume or completion",async()=>{m.find.mockResolvedValueOnce({...entry,activity:{...entry.activity,responsibleId:"another"}});expect((await(await GET()).json()).timer).toMatchObject({running:true,canResume:false,canComplete:false});});
 
 it("does not resurrect an older paused task after the most recent activity was finalized",async()=>{m.find.mockResolvedValueOnce(null).mockResolvedValueOnce({...entry,endedAt:new Date(),activity:{...entry.activity,status:"COMPLETED"}});expect((await(await GET()).json()).timer).toBeNull();expect(m.sum).not.toHaveBeenCalled();});
+
+it("restores avulsa work across pages ahead of an older paused regular activity",async()=>{m.find.mockResolvedValueOnce(null).mockResolvedValueOnce({...entry,endedAt:new Date("2026-12-03T12:00Z")});m.adHoc.mockResolvedValue({lastAt:new Date("2026-12-03T13:00Z"),timer:{activityId:"ad-hoc:today:c",kind:"AD_HOC",clientId:"c",running:true,seconds:120}});expect((await(await GET()).json()).timer).toMatchObject({kind:"AD_HOC",clientId:"c",running:true});});
+it("keeps a running regular timer as the visible active timer",async()=>{await GET();expect(m.adHoc).not.toHaveBeenCalled();});

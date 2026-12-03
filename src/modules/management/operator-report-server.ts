@@ -1,3 +1,4 @@
+import {adHocEntries} from "@/modules/operations/ad-hoc-server";
 import {overdueActivityDates,operationDayRange} from "@/modules/operations/activity-deadline";
 import {reportSquadAssignments} from "./report-squads";
 import "server-only";
@@ -72,6 +73,8 @@ export async function buildOperatorDayReport(member:Pick<AssistantMember,"id"|"o
    for(const item of details.slice(0,1000))pendingWork.push({id:item.id,userId:item.responsibleId!,title:item.title,client:item.client.name,dueAt:item.dueAt?.toISOString()||null,status:item.status,kind:"TASK"});
    if(details.length>1000)warnings.push("A lista detalhada de tarefas mostra as primeiras 1.000 pendências; os totais por colaborador incluem todas.");
    for(const row of pending){const target=index.get(row.responsibleId||"");if(target)target.tasksPending=row._count._all;}
+   const avulsa=await adHocEntries(org,period.from,period.to,now,ids);
+   for(const entry of avulsa){const target=index.get(entry.userId);if(target){target.seconds+=entryAllocation(entry,period,now).seconds;if(!entry.endedAt)target.openTimers++;}}
    for(const row of entries){const target=index.get(row.userId);if(target){if(!row.endedAt)target.openTimers++;else target.seconds+=entryAllocation(row,period,now).seconds;}}
   })(),
   (async()=>{if(kind==="SERVICE"||!permissions.MEETINGS?.canView)return;

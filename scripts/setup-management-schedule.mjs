@@ -30,6 +30,7 @@ export async function setupManagementSchedule(client) {
     const command = `SELECT net.http_post(url := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = '${jobName}-url'), headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bearer ' || (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = '${jobName}-token')), body := '{}'::jsonb, timeout_milliseconds := 10000);`;
     await client.query("SELECT cron.schedule($1::text, '* * * * *', $2::text)", [jobName, command]);
     await client.query('INSERT INTO "ManagementSyncState" (id, origin, "configuredAt") VALUES ($1, $2, NOW()) ON CONFLICT (id) DO UPDATE SET origin=EXCLUDED.origin, "configuredAt"=NOW(), "setupError"=NULL', [id, origin]);
+    await client.query("SELECT cron.schedule('fortuno-ad-hoc-close', '0 23 * * *', 'SELECT public.fortuno_close_ad_hoc_timers();')");
     await client.query("COMMIT");
     console.log("Management: automatic cloud schedule configured (15-minute refresh).");
   } catch (error) {

@@ -1,4 +1,5 @@
 "use client";
+import {AdHocLauncher} from "@/modules/operations/ad-hoc-activity";
 import {GlobalOperationTimer} from "@/modules/operations/global-timer";
 import { notifications as toastNotifications } from "@mantine/notifications";
 import {unlockMessageSound,messageSoundReady,freshMessageSound,playMessageBlip} from "@/modules/notifications/message-sound";
@@ -227,6 +228,7 @@ export function DashboardTopbar() {
 
       <div className={styles.topbarActions}>
         <GlobalOperationTimer/>
+        {profile?.user.role!=="CLIENT"&&<AdHocLauncher/>}
         <div className={styles.notificationWrapper} ref={notificationRef}>
           <button
             type="button"
