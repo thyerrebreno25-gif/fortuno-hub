@@ -162,7 +162,7 @@ export default function MfaPage() {
       const payload = await dailyResponse.json().catch(() => ({}));
       setError(
         payload.error ||
-          "O código foi confirmado, mas não foi possível liberar este dispositivo durante o dia.",
+          "O código foi confirmado, mas não foi possível liberar este dispositivo por 7 dias.",
       );
       setVerifying(false);
       return;
@@ -248,8 +248,8 @@ export default function MfaPage() {
                 </h2>
                 <p>
                   {mode === "enroll"
-                    ? "Faça esta configuração uma única vez. Depois, o código será solicitado somente no primeiro login de cada dia neste dispositivo."
-                    : `Abra o Google Authenticator no celular conectado a ${email}. Esta verificação valerá até o fim do dia neste dispositivo.`}
+                    ? "Faça esta configuração uma única vez. Depois, o código será solicitado a cada 7 dias neste dispositivo."
+                    : `Abra o Google Authenticator no celular conectado a ${email}. Este navegador será lembrado por 7 dias após a confirmação.`}
                 </p>
               </header>
 
@@ -285,7 +285,7 @@ export default function MfaPage() {
               )}
 
               <form className={styles.form} onSubmit={verify}>
-                <label htmlFor="mfa-code">Código do autenticador</label>
+                <label htmlFor="mfa-code">Código do autenticador</label><p>Este navegador será lembrado por 7 dias após a confirmação.</p>
                 <div className={styles.codeField}>
                   <IconDeviceMobile size={21} aria-hidden="true" />
                   <input

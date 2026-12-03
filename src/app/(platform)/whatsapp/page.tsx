@@ -299,18 +299,26 @@ export default function WhatsAppPage() {
   }, [focusMode]);
 
 
+  const readWrites=useRef(new Set<Promise<unknown>>());
   const readMarkers = useRef(new Map<string, string>());
-  const markRead = useCallback(async (id: string, messageId: string, sourceTicketId = id) => {
+  const markRead = useCallback(async (id: string, messageId: string) => {
     if (messageId.startsWith("pending:") || selectedRef.current !== id || document.visibilityState !== "visible" || readMarkers.current.get(id) === messageId) return;
     readMarkers.current.set(id, messageId);
     try {
-      const response = await fetch('/api/whatsapp/' + encodeURIComponent(sourceTicketId) + '/read', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messageId }) });
+      const write=fetch('/api/whatsapp/' + encodeURIComponent(id) + '/read', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messageId }) });readWrites.current.add(write);let response:Response;try{response=await write;}finally{readWrites.current.delete(write);}
       const body = await readResponse<{ unreadCount: number }>(response);
+      if(selectedRef.current!==id)return;
       listRequest.current++;
       lastRevision.current = "";
-      setInbox(current => ({ ...current, tickets: current.tickets.map(ticket => ticket.id === sourceTicketId ? { ...ticket, unreadCount: body.unreadCount } : ticket) }));
+      setInbox(current => ({ ...current, tickets: current.tickets.map(ticket => ticket.id === id ? { ...ticket, unreadCount: body.unreadCount } : ticket) }));
     } catch { readMarkers.current.delete(id); }
   }, []);
+
+  const markUnread=useCallback(async(id:string,messageId:string)=>{
+    selectedRef.current=null;setSelectedId(null);setManagementSelection(null);setDetail(null);setDetailLoading(false);readMarkers.current.delete(id);
+    try{await Promise.allSettled([...readWrites.current]);const response=await fetch(`/api/whatsapp/${encodeURIComponent(id)}/read`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"unread",messageId})});const body=await readResponse<{unreadCount:number}>(response);listRequest.current++;lastRevision.current="";setInbox(current=>({...current,tickets:current.tickets.map(ticket=>ticket.id===id?{...ticket,unreadCount:body.unreadCount}:ticket)}));notifications.show({color:"teal",message:"Conversa marcada como não lida para você."});}
+    catch(cause){notifications.show({color:"red",message:cause instanceof Error?cause.message:"Não foi possível marcar como não lida."});}
+  },[]);
 
   const loadList = useCallback(async () => {
     const request = ++listRequest.current;
@@ -830,7 +838,7 @@ export default function WhatsAppPage() {
               </div>
 
               <WhatsAppAttachmentSender key={detail.id+":"+bootstrap?.accountKey} ticketId={detail.id} recipient={detail.senderName||detail.subject} isGroup={detail.senderEmail.startsWith("wa-group:")} canSend={Boolean(bootstrap?.canEdit&&detail.status!=="RESOLVED"&&detail.assignedTo?.id===bootstrap.currentUser.id&&!commentMode)} sendBusy={saving} blockedReason={commentMode?"Volte para responder à conversa para enviar anexos.":!bootstrap?.canEdit?"Seu perfil não permite enviar anexos.":"Assuma este chamado para enviar anexos."} replyTo={selectedQuote} onSent={()=>{setReplyTarget(null);if(selectedRef.current===detail.id)void loadDetail(detail.id,true);void loadList();}}>{(attachmentButton,mediaBusy)=><>
-              <ChatMessages group={detail.senderEmail.startsWith("wa-group:")} searchOpened={messageSearchOpened} onCloseSearch={closeMessageSearch} clientId={detail.client?.id} clientName={detail.client?.name} onChanged={messageChanged} conversationId={detail.id} messages={detail.messages} senderName={detail.senderName || "Cliente"} hasOlder={detail.hasOlderMessages} loadingOlder={loadingOlder} onLoadOlder={loadOlderMessages} onRead={markRead} canReact={Boolean(bootstrap?.canEdit&&detail.status!=="RESOLVED"&&detail.assignedTo?.id===bootstrap.currentUser.id)} onReaction={updateReaction} canReply={Boolean(bootstrap?.canEdit&&detail.status!=="RESOLVED")} onReply={selectReply} />
+              <ChatMessages onUnread={markUnread} group={detail.senderEmail.startsWith("wa-group:")} searchOpened={messageSearchOpened} onCloseSearch={closeMessageSearch} clientId={detail.client?.id} clientName={detail.client?.name} onChanged={messageChanged} conversationId={detail.id} messages={detail.messages} senderName={detail.senderName || "Cliente"} hasOlder={detail.hasOlderMessages} loadingOlder={loadingOlder} onLoadOlder={loadOlderMessages} onRead={markRead} canReact={Boolean(bootstrap?.canEdit&&detail.status!=="RESOLVED"&&detail.assignedTo?.id===bootstrap.currentUser.id)} onReaction={updateReaction} canReply={Boolean(bootstrap?.canEdit&&detail.status!=="RESOLVED")} onReply={selectReply} />
 
               {selectedQuote&&!commentMode&&<div className={styles.replyComposerBar}><div><Text size="xs" c="dimmed" mb={3}>Respondendo à mensagem</Text><QuotedMessagePreview quote={selectedQuote}/></div><ActionIcon variant="subtle" color="gray" aria-label="Cancelar resposta à mensagem" onClick={()=>setReplyTarget(null)}><IconX size={17}/></ActionIcon></div>}
               {(detail.status !== "RESOLVED"||commentMode) ? (

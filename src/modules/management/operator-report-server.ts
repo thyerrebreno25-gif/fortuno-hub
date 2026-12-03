@@ -18,7 +18,7 @@ export async function buildOperatorDayReport(member:Pick<AssistantMember,"id"|"o
  const period=kind==="SERVICE"?analyticsPeriod(day||brazilDay(now),day||brazilDay(now)):reportPeriod(day,now),org=member.organizationId,permissions=await getRolePermissions(org,member.role);
  if(kind==="SERVICE"&&period.from>brazilDay(now))throw new Error("Selecione uma data até hoje.");
  if(!permissions.MANAGEMENT.canView)throw new Error("Sem permissão para Gestão.");
- const members=await prisma.organizationMember.findMany({where:{organizationId:org,role:kind==="SERVICE"?{not:"CLIENT"}:"OPERATOR",...(member.role==="MANAGER"?{OR:[{userId:member.userId},{teamLeaderId:member.id}]}:{})},select:{userId:true,user:{select:{name:true,email:true,avatar:true}},teamLeader:{select:{userId:true,user:{select:{name:true,email:true}}}}},orderBy:{user:{name:"asc"}}});
+ const members=await prisma.organizationMember.findMany({where:{organizationId:org,role:{not:"CLIENT"},...(member.role==="MANAGER"?{OR:[{userId:member.userId},{teamLeaderId:member.id}]}:{})},select:{userId:true,user:{select:{name:true,email:true,avatar:true}},teamLeader:{select:{userId:true,user:{select:{name:true,email:true}}}}},orderBy:{user:{name:"asc"}}});
  const routingIds=[...new Set(members.flatMap(person=>[person.userId,person.teamLeader?.userId].filter((id):id is string=>Boolean(id))))];
  const routing=await prisma.client.findMany({where:{organizationId:org,active:true,OR:[{operationLeaderId:{in:routingIds}},{payableResponsibleId:{in:routingIds}},{receivableResponsibleId:{in:routingIds}},{generalResponsibleId:{in:routingIds}}]},select:{notionSquad:true,serviceSquad:true,operationLeaderId:true,payableResponsibleId:true,receivableResponsibleId:true,generalResponsibleId:true}});
  const squads=reportSquadAssignments(members.map(person=>({userId:person.userId,leaderId:person.teamLeader?.userId||null})),routing);
@@ -91,5 +91,5 @@ export async function buildOperatorDayReport(member:Pick<AssistantMember,"id"|"o
    for(const row of pending){const target=index.get(row.responsibleId);if(target)target.dailyPending=row._count._all;}
   })(),
  ]);
- return {presentationVersion:2,kind,pendingWork,serviceSnapshot,meetings,feedback,feedbackDay:feedbackPeriod.from,day:period.from,generatedAt:now.toISOString(),scope:member.role==="MANAGER"?"Minha equipe":kind==="SERVICE"?"Equipe de atendimento":"Todos os operadores",available:{...available,...(kind!=="SERVICE"&&permissions.MEETINGS?.canView?{meetings:true}:{})},warnings,rows:rows.sort((a,b)=>b.messages-a.messages||b.tasksCompleted-a.tasksCompleted||a.name.localeCompare(b.name,"pt-BR")),...(serviceAttention?{serviceAttention}:{})};
+ return {presentationVersion:2,kind,pendingWork,serviceSnapshot,meetings,feedback,feedbackDay:feedbackPeriod.from,day:period.from,generatedAt:now.toISOString(),scope:member.role==="MANAGER"?"Minha equipe":"Toda a equipe",available:{...available,...(kind!=="SERVICE"&&permissions.MEETINGS?.canView?{meetings:true}:{})},warnings,rows:rows.sort((a,b)=>b.messages-a.messages||b.tasksCompleted-a.tasksCompleted||a.name.localeCompare(b.name,"pt-BR")),...(serviceAttention?{serviceAttention}:{})};
 }

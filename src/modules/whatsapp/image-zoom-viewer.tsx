@@ -11,7 +11,7 @@ export function ImageZoomViewer({src,download}:{src:string;download:string}){
  useEffect(()=>{const timer=setTimeout(()=>setPercent(Math.round(zoom*100)),0);return()=>clearTimeout(timer);},[zoom]);
  // The fixed outer height stays stable when a horizontal scrollbar appears.
  useEffect(()=>{const el=viewport.current;if(!el)return;const observer=new ResizeObserver(()=>setSize(current=>current.width===el.clientWidth&&current.height===el.offsetHeight?current:{width:el.clientWidth,height:el.offsetHeight}));observer.observe(el);const wheel=(event:WheelEvent)=>{event.preventDefault();setZoom(value=>Math.min(5,Math.max(0.5,Math.round((value+(event.deltaY<0?0.25:-0.25))*100)/100)));};el.addEventListener("wheel",wheel,{passive:false});return()=>{observer.disconnect();el.removeEventListener("wheel",wheel);};},[]);
- const fit=natural.width&&natural.height&&size.width&&size.height?Math.min(Math.max(1,size.width-2)/natural.width,Math.max(1,size.height-2)/natural.height,1):1;
+ const fit=natural.width&&natural.height&&size.width&&size.height?Math.min(Math.max(1,size.width-2)/natural.width,Math.max(1,size.height-2)/natural.height):1;
  // Whole pixels and a small fit inset prevent scrollbar rounding from feeding
  // back into ResizeObserver at 100%, including fractional browser zoom.
  const width=Math.floor(natural.width*fit*zoom),height=Math.floor(natural.height*fit*zoom);

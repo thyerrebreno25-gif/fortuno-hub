@@ -33,7 +33,7 @@ it("allows email-only reset with an enrolled authenticator, bound exclusively to
   expect(m.update).toHaveBeenCalledExactlyOnceWith("verified-user", { password });
   expect(m.signOut).toHaveBeenCalledWith("recovery-session", "global");
   const cookie = response.headers.get("set-cookie")!;
-  expect(cookie).toContain("fortuno_mfa_daily="); expect(cookie).toContain("Max-Age=0");
+  expect(cookie).toContain("fortuno_mfa_weekly="); expect(cookie).toContain("Max-Age=0");
   expect(cookie).not.toContain("recovery-session");
   expect(m.createVerifier).toHaveBeenCalledWith("https://auth.example.test", "public-key", { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
 });

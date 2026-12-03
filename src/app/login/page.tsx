@@ -4,7 +4,7 @@ import Image from "next/image";
 import { FortunoWordmark } from "@/components/fortuno-brand";
 import Link from "next/link";
 /* eslint-disable react-hooks/set-state-in-effect */
-import {PROFILE_HINT_KEY,REMEMBER_HINT_KEY,parseLoginHint,type LoginProfileHint} from "@/modules/profile/remembered-login";
+import {PROFILE_HINT_KEY,REMEMBER_HINT_KEY,parseLoginHint,loginDay,type LoginProfileHint} from "@/modules/profile/remembered-login";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -22,9 +22,11 @@ export default function LoginPage() {
   const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(()=>{if(new URLSearchParams(window.location.search).get("inactive")==="1")setErrorMessage("Seu acesso ao Fortuno Hub está inativo. Procure um administrador.");},[]);
+  const [recognized,setRecognized]=useState(false);
   const [hint,setHint]=useState<LoginProfileHint|null>(null),[hintSelected,setHintSelected]=useState(false);
-  useEffect(()=>{try{setRemember(localStorage.getItem(REMEMBER_HINT_KEY)!=="false");if(new URLSearchParams(window.location.search).get("expired")==="1"){const parsed=parseLoginHint(localStorage.getItem(PROFILE_HINT_KEY));setHint(parsed);if(!parsed)localStorage.removeItem(PROFILE_HINT_KEY);}}catch{}},[]);
-  function otherAccount(){setHint(null);setHintSelected(false);setEmail("");setPassword("");try{localStorage.removeItem(PROFILE_HINT_KEY);}catch{}}
+  useEffect(()=>{const controller=new AbortController();let allowed=true;try{allowed=localStorage.getItem(REMEMBER_HINT_KEY)!=="false";setRemember(allowed);if(allowed)setHint(parseLoginHint(localStorage.getItem(PROFILE_HINT_KEY)));}catch{}if(allowed)void fetch("/api/auth/mfa/daily?profile=1",{cache:"no-store",signal:controller.signal}).then(async response=>response.ok?response.json():null).then(body=>{if(!controller.signal.aborted&&body?.profile){setHint({...body.profile,name:body.profile.name||body.profile.email,day:loginDay()});setRecognized(true);}}).catch(()=>{});return()=>controller.abort();},[]);
+  async function selectProfile(){if(!hint||loading)return;setEmail(hint.email);if(!recognized){setHintSelected(true);return;}setLoading(true);setErrorMessage("");try{const response=await fetch("/api/auth/mfa/daily",{cache:"no-store"});if(response.ok){router.replace("/inicio");router.refresh();return;}if(response.status===403){router.replace("/mfa");return;}setRecognized(false);setHintSelected(true);}catch{setErrorMessage("Não foi possível validar o dispositivo. Tente novamente.");}finally{setLoading(false);}}
+  function otherAccount(){setRecognized(false);setHint(null);setHintSelected(false);setEmail("");setPassword("");try{localStorage.removeItem(PROFILE_HINT_KEY);}catch{}}
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -37,9 +39,8 @@ export default function LoginPage() {
       password,
     });
 
-    setLoading(false);
-
     if (error) {
+      setLoading(false);
       setErrorMessage(
         error.message === "Invalid login credentials"
           ? "E-mail ou senha incorretos."
@@ -48,7 +49,8 @@ export default function LoginPage() {
       return;
     }
 
-    router.replace("/mfa");
+    const trusted=await fetch("/api/auth/mfa/daily",{cache:"no-store"}).catch(()=>null);
+    router.replace(trusted?.ok?"/inicio":"/mfa");
     router.refresh();
   }
 
@@ -118,7 +120,7 @@ export default function LoginPage() {
             </p>
           </div>
 
-          {hint&&<div className={styles.returningProfile}><button type="button" className={styles.profileChoice} onClick={()=>{setEmail(hint.email);setHintSelected(true);}}><Image src={hint.avatar||"/brand/fortuno-icon-blue.png"} width={96} height={96} alt={"Foto de "+hint.name} unoptimized/><strong>{hint.name}</strong><span>{hintSelected?"Confirme sua senha para continuar":"Clique para entrar novamente"}</span></button><button type="button" className={styles.otherAccount} onClick={otherAccount}>Usar outra conta</button></div>}
+          {errorMessage&&hint&&!hintSelected&&<div className={styles.errorMessage} role="alert">{errorMessage}</div>}{hint&&<div className={styles.returningProfile}><button type="button" className={styles.profileChoice} disabled={loading} onClick={()=>void selectProfile()}><Image src={hint.avatar||"/brand/fortuno-icon-blue.png"} width={96} height={96} alt={"Foto de "+hint.name} unoptimized/><strong>{hint.name}</strong><span>{loading?"Validando dispositivo…":recognized?"Continuar neste dispositivo":hintSelected?"Confirme sua senha para continuar":"Clique para entrar novamente"}</span></button><button type="button" className={styles.otherAccount} onClick={otherAccount}>Usar outra conta</button></div>}
           {(!hint||hintSelected)&&<form className={styles.form} onSubmit={handleLogin}>
             <div className={styles.field} hidden={Boolean(hint&&hintSelected)}>
               <label htmlFor="email">E-mail</label>

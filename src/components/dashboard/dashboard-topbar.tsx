@@ -345,6 +345,9 @@ export function DashboardTopbar() {
               <Link href="/perfil" role="menuitem">
                 Meu perfil
               </Link>
+              <Link href={"/atualizacoes" as Route} role="menuitem" onClick={()=>setProfileOpen(false)}>
+                Atualizações do Hub
+              </Link>
               <Link href="/configuracoes" role="menuitem">
                 Configurações
               </Link>

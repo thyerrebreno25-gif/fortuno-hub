@@ -1,4 +1,4 @@
-import { DAILY_MFA_COOKIE_NAME } from "@/lib/auth/daily-mfa";
+import { DAILY_MFA_COOKIE_NAME, TRUSTED_DEVICE_COOKIE_NAME } from "@/lib/auth/daily-mfa";
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
@@ -12,5 +12,6 @@ export async function GET(request: NextRequest) {
 
   const response = NextResponse.redirect(loginUrl);
   response.cookies.set(DAILY_MFA_COOKIE_NAME,"",{path:"/",maxAge:0,httpOnly:true,sameSite:"lax",secure:request.nextUrl.protocol === "https:"});
+  response.cookies.set(TRUSTED_DEVICE_COOKIE_NAME,"",{path:"/",maxAge:0,httpOnly:true,sameSite:"lax",secure:request.nextUrl.protocol==="https:"});
   return response;
 }

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { recoveryOrigin } from "@/modules/auth/password-recovery";
-import { DAILY_MFA_COOKIE_NAME } from "@/lib/auth/daily-mfa";
+import { DAILY_MFA_COOKIE_NAME, TRUSTED_DEVICE_COOKIE_NAME } from "@/lib/auth/daily-mfa";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -60,6 +60,7 @@ export async function POST(request: Request) {
         }, { status: 400, headers });
       }
       const response = NextResponse.json({ ok: true }, { headers });
+      response.cookies.set(TRUSTED_DEVICE_COOKIE_NAME,"",{path:"/",maxAge:0,httpOnly:true,secure:true,sameSite:"lax"});
       response.cookies.set(DAILY_MFA_COOKIE_NAME, "", { path: "/", maxAge: 0, httpOnly: true, secure: true, sameSite: "lax" });
       return response;
     } finally {

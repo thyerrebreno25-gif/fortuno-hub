@@ -20,3 +20,8 @@ export function verifiedTotpToday(methods: unknown, now = new Date()) {
     return Number.isFinite(at.getTime()) && signedInToday(at.toISOString(), now);
   });
 }
+
+export function verifiedTotpRecently(methods:unknown,now=new Date()){
+ if(!Array.isArray(methods))return false;
+ return methods.some(value=>{if(!value||typeof value!=="object")return false;const method=value as {method?:string;timestamp?:number};const age=typeof method.timestamp==="number"?Math.floor(+now/1000)-method.timestamp:Infinity;return method.method==="totp"&&age>=-60&&age<=300;});
+}

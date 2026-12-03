@@ -1,10 +1,9 @@
 import {primaryMembershipIsActive} from "@/modules/settings/server/member-access";
-import { signedInToday } from "@/modules/session/daily-policy";
 import {RECOVERY_INTENT_COOKIE,recoveryReturnPath} from "@/lib/auth/recovery-return";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import {
-  DAILY_MFA_COOKIE_NAME,
+  DAILY_MFA_COOKIE_NAME, TRUSTED_DEVICE_COOKIE_NAME,
   verifyDailyMfaToken,
 } from "@/lib/auth/daily-mfa";
 
@@ -28,11 +27,13 @@ function matchesRoute(pathname: string, route: string) {
   return pathname === route || pathname.startsWith(`${route}/`);
 }
 
-function redirectTo(request: NextRequest, pathname: string) {
+function redirectTo(request: NextRequest, pathname: string, source?: NextResponse) {
   const url = request.nextUrl.clone();
   url.pathname = pathname;
   url.search = "";
-  return NextResponse.redirect(url);
+  const redirect=NextResponse.redirect(url);
+  for(const cookie of source?.cookies.getAll()||[])redirect.cookies.set(cookie);
+  return redirect;
 }
 
 export async function proxy(request: NextRequest) {
@@ -92,7 +93,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/auth/signout?reason=inactive",request.url));
   }
   if (!user && !isPublicRoute) {
-    return redirectTo(request, "/login");
+    return redirectTo(request, "/login",response);
   }
 
   // Convites, webhook e encerramento de sessão não dependem do segundo fator.
@@ -107,17 +108,14 @@ export async function proxy(request: NextRequest) {
   const factorsResult = await supabase.auth.mfa.listFactors();
 
   const hasVerifiedTotp = Boolean(factorsResult.data?.totp.length);
-  // A persisted AAL2 refresh token does not waive the next calendar day login.
+  // Only a signed seven-day grant bound to this browser can waive another challenge.
   const hasDailyVerification = hasVerifiedTotp
     ? await verifyDailyMfaToken(
         request.cookies.get(DAILY_MFA_COOKIE_NAME)?.value,
         user.id,
+        {deviceId:request.cookies.get(TRUSTED_DEVICE_COOKIE_NAME)?.value,userAgent:request.headers.get("user-agent")||""},
       )
     : false;
-  if (!hasDailyVerification && !signedInToday(user.last_sign_in_at)) {
-    if (pathname.startsWith("/api/")) return NextResponse.json({error:"Entre novamente para iniciar o acesso de hoje.",code:"DAILY_LOGIN_REQUIRED"},{status:401});
-    return NextResponse.redirect(new URL("/auth/signout?reason=day",request.url));
-  }
   const requiresMfa = !hasVerifiedTotp || !hasDailyVerification;
 
   if (requiresMfa && !isMfaPage) {
@@ -133,11 +131,11 @@ export async function proxy(request: NextRequest) {
       );
     }
 
-    return redirectTo(request, "/mfa");
+    return redirectTo(request, "/mfa",response);
   }
 
-  if (!requiresMfa && (isLoginPage || isMfaPage)) {
-    return redirectTo(request, "/inicio");
+  if (!requiresMfa && isMfaPage) {
+    return redirectTo(request, "/inicio",response);
   }
 
   return response;

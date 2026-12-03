@@ -1,13 +1,15 @@
-export const DAILY_MFA_COOKIE_NAME = "fortuno_mfa_daily";
-export const DAILY_MFA_COOKIE_MAX_AGE_SECONDS = 36 * 60 * 60;
+export const DAILY_MFA_COOKIE_NAME = "fortuno_mfa_weekly";
+export const DAILY_MFA_COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 
-const TOKEN_VERSION = 1;
-const SAO_PAULO_TIME_ZONE = "America/Sao_Paulo";
+const TOKEN_VERSION = 2;
+export const TRUSTED_DEVICE_COOKIE_NAME="fortuno_trusted_device";
+export type DeviceBinding={deviceId:string|undefined;userAgent:string};
+
 
 type DailyMfaPayload = {
   version: number;
   userId: string;
-  day: string;
+  deviceHash: string;
   issuedAt: number;
   expiresAt: number;
 };
@@ -15,21 +17,9 @@ type DailyMfaPayload = {
 function signingSecret(): string {
   const secret = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!secret) {
-    throw new Error("A chave de assinatura da verificação diária não está configurada.");
+    throw new Error("A chave de assinatura da verificação semanal não está configurada.");
   }
   return secret;
-}
-
-function saoPauloDay(now: Date): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: SAO_PAULO_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(now);
-  const value = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value ?? "";
-  return `${value("year")}-${value("month")}-${value("day")}`;
 }
 
 function base64UrlEncode(bytes: Uint8Array): string {
@@ -64,13 +54,14 @@ async function signingKey(): Promise<CryptoKey> {
 
 export async function createDailyMfaToken(
   userId: string,
+  binding: DeviceBinding,
   now = new Date(),
 ): Promise<string> {
   const issuedAt = Math.floor(now.getTime() / 1000);
   const payload: DailyMfaPayload = {
     version: TOKEN_VERSION,
     userId,
-    day: saoPauloDay(now),
+    deviceHash: await deviceHash(binding),
     issuedAt,
     expiresAt: issuedAt + DAILY_MFA_COOKIE_MAX_AGE_SECONDS,
   };
@@ -85,35 +76,44 @@ export async function createDailyMfaToken(
   return `${encodedPayload}.${base64UrlEncode(new Uint8Array(signature))}`;
 }
 
-export async function verifyDailyMfaToken(
+export async function readDailyMfaGrant(
   token: string | undefined,
   userId: string,
+  binding: DeviceBinding,
   now = new Date(),
-): Promise<boolean> {
-  if (!token) return false;
+): Promise<DailyMfaPayload|null> {
+  if (!token) return null;
   try {
     const [encodedPayload, encodedSignature, extra] = token.split(".");
-    if (!encodedPayload || !encodedSignature || extra) return false;
+    if (!encodedPayload || !encodedSignature || extra) return null;
     const verified = await crypto.subtle.verify(
       "HMAC",
       await signingKey(),
       base64UrlDecode(encodedSignature),
       new TextEncoder().encode(encodedPayload),
     );
-    if (!verified) return false;
+    if (!verified) return null;
 
     const payload = JSON.parse(
       new TextDecoder().decode(base64UrlDecode(encodedPayload)),
     ) as Partial<DailyMfaPayload>;
     const currentTime = Math.floor(now.getTime() / 1000);
-    return payload.version === TOKEN_VERSION
+    const valid=payload.version === TOKEN_VERSION
       && payload.userId === userId
-      && payload.day === saoPauloDay(now)
+      && payload.deviceHash === await deviceHash(binding)
       && typeof payload.issuedAt === "number"
       && payload.issuedAt <= currentTime + 60
       && typeof payload.expiresAt === "number"
-      && payload.expiresAt >= currentTime;
+      && payload.expiresAt > currentTime
+      && payload.expiresAt-payload.issuedAt <= DAILY_MFA_COOKIE_MAX_AGE_SECONDS;
+    return valid?payload as DailyMfaPayload:null;
   } catch {
-    return false;
+    return null;
   }
 }
+
+async function deviceHash(binding:DeviceBinding){
+ if(!binding.deviceId||!/^[A-Za-z0-9_-]{32,100}$/.test(binding.deviceId))throw Error("Dispositivo não reconhecido.");
+ return base64UrlEncode(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(binding.deviceId+"|"+binding.userAgent.slice(0,500)))));
+}
+export async function verifyDailyMfaToken(token:string|undefined,userId:string,binding:DeviceBinding,now=new Date()):Promise<boolean>{return Boolean(await readDailyMfaGrant(token,userId,binding,now));}

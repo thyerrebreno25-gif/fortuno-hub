@@ -9,6 +9,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import styles from "@/app/dashboard.module.css";
 import { DashboardTopbar } from "@/components/dashboard/dashboard-topbar";
+import { DailyReleaseDialog } from "@/modules/releases/daily-release-dialog";
 import { EndOfDayReminder } from "@/modules/notifications/end-of-day";
 import { UsageTracker } from "@/modules/usage/tracker";
 import { SessionTimeout } from "@/components/session/session-timeout";
@@ -378,6 +379,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
     >
       <FortunoLoadingViewport />
       <SessionTimeout />
+      <DailyReleaseDialog enabled={permissionsLoaded && Boolean(viewerRole) && viewerRole !== "CLIENT"} />
       <EndOfDayReminder enabled={permissionsLoaded && Boolean(viewerRole) && viewerRole !== "CLIENT"} />
       <UsageTracker enabled={permissionsLoaded && Boolean(viewerRole) && viewerRole !== "CLIENT"} />
       {permissionsLoaded && permissions?.ASSISTANT?.canView === true && <FloatingAssistant />}

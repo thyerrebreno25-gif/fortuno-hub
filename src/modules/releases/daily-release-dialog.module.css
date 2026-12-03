@@ -1,0 +1,8 @@
+.header { padding: 24px 26px 20px; border-bottom: 1px solid var(--mantine-color-default-border); }
+.title { width: 100%; }
+.body { padding: 0; }
+.brand { width: 43px; height: 30px; object-fit: contain; }
+.heading { font-size: 23px; font-weight: 750; line-height: 1.25; letter-spacing: -.4px; }
+.content { padding: 22px 26px; }
+.footer { padding: 17px 26px; border-top: 1px solid var(--mantine-color-default-border); }
+@media(max-width:480px) { .header {padding:20px 18px;} .content {padding:18px;} .footer {padding:16px 18px;} .heading {font-size:21px;} }
