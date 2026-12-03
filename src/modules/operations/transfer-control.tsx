@@ -30,7 +30,7 @@ export function ActivityTransferDialog({opened,ids,onClose,onTransferred}:{opene
  }
  return <Modal opened={opened} onClose={()=>!saving&&onClose()} zIndex={400} title={ids.length===1?"Transferir atividade":"Transferir atividades selecionadas"} size="lg" centered closeOnClickOutside={!saving} closeOnEscape={!saving} withCloseButton={!saving}><Stack>
   {error&&<Alert color="red">{error}</Alert>}
-  {loading?<FortunoLoading variant="panel" label="Preparando atividades…"/>:<>
+  {loading?<FortunoLoading withinPanel variant="panel" label="Preparando atividades…"/>:<>
    <Text size="sm" fw={650}>O que deseja transferir?</Text>
    <SegmentedControl aria-label="Tipo de transferência" fullWidth value={mode} onChange={setMode} disabled={saving||stale} data={[{value:"DATE",label:"Data da atividade"},{value:"RESPONSIBLE",label:"Para outro colaborador"}]}/>
    {byDate?<TextInput type="date" label="Nova data das atividades" required value={day} onChange={event=>setDay(event.currentTarget.value)} disabled={saving||stale} description="Selecione um dia útil. O responsável e o horário de prazo serão mantidos."/>:<Select comboboxProps={{zIndex:450}} label="Transferir para" placeholder="Selecione o colaborador" searchable required data={operators.map(person=>({value:person.id,label:person.name||person.email}))} value={responsibleId} onChange={setResponsibleId} disabled={saving||stale}/>}

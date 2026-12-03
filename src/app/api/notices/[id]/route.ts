@@ -1,3 +1,4 @@
+import {operationApprovalVisibility} from "@/modules/operations/approval-audience";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getRolePermissions } from "@/modules/permissions/permissions";
@@ -35,7 +36,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   const notice = await prisma.notice.findFirst({
-    where: { id, organizationId: member.organizationId },
+    where: { id, organizationId: member.organizationId, AND: [operationApprovalVisibility(member)] },
     include: {
       recipients: {
         where: { memberId: member.id },
@@ -113,7 +114,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
   if(id.startsWith("onboarding-open:"))return NextResponse.json({error:"Este aviso é encerrado automaticamente ao concluir a etapa."},{status:400});
   if(id.startsWith("operation-disregard:"))return NextResponse.json({error:"Este aviso pertence à aprovação de uma atividade e deve ser resolvido pelos botões de decisão."},{status:400});
   const notice = await prisma.notice.findFirst({
-    where: { id, organizationId: member.organizationId },
+    where: { id, organizationId: member.organizationId, AND: [operationApprovalVisibility(member)] },
     select: { id: true, authorMemberId: true, scope: true },
   });
 

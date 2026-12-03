@@ -240,7 +240,7 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
     }
   }
 
-  if (loading) return <FortunoLoading variant="panel" label="Carregando"/>;
+  if (loading) return <FortunoLoading withinPanel={embedded} variant="panel" label="Carregando"/>;
 
   return (
     <div className={`${styles.page} ${embedded ? styles.embedded : ""}`}>

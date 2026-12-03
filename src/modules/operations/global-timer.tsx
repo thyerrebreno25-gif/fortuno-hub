@@ -6,23 +6,28 @@ import {Alert,Button,Group,Popover,Stack,Text} from "@mantine/core";
 import {notifications} from "@mantine/notifications";
 import {IconCheck,IconClock,IconExternalLink,IconPlayerPause,IconPlayerPlay} from "@tabler/icons-react";
 import {announceOperationTimerChange,OPERATION_TIMER_CHANGED,OPERATION_TIMER_STORAGE,operationTimerSeconds,timerDuration,type OperationTimerSnapshot} from "./timer-client";
+import {previewTimerSnapshot} from "./timer-feedback";
 import styles from "./global-timer.module.css";
 import {OperationTimerReview} from "./timer-review";
 import {OperationCompletionDialog} from "./completion-dialog";
 export function GlobalOperationTimer(){
  const router=useRouter(),[timer,setTimer]=useState<OperationTimerSnapshot|null>(null),[opened,setOpened]=useState(false),[busy,setBusy]=useState(false),[now,setNow]=useState(0),[error,setError]=useState("");
- const loading=useRef(false),pending=useRef(false),mounted=useRef(false),clockOffset=useRef(0);
+ const loading=useRef(false),pending=useRef(false),mounted=useRef(false),clockOffset=useRef(0),revision=useRef(0),optimistic=useRef(false),acting=useRef(false);
  const [completionOpened,setCompletionOpened]=useState(false);
  const refresh=useCallback(async function refreshTimer(){
-  if(!mounted.current||document.visibilityState!=="visible")return;if(loading.current){pending.current=true;return;}loading.current=true;
-  try{const response=await fetch("/api/operations/timer",{cache:"no-store"});if(!mounted.current)return;if(response.status===401||response.status===403){setTimer(null);return;}const body=await response.json();if(!response.ok)throw Error(body.error||"Cronômetro indisponível.");const server=Date.parse(body.serverNow);clockOffset.current=Number.isFinite(server)?server-Date.now():0;setNow(Date.now()+clockOffset.current);setTimer(body.timer||null);}catch{/* Preserve the last snapshot during brief connection failures. */}finally{loading.current=false;if(pending.current){pending.current=false;void refreshTimer();}}
+  if(optimistic.current||!mounted.current||document.visibilityState!=="visible")return;if(loading.current){pending.current=true;return;}loading.current=true;const version=revision.current;
+  try{const response=await fetch("/api/operations/timer",{cache:"no-store"});if(!mounted.current||version!==revision.current)return;if(response.status===401||response.status===403){setTimer(null);return;}const body=await response.json();if(version!==revision.current)return;if(!response.ok)throw Error(body.error||"Cronômetro indisponível.");const server=Date.parse(body.serverNow);clockOffset.current=Number.isFinite(server)?server-Date.now():0;setNow(Date.now()+clockOffset.current);setTimer(body.timer||null);}catch{/* Preserve the last snapshot during brief connection failures. */}finally{loading.current=false;if(pending.current){pending.current=false;void refreshTimer();}}
  },[]);
- useEffect(()=>{mounted.current=true;const initial=setTimeout(()=>void refresh(),0);const poll=setInterval(()=>void refresh(),45000),change=()=>void refresh(),storage=(event:StorageEvent)=>{if(event.key===OPERATION_TIMER_STORAGE)void refresh();};window.addEventListener(OPERATION_TIMER_CHANGED,change);window.addEventListener("storage",storage);document.addEventListener("visibilitychange",change);window.addEventListener("focus",change);return()=>{mounted.current=false;clearTimeout(initial);clearInterval(poll);window.removeEventListener(OPERATION_TIMER_CHANGED,change);window.removeEventListener("storage",storage);document.removeEventListener("visibilitychange",change);window.removeEventListener("focus",change);};},[refresh]);
+ useEffect(()=>{mounted.current=true;const initial=setTimeout(()=>void refresh(),0);const poll=setInterval(()=>void refresh(),45000),change=(event:Event)=>{const detail=(event as CustomEvent<{snapshot?:OperationTimerSnapshot|null;phase?:string}>).detail;if(event.type===OPERATION_TIMER_CHANGED){revision.current++;optimistic.current=detail?.phase==="optimistic";setBusy(optimistic.current);if(detail&&detail.snapshot!==undefined){setTimer(detail.snapshot);setNow(Date.now()+clockOffset.current);}if(optimistic.current)return;}void refresh();},storage=(event:StorageEvent)=>{if(event.key===OPERATION_TIMER_STORAGE)void refresh();};window.addEventListener(OPERATION_TIMER_CHANGED,change);window.addEventListener("storage",storage);document.addEventListener("visibilitychange",change);window.addEventListener("focus",change);return()=>{mounted.current=false;clearTimeout(initial);clearInterval(poll);window.removeEventListener(OPERATION_TIMER_CHANGED,change);window.removeEventListener("storage",storage);document.removeEventListener("visibilitychange",change);window.removeEventListener("focus",change);};},[refresh]);
  useEffect(()=>{if(!timer?.running)return;const tick=setInterval(()=>setNow(Date.now()+clockOffset.current),1000);return()=>clearInterval(tick);},[timer?.running]);
  async function act(action:"start"|"stop"){
-  if(!timer||busy)return;setBusy(true);setError("");
-  try{const response=await fetch(`/api/operations/activities/${timer.activityId}/timer/${action}`,{method:"POST"});const body=await response.json();if(!response.ok)throw Error(body.error||"Não foi possível atualizar a atividade.");announceOperationTimerChange("topbar");await refresh();}
-  catch(cause){setError(cause instanceof Error?cause.message:"Não foi possível atualizar a atividade.");}finally{setBusy(false);}
+  if(!timer||acting.current)return;acting.current=true;setBusy(true);setError("");
+  const previous=timer,preview=previewTimerSnapshot(timer,action,Date.now()+clockOffset.current);
+  announceOperationTimerChange("topbar",preview,"optimistic");
+  try{const response=await fetch(`/api/operations/activities/${timer.activityId}/timer/${action}`,{method:"POST"});const body=await response.json();if(!response.ok)throw Error(body.error||"Não foi possível atualizar a atividade.");
+   const confirmed={...preview,...(body.entry?(action==="start"?{startedAt:body.entry.startedAt}:{seconds:previous.seconds+body.entry.seconds}):{})};
+   announceOperationTimerChange("topbar",confirmed);
+  }catch(cause){announceOperationTimerChange("topbar",previous);setError(cause instanceof Error?cause.message:"Não foi possível atualizar a atividade.");}finally{acting.current=false;setBusy(false);}
  }
  if(!timer)return null;
  const elapsed=timerDuration(operationTimerSeconds(timer,now));

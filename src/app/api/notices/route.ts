@@ -1,3 +1,4 @@
+import {operationApprovalVisibility} from "@/modules/operations/approval-audience";
 import {attachDisregardNotices} from "@/modules/operations/disregard-notices";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
@@ -197,7 +198,7 @@ export async function GET(request: Request) {
         organizationId: member.organizationId,
         scope: { not: "PERSONAL" },
         ...managementRestriction,
-        AND:[originWhere],
+        AND:[originWhere,operationApprovalVisibility(member)],
       },
       include,
       orderBy: { createdAt: "desc" },
@@ -228,7 +229,7 @@ export async function GET(request: Request) {
   };
   const noticeCondition: Prisma.NoticeWhereInput = {
     organizationId: member.organizationId,
-    AND:[originWhere],
+    AND:[originWhere,operationApprovalVisibility(member)],
   };
 
   if (status === "completed") {

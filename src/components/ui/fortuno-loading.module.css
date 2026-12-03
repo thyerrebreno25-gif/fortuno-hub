@@ -2,7 +2,14 @@
 .page { min-height: max(200px, calc(100dvh - 148px)); }
 .panel { min-height: 240px; }
 .compact { min-height: 100px; }
-.mark { position: relative; display: block; width: 112px; height: 66px; background: color-mix(in srgb, #b88d5c 18%, var(--fortuno-line, #dce5ef)); mask: url('/brand/fortuno-icon-gold.png') center / contain no-repeat; }
-.fill { position: absolute; inset: 0; background: url('/brand/fortuno-icon-gold.png') center / contain no-repeat; animation: fortunoFill 1.8s ease-in-out infinite; }
+.viewport { position: fixed; inset: 0 0 0 var(--sidebar-width, 0px); pointer-events: none; z-index: 400; }
+.indicator, .standalone { display: grid; place-items: center; pointer-events: none; }
+.indicator { position: absolute; inset: 0; }
+.standalone { position: fixed; inset: 0; z-index: 400; }
+.viewport > .indicator ~ .indicator { display: none; }
+.mark { --loading-image: url('/brand/fortuno-icon-blue.png'); position: relative; display: block; width: 112px; height: 66px; background: color-mix(in srgb, #4486e9 18%, var(--fortuno-line, #dce5ef)); mask: var(--loading-image) center / contain no-repeat; }
+.fill { position: absolute; inset: 0; background: var(--loading-image) center / contain no-repeat; animation: fortunoFill 1.8s ease-in-out infinite; }
+:global([data-mantine-color-scheme="dark"]) .mark { --loading-image: url('/brand/fortuno-icon-gold.png'); background: color-mix(in srgb, #b88d5c 22%, #273447); }
 @keyframes fortunoFill { 0%, 10% { clip-path: inset(100% 0 0); } 80%, 100% { clip-path: inset(0); } }
+@media (max-width: 820px) { .viewport { left: 0; } }
 @media (prefers-reduced-motion: reduce) { .fill { animation: none; } }

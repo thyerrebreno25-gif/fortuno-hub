@@ -6,7 +6,7 @@ import Link from "next/link";
 import {ActionIcon,Group,Text,Tooltip} from "@mantine/core";
 import { IconArrowsMaximize, IconMessageCircle, IconX } from "@tabler/icons-react";
 import styles from "./floating.module.css";
-const AssistantChat = dynamic(() => import("./chat"), { ssr: false, loading: () => <FortunoLoading variant="panel" label="Carregando"/> });
+const AssistantChat = dynamic(() => import("./chat"), { ssr: false, loading: () => <FortunoLoading withinPanel variant="panel" label="Carregando"/> });
 export function FloatingAssistant() {
   const [opened, setOpened] = useState(false), [initialized, setInitialized] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null);

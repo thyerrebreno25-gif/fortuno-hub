@@ -5,7 +5,7 @@ import {activityEditSchema} from "@/modules/operations/edit-model";
 import {requestDisregard} from "@/modules/operations/disregard-server";
 import {pendingDisregard} from "@/modules/operations/disregard-policy";
 import {OperationTimerError} from "@/modules/operations/timer-server";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getOperationMember,canManageOperations } from "@/modules/operations/auth";
 import { activityInclude, createEvent } from "@/modules/operations/activity";
@@ -46,6 +46,7 @@ async function finalizeActivity(id: string, member: Member, note?: string | null
   const totalSeconds = fresh.timeEntries.reduce((sum, entry) => sum + Number(entry.seconds || 0), 0);
   const shouldNotify = !reconciliation(fresh.process.name) && !reconciliation(fresh.title) && (fresh.clientProcess ? fresh.clientProcess.notifyClient : fresh.process.notifyClient);
 
+  if(shouldNotify)after(async()=>{
   if (shouldNotify && recipients.length) {
     const mail = await sendOperationCompletionEmail({
       to: recipients,
@@ -72,7 +73,9 @@ async function finalizeActivity(id: string, member: Member, note?: string | null
     await createEvent(id, member.userId, "EMAIL_FAILED", "Atividade concluída, mas o cliente não possui e-mail operacional cadastrado.");
   }
 
-  return { activity: await prisma.operationActivity.findUnique({ where: { id }, include: activityInclude }) } as const;
+  });
+
+  return {activity: fresh} as const;
 }
 
 export async function GET(_: Request, context: Context) {

@@ -512,7 +512,7 @@ export function EmailTicketDrawer({
       onClose={onClose}
     >
       {loading ? (
-        <FortunoLoading variant="panel" label="Carregando"/>
+        <FortunoLoading withinPanel variant="panel" label="Carregando"/>
       ) : !ticket ? null : (
         <div className={`${styles.emailView} ${inline?styles.readingInline:""}`}>
           <header className={styles.emailTopbar}>

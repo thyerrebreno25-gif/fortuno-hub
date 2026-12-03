@@ -1,5 +1,5 @@
 "use client";
-import {FortunoLoading} from "@/components/ui/fortuno-loading";
+import {FortunoLoading, FortunoLoadingScope, FortunoLoadingViewport} from "@/components/ui/fortuno-loading";
 
 import { navigationGroup, navigationGroups, type NavigationGroup } from "./navigation-groups";
 import type { Route } from "next";
@@ -371,11 +371,12 @@ export function PlatformShell({ children }: { children: ReactNode }) {
     permissions?.[currentItem.moduleCode]?.canView !== false;
 
   return (
-    <div
+    <FortunoLoadingScope><div
       className={`${styles.app} ${pathname === "/whatsapp" ? styles.whatsappShell : ""} ${
         sidebarCollapsed ? styles.sidebarCollapsed : ""
       }`}
     >
+      <FortunoLoadingViewport />
       <SessionTimeout />
       <EndOfDayReminder enabled={permissionsLoaded && Boolean(viewerRole) && viewerRole !== "CLIENT"} />
       <UsageTracker enabled={permissionsLoaded && Boolean(viewerRole) && viewerRole !== "CLIENT"} />
@@ -463,6 +464,6 @@ export function PlatformShell({ children }: { children: ReactNode }) {
           )}
         </section>
       </main>
-    </div>
+    </div></FortunoLoadingScope>
   );
 }

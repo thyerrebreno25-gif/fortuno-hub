@@ -1,8 +1,9 @@
 "use client";
 export const OPERATION_TIMER_CHANGED="fortuno:operation-timer-changed";
 export const OPERATION_TIMER_STORAGE="fortuno-operation-timer-update";
-export function announceOperationTimerChange(origin="page"){
- window.dispatchEvent(new CustomEvent(OPERATION_TIMER_CHANGED,{detail:{origin}}));
+export function announceOperationTimerChange(origin="page", snapshot?: OperationTimerSnapshot|null, phase: "optimistic"|"confirmed" = "confirmed"){
+ window.dispatchEvent(new CustomEvent(OPERATION_TIMER_CHANGED,{detail:{origin,snapshot,phase}}));
+ if(phase==="optimistic")return;
  try{localStorage.setItem(OPERATION_TIMER_STORAGE,String(Date.now())+":"+Math.random());}catch{}
 }
 export type OperationTimerSnapshot={activityId:string;title:string;clientName:string;status:string;running:boolean;startedAt:string|null;seconds:number;canPause:boolean;canResume:boolean;canComplete:boolean};

@@ -377,7 +377,7 @@ export function DirectFinancialSend({
   const content = (
         <Stack>
           {loading ? (
-            <FortunoLoading variant="panel" label="Validando a conexão e carregando os cadastros"/>
+            <FortunoLoading withinPanel variant="panel" label="Validando a conexão e carregando os cadastros"/>
           ) : !connected ? (
             <Alert color="orange" icon={<IconLinkOff size={18} />} title="Cliente não conectado">
               <Stack gap="sm">

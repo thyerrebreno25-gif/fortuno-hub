@@ -44,3 +44,6 @@ it("refuses operator decisions, foreign or replaced requests, and never reverses
   m.find.mockResolvedValue({ id: "a", status: "DISREGARDED", disregardReview: { ...review, status: "APPROVED" } });
   await expect(decideDisregard(manager, "a", "request", false)).resolves.toEqual({ status: "APPROVED" }); expect(m.update).not.toHaveBeenCalled();
 });
+
+it("targets only active Master and operational supervisors in this organization",async()=>{await requestDisregard(member,"a",review.reason);expect(m.managers.mock.calls[0][0].where).toEqual({organizationId:"org",active:true,OR:[{role:"MASTER"},{role:{in:["ADMIN","MANAGER"]},teamMembers:{some:{organizationId:"org",active:true,role:"OPERATOR"}}}]});});
+it.each(["ADMIN","MANAGER"])("rejects an administrative %s without operational supervisees before reviewing a request",async role=>{m.author.mockResolvedValue(null);await expect(decideDisregard({...member as object,role} as never,"a","request",true)).rejects.toMatchObject({status:403});expect(m.find).not.toHaveBeenCalled();expect(m.update).not.toHaveBeenCalled();expect(m.closeNotice).not.toHaveBeenCalled();});

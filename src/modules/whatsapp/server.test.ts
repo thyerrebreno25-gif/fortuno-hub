@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("server-only",()=>({}));
 const m = vi.hoisted(() => ({ find: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: { whatsAppConnection: { findUnique: vi.fn(async () => ({ id: "conn", organizationId: "org", phone: "5511888888888", instanceId: "instance", status: "CONNECTED", expiresAt: null, webhookConfiguredAt: new Date() })) }, serviceTicket: { findFirst: m.find } } }));
 import { getWhatsappTicket, resolveWhatsappTicketId } from "./server";

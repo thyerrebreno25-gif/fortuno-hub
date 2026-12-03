@@ -1,3 +1,4 @@
+import {operationApprovalAudience} from "./approval-audience";
 import "server-only";
 import {randomUUID} from "node:crypto";
 import {prisma} from "@/lib/prisma";
@@ -15,7 +16,7 @@ export async function requestDisregard(member:Member,id:string,reason:string){
   if(!canManageOperations(member.role)&&activity.responsibleId!==member.userId)throw new OperationTimerError("Solicite a desconsideração apenas das suas atividades.",403);
   if(["COMPLETED","DISREGARDED"].includes(activity.status))throw new OperationTimerError("Esta atividade já foi encerrada.",409);
   if(pendingDisregard(activity.disregardReview))return {pending:true};
-  const [author,managers]=await Promise.all([tx.organizationMember.findFirst({where:{organizationId:member.organizationId,userId:member.userId},select:{id:true}}),tx.organizationMember.findMany({where:{organizationId:member.organizationId,role:{in:["MASTER","ADMIN","MANAGER"]}},select:{id:true}})]);
+  const [author,managers]=await Promise.all([tx.organizationMember.findFirst({where:{organizationId:member.organizationId,userId:member.userId},select:{id:true}}),tx.organizationMember.findMany({where:operationApprovalAudience(member.organizationId),select:{id:true}})]);
   if(!author||!managers.length)throw new OperationTimerError("Não há gestor disponível para receber esta solicitação.",409);
   const now=new Date(),requestId=randomUUID();
   const notice=await tx.notice.create({data:{id:"operation-disregard:"+requestId,organizationId:member.organizationId,authorMemberId:author.id,kind:"ALERT",scope:"MEMBERS",priority:"HIGH",title:"Aprovar desconsideração de atividade",body:`${member.user.name||member.user.email} solicitou desconsiderar “${activity.title}” de ${activity.client.name}.\n\nJustificativa: ${reason.trim()}`,recipients:{create:managers.map(manager=>({memberId:manager.id}))}},select:{id:true}});
@@ -29,6 +30,8 @@ export async function requestDisregard(member:Member,id:string,reason:string){
 export async function decideDisregard(member:Member,id:string,requestId:string,approve:boolean){
  if(!canManageOperations(member.role)||member.canEdit===false)throw new OperationTimerError("Somente a gestão pode aprovar ou recusar justificativas.",403);
  return prisma.$transaction(async tx=>{
+  const reviewer=await tx.organizationMember.findFirst({where:{...operationApprovalAudience(member.organizationId),userId:member.userId},select:{id:true}});
+  if(!reviewer)throw new OperationTimerError("Somente o Master e os supervisores operacionais podem decidir esta solicitação.",403);
   await tx.$queryRaw`SELECT id FROM "OperationActivity" WHERE id=${id} AND "organizationId"=${member.organizationId} FOR UPDATE`;
   const activity=await tx.operationActivity.findFirst({where:{id,organizationId:member.organizationId,deletedAt:null}}),review=disregardReview(activity?.disregardReview);
   if(!activity||!review||review.requestId!==requestId)throw new OperationTimerError("Solicitação não encontrada ou substituída. Atualize os avisos.",409);

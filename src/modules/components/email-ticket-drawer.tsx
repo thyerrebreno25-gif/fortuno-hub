@@ -162,7 +162,7 @@ export function EmailTicketDrawer({
       classNames={{ body: styles.emailDrawerBody }}
     >
       {loading ? (
-        <FortunoLoading variant="panel" label="Carregando"/>
+        <FortunoLoading withinPanel variant="panel" label="Carregando"/>
       ) : !ticket ? null : (
         <div className={styles.emailView}>
           <header className={styles.emailTopbar}>

@@ -2,6 +2,7 @@
 import {ActionIcon,Alert,Button,Group,Image,Modal,Paper,Progress,Select,Stack,Text,Textarea,Tooltip} from "@mantine/core";
 import {IconPaperclip,IconTrash,IconUpload} from "@tabler/icons-react";
 import {useEffect,useMemo,useRef,useState,type ReactNode} from "react";
+import {attachmentSelectionProblem,canSubmitAttachments} from "./attachment-access";
 import {clipboardAttachmentFiles} from "./clipboard-images";
 import {MentionPicker} from "./mention-picker";
 import {insertComposerText,type ComposerSelection} from "./composer-text";
@@ -20,25 +21,26 @@ function VideoPreview({file}:{file:File}){
  const src=useMemo(()=>URL.createObjectURL(file),[file]),[failed,setFailed]=useState(false);useEffect(()=>()=>URL.revokeObjectURL(src),[src]);
  return failed?<Text size="xs" c="dimmed" mt="xs">Prévia indisponível neste navegador. O arquivo original está anexado.</Text>:<video controls playsInline preload="metadata" src={src} onError={()=>setFailed(true)} style={{display:"block",maxWidth:"100%",maxHeight:220,marginTop:8}}><track kind="captions"/></video>;
 }
-export function WhatsAppAttachmentSender({ticketId,recipient,canSend,onSent,children,replyTo,isGroup=false}:{ticketId:string;recipient:string;canSend:boolean;onSent:()=>void;children:(attachmentButton:ReactNode,busy:boolean)=>ReactNode;replyTo?:QuotedMessage|null;isGroup?:boolean}){
+export function WhatsAppAttachmentSender({ticketId,recipient,canSend,sendBusy=false,blockedReason,onSent,children,replyTo,isGroup=false}:{ticketId:string;recipient:string;canSend:boolean;sendBusy?:boolean;blockedReason?:string;onSent:()=>void;children:(attachmentButton:ReactNode,busy:boolean)=>ReactNode;replyTo?:QuotedMessage|null;isGroup?:boolean}){
  const input=useRef<HTMLInputElement>(null),mounted=useRef(true),active=useRef(false),dragDepth=useRef(0);
  const [files,setFiles]=useState<Upload[]>([]),[opened,setOpened]=useState(false),[busy,setBusy]=useState(false),[dragging,setDragging]=useState(false),[caption,setCaption]=useState("");
  const [selectionError,setSelectionError]=useState("");
  const captionInput=useRef<HTMLTextAreaElement>(null),mentionTargets=useRef<MentionTarget[]>([]);
  const [selection,setSelection]=useState<ComposerSelection>({start:0,end:0});
+ const access={canSend,sendingText:sendBusy,sendingAttachments:busy,reason:blockedReason};
  const captionLocked=busy||files.some(file=>file.state==="SENT"||file.state==="UNCONFIRMED");
  function insertCaption(text:string,range:ComposerSelection){const next=insertComposerText(caption,text,range);if(!next||captionLocked)return;setCaption(next.value);setSelection({start:next.cursor,end:next.cursor});requestAnimationFrame(()=>{captionInput.current?.focus();captionInput.current?.setSelectionRange(next.cursor,next.cursor);});}
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
  function choose(chosen:File[]){
    if(!chosen.length)return;
-   if(!canSend||active.current){setSelectionError("Assuma o chamado e aguarde o envio atual antes de anexar.");return;}
+   const problem=attachmentSelectionProblem({...access,sendingAttachments:active.current});if(problem){setSelectionError(problem);return;}
    const review=reviewWhatsAppFiles(chosen,files.length);setSelectionError(review.errors.join("\n"));
    setFiles(previous=>[...previous,...review.accepted.map(item=>({id:crypto.randomUUID(),...item,state:"PENDING" as const}))]);setOpened(true);
  }
  const open=()=>{if(canSend&&!active.current)input.current?.click();};
  const update=(id:string,data:Partial<Upload>)=>{if(mounted.current)setFiles(previous=>previous.map(item=>item.id===id?{...item,...data}:item));};
  async function send(){
-   if(active.current||!canSend)return;
+   if(active.current||!canSubmitAttachments(access))return;
    active.current=true;setBusy(true);
    try{
      const supabase=createClient();
@@ -71,12 +73,12 @@ export function WhatsAppAttachmentSender({ticketId,recipient,canSend,onSent,chil
    {!opened&&selectionError&&<Alert color="red" mt="xs" withCloseButton onClose={()=>setSelectionError("")}>{selectionError}</Alert>}
    {dragging&&<div className={styles.attachmentDropOverlay}><IconUpload size={34}/><strong>Solte os arquivos aqui</strong><span>Você poderá revisar antes de enviar</span></div>}
    <Modal opened={opened} onClose={()=>{if(!busy){setOpened(false);setFiles([]);setCaption("");setSelectionError("");mentionTargets.current=[];setSelection({start:0,end:0});}}} title="Enviar anexos" size="lg" centered closeOnClickOutside={!busy} closeOnEscape={!busy} withCloseButton={!busy}>
-    <Stack><Text size="sm">Para: <strong>{recipient}</strong></Text>{replyTo&&<QuotedMessagePreview quote={replyTo}/>}<Text size="xs" c="dimmed">Até 10 arquivos, com até 25 MB cada. O envio ocorre somente ao clicar em Enviar anexos.</Text>
+    <Stack>{sendBusy&&<Alert color="blue">A mensagem anterior está sendo enviada. Você pode preparar os anexos e enviá-los assim que esse envio terminar.</Alert>}<Text size="sm">Para: <strong>{recipient}</strong></Text>{replyTo&&<QuotedMessagePreview quote={replyTo}/>}<Text size="xs" c="dimmed">Até 10 arquivos, com até 25 MB cada. O envio ocorre somente ao clicar em Enviar anexos.</Text>
      {selectionError&&<Alert color="red" title="Alguns arquivos não foram anexados" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{selectionError}</Alert>}
      {files.map(item=>{const info=whatsappFileInfo(item.file.name,item.file.size);return <Paper key={item.id} withBorder radius="md" p="sm"><Group wrap="nowrap" align="flex-start"><div style={{flex:1,minWidth:0}}><Text fw={650} size="sm" style={{overflowWrap:"anywhere"}}>{item.file.name}</Text><Text size="xs" c="dimmed">{(item.file.size/1024/1024).toLocaleString("pt-BR",{maximumFractionDigits:2})} MB · {labels[item.state]}</Text>{info.type==="image"&&<ImagePreview file={item.file}/>} {info.type==="video"&&<VideoPreview file={item.file}/>} {info.videoAsDocument?<Text size="xs" c="dimmed" mt="xs">Este vídeo será enviado como documento, preservando o arquivo original. Para enviar como vídeo reproduzível no WhatsApp, use MP4 compatível.</Text>:info.type!=="document"&&<Select label="Enviar como" size="xs" mt="xs" value={item.asDocument?"document":info.type} disabled={busy||["SENT","UNCONFIRMED"].includes(item.state)} data={[{value:info.type,label:info.type==="image"?"Imagem":info.type==="video"?"Vídeo":"Áudio"},{value:"document",label:"Documento (arquivo original)"}]} onChange={value=>update(item.id,{asDocument:value==="document"})}/>} {item.error&&<Alert color="red" mt="xs">{item.error}</Alert>}{["UPLOADING","SENDING"].includes(item.state)&&<Progress animated value={item.state==="UPLOADING"?40:85} mt="xs"/>}</div><ActionIcon variant="subtle" color="gray" aria-label={`Remover ${item.file.name}`} disabled={busy||item.state==="SENT"||item.state==="UNCONFIRMED"} onClick={()=>setFiles(previous=>previous.filter(file=>file.id!==item.id))}><IconTrash size={17}/></ActionIcon></Group></Paper>;})}
      <Textarea ref={captionInput} label="Legenda (opcional)" placeholder={isGroup?"Escreva uma mensagem e use @ para mencionar":"Escreva uma mensagem para acompanhar os arquivos"} maxLength={5000} value={caption} onChange={event=>{setCaption(event.currentTarget.value);setSelection({start:event.currentTarget.selectionStart,end:event.currentTarget.selectionEnd});}} onSelect={event=>setSelection({start:event.currentTarget.selectionStart,end:event.currentTarget.selectionEnd})} disabled={captionLocked}/>
      {isGroup&&!captionLocked&&<Group gap="xs"><MentionPicker ticketId={ticketId} value={caption} selection={selection} onInsert={insertCaption} onMention={target=>{mentionTargets.current=[...mentionTargets.current.filter(row=>row.name!==target.name),target].slice(-50);}}/><Text size="xs" c="dimmed">Mencionar participante na legenda</Text></Group>}
-     <Group justify="space-between"><Button variant="subtle" leftSection={<IconPaperclip size={16}/>} onClick={open} disabled={busy||files.length>=WHATSAPP_FILE_COUNT}>Adicionar arquivos</Button><Button leftSection={<IconUpload size={16}/>} onClick={()=>void send()} loading={busy} disabled={!canSend||!pending}>Enviar anexos</Button></Group>
+     <Group justify="space-between"><Button variant="subtle" leftSection={<IconPaperclip size={16}/>} onClick={open} disabled={busy||files.length>=WHATSAPP_FILE_COUNT}>Adicionar arquivos</Button><Button leftSection={<IconUpload size={16}/>} onClick={()=>void send()} loading={busy} disabled={!canSubmitAttachments(access)||!pending}>Enviar anexos</Button></Group>
     </Stack>
    </Modal>
  </div>;
