@@ -1,5 +1,6 @@
 "use client";
-import {Button,Group,Loader,Popover,Stack,Text} from "@mantine/core";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
+import {Button,Group,Popover,Stack,Text} from "@mantine/core";
 import {useEffect,useRef,useState} from "react";
 import type {ConversationPreview} from "./conversation-preview";
 import styles from "./monitoring-attention.module.css";
@@ -32,7 +33,7 @@ export function ConversationPreviewCard({id,name,version,opened,onChange,onOpen}
   <Popover.Target><button className={styles.contact} onMouseEnter={()=>schedule(true)} onMouseLeave={()=>schedule(false)} onFocus={()=>{cancel();onChange(true);}} onBlur={()=>schedule(false)} onKeyDown={event=>{if(event.key==="Escape"){cancel();onChange(false);}}} onClick={()=>{cancel();onChange(true);}} aria-label={`Ver prévia de ${name}`} aria-expanded={opened}>{name}</button></Popover.Target>
   <Popover.Dropdown className={styles.preview} onMouseEnter={cancel} onMouseLeave={()=>schedule(false)} onFocusCapture={cancel} onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget))schedule(false);}}>
    <Text fw={750} size="sm" lineClamp={1}>{name}</Text><Text size="xs" c="dimmed" mb="sm">Últimas mensagens · somente leitura</Text>
-   {loading?<Group p="md"><Loader size="sm"/><Text size="sm">Carregando conversa…</Text></Group>:error?<Stack gap="xs"><Text size="sm" c="red">{error}</Text><Button variant="subtle" size="xs" onClick={()=>setRetry(value=>value+1)}>Tentar novamente</Button></Stack>:<div className={styles.messages}>{data?.messages.map(message=><div key={message.id} className={`${styles.message} ${message.direction==="OUTBOUND"?styles.outbound:message.direction==="INTERNAL"?styles.internal:""}`}>
+   {loading?<FortunoLoading variant="panel" label="Carregando conversa…"/>:error?<Stack gap="xs"><Text size="sm" c="red">{error}</Text><Button variant="subtle" size="xs" onClick={()=>setRetry(value=>value+1)}>Tentar novamente</Button></Stack>:<div className={styles.messages}>{data?.messages.map(message=><div key={message.id} className={`${styles.message} ${message.direction==="OUTBOUND"?styles.outbound:message.direction==="INTERNAL"?styles.internal:""}`}>
     <Group justify="space-between" gap="xs"><Text size="xs" fw={700} lineClamp={1}>{message.direction==="INTERNAL"?"Interno · ":""}{message.author}</Text><Text size="10px" c="dimmed">{new Intl.DateTimeFormat("pt-BR",{timeZone:"America/Sao_Paulo",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}).format(new Date(message.at))}</Text></Group>
     {message.deleted&&<Text size="xs" c="dimmed">Mensagem excluída</Text>}<Text size="sm" lineClamp={3} style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{message.body}</Text>
     {message.attachments.map((file,index)=><Text key={index} size="xs" c="dimmed" lineClamp={1}>Anexo: {file.name}</Text>)}

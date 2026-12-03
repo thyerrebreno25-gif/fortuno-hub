@@ -1,4 +1,5 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import { useEffect, useId, useMemo, useState } from "react";
 import {
@@ -376,7 +377,7 @@ export function DirectFinancialSend({
   const content = (
         <Stack>
           {loading ? (
-            <Text c="dimmed">Validando a conexão e carregando os cadastros...</Text>
+            <FortunoLoading variant="panel" label="Validando a conexão e carregando os cadastros"/>
           ) : !connected ? (
             <Alert color="orange" icon={<IconLinkOff size={18} />} title="Cliente não conectado">
               <Stack gap="sm">

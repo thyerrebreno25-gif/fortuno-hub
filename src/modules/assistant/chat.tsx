@@ -1,4 +1,5 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -239,7 +240,7 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
     }
   }
 
-  if (loading) return <Group justify="center" py={100}><Loader /></Group>;
+  if (loading) return <FortunoLoading variant="panel" label="Carregando"/>;
 
   return (
     <div className={`${styles.page} ${embedded ? styles.embedded : ""}`}>

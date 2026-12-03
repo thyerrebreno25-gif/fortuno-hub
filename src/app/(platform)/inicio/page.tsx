@@ -1,4 +1,5 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { FilterPanel } from "@/components/filter-panel";
 import { IntegratedOverview } from "@/modules/dashboard/integrated-overview";
 
@@ -6,18 +7,7 @@ import { navigationGroup, navigationGroups } from "@/components/navigation-group
 import type { Route } from "next";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import {
-  Badge,
-  Group,
-  Loader,
-  Paper,
-  SimpleGrid,
-  Stack,
-  Text,
-  TextInput,
-  ThemeIcon,
-  Title,
-} from "@mantine/core";
+import {Badge,Group,Paper,SimpleGrid,Stack,Text,TextInput,ThemeIcon,Title} from "@mantine/core";
 import {
   IconActivity,
   IconBrain,
@@ -344,9 +334,7 @@ export default function InicioPage() {
 
   if (loading) {
     return (
-      <Group justify="center" py={80}>
-        <Loader />
-      </Group>
+      <FortunoLoading variant="page" label="Carregando"/>
     );
   }
 

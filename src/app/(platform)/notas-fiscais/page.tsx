@@ -1,29 +1,12 @@
-/* eslint-disable react-hooks/set-state-in-effect */
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
+/* eslint-disable react-hooks/set-state-in-effect */
+
 import { useUsageClient } from "@/modules/usage/client-context";
 
 import { INVOICE_SEND_PENDING, requiresInvoiceVerification } from "@/modules/purchase-invoices/send-state";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ActionIcon,
-  Alert,
-  Badge,
-  Button,
-  Card,
-  Divider,
-  FileButton,
-  Group,
-  Loader,
-  NumberInput,
-  Paper,
-  ScrollArea,
-  Select,
-  SimpleGrid,
-  Stack,
-  Table,
-  Text,
-  Title,
-} from "@mantine/core";
+import {ActionIcon,Alert,Badge,Button,Card,Divider,FileButton,Group,NumberInput,Paper,ScrollArea,Select,SimpleGrid,Stack,Table,Text,Title} from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import {
   IconAlertTriangle,
@@ -484,7 +467,7 @@ export default function NotasFiscaisPage() {
           ))}
         </div>
 
-        {loading && !data ? <Paper withBorder radius="lg" p={50}><Group justify="center"><Loader /><Text>Carregando notas de compra…</Text></Group></Paper> : (
+        {loading && !data ? <FortunoLoading variant="panel" label="Carregando"/> : (
           <div className={styles.workspace}>
             <Paper withBorder radius="lg" p="md">
               <Group justify="space-between" mb="md"><div><Title order={3}>Notas disponíveis</Title><Text size="sm" c="dimmed">Selecione uma nota para revisar.</Text></div><Badge>{data?.invoices.length || 0}</Badge></Group>

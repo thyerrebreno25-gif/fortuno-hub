@@ -1,25 +1,11 @@
-/* eslint-disable react-hooks/set-state-in-effect */
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
+/* eslint-disable react-hooks/set-state-in-effect */
+
 import { FilterPanel } from "@/components/filter-panel";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Alert,
-  Badge,
-  Button,
-  Center,
-  Group,
-  Loader,
-  Paper,
-  Progress,
-  SimpleGrid,
-  Stack,
-  Table,
-  Text,
-  TextInput,
-  ThemeIcon,
-  Title,
-} from "@mantine/core";
+import {Alert,Badge,Button,Center,Group,Paper,Progress,SimpleGrid,Stack,Table,Text,TextInput,ThemeIcon,Title} from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import {
   IconAlertTriangle,
@@ -219,12 +205,7 @@ export default function ContaAzulConnectionsPage() {
 
   if (loading && !data) {
     return (
-      <Center mih={460}>
-        <Stack align="center">
-          <Loader />
-          <Text c="dimmed">Carregando vínculos do Conta Azul...</Text>
-        </Stack>
-      </Center>
+      <FortunoLoading variant="page" label="Carregando"/>
     );
   }
 

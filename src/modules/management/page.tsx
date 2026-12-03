@@ -1,4 +1,5 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { FilterPanel } from "@/components/filter-panel";
 import { useUsageClient } from "@/modules/usage/client-context";
 import { UsagePanel } from "@/modules/usage/panel";
@@ -110,7 +111,7 @@ export function ManagementPage() {
     catch (e) { setError(e instanceof Error ? e.message : "Falha ao vincular."); }
     finally { setSaving(false); }
   }
-  if (loading) return <Group justify="center" py={80}><Loader /></Group>;
+  if (loading) return <FortunoLoading variant="panel" label="Carregando"/>;
   const snapshot = selected?.management?.snapshot;
   return <Stack gap="lg">
     <Group justify="space-between"><div><Title order={2}>Gestão</Title></div>{data.canViewUsage&&<Button component="a" href="/gestao/relatorio-diario" variant="light">Relatório diário da equipe</Button>}<Button leftSection={<IconRefresh size={16} />} loading={Boolean(busy)} disabled={!data.clients.some(connected)} onClick={() => void refresh(data.clients.filter(connected))}>Atualizar clientes conectados</Button></Group>

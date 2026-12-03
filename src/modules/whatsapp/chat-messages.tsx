@@ -1,5 +1,6 @@
 "use client";
-import { ActionIcon, Alert, Loader, Stack, Button, Group, Image, Modal, Popover, Text, Tooltip } from "@mantine/core";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
+import {ActionIcon,Alert,Stack,Button,Group,Image,Modal,Popover,Text,Tooltip} from "@mantine/core";
 import { IconLock, IconArrowsExchange, IconCircleCheck, IconArrowDown, IconDownload, IconMoodSmile, IconCornerUpLeft, IconPhoneIncoming, IconPhoneOutgoing, IconPhoneOff, IconVideo } from "@tabler/icons-react";
 import {notifications} from "@mantine/notifications";
 import {displayMentions,displayMentionTargets,hasNumericMention,type DisplayMentionTarget} from "./mention-display";
@@ -99,7 +100,7 @@ export const ChatMessages = memo(function ChatMessages({ group=false,conversatio
       if(node){sticky.current=false;node.scrollIntoView({block:"center",behavior:"smooth"});setHighlightId(result.id);}
       else {reviewRequest.current?.abort();setReview({loading:false,quote:{id:result.id,sourceTicketId:result.sourceTicketId,fromName:result.fromName,textBody:result.textBody,receivedAt:result.receivedAt,attachmentName:result.attachments[0]?.name||null},message:result});}
     }}/>
-    <Modal opened={Boolean(review)} onClose={()=>{reviewRequest.current?.abort();setReview(null);}} title="Mensagem original" size="lg" centered><Stack>{review?.loading?<Loader size="sm"/>:<>{review?.error&&<Alert color="orange">{review.error}</Alert>}{review?.message?<><Group justify="space-between"><Text fw={750}>{review.message.fromName||"Mensagem original"}</Text><Text size="xs" c="dimmed">{messageTime.format(new Date(review.message.receivedAt))}</Text></Group><Text style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{displayMentions(review.message.textBody||"",mentionAliases)}</Text>{review.message.attachments.map(attachment=><AttachmentPreview key={attachment.id} conversationId={review.message!.sourceTicketId} attachment={attachment} message={review.message!.textBody||""}/>)}</>:review&&<QuotedMessagePreview quote={review.quote}/>}</>}</Stack></Modal>
+    <Modal opened={Boolean(review)} onClose={()=>{reviewRequest.current?.abort();setReview(null);}} title="Mensagem original" size="lg" centered><Stack>{review?.loading?<FortunoLoading variant="panel" label="Carregando"/>:<>{review?.error&&<Alert color="orange">{review.error}</Alert>}{review?.message?<><Group justify="space-between"><Text fw={750}>{review.message.fromName||"Mensagem original"}</Text><Text size="xs" c="dimmed">{messageTime.format(new Date(review.message.receivedAt))}</Text></Group><Text style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{displayMentions(review.message.textBody||"",mentionAliases)}</Text>{review.message.attachments.map(attachment=><AttachmentPreview key={attachment.id} conversationId={review.message!.sourceTicketId} attachment={attachment} message={review.message!.textBody||""}/>)}</>:review&&<QuotedMessagePreview quote={review.quote}/>}</>}</Stack></Modal>
     {hasNew && <Button className={styles.newMessages} size="xs" radius="xl" leftSection={<IconArrowDown size={14} />} onClick={() => { sticky.current = true; if (viewport.current) viewport.current.scrollTo({ top: viewport.current.scrollHeight, behavior: "smooth" }); setHasNew(false); }}>Novas mensagens</Button>}
   </div>;
 });

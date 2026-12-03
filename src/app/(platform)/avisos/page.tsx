@@ -1,33 +1,13 @@
-/* eslint-disable react-hooks/set-state-in-effect */
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
+/* eslint-disable react-hooks/set-state-in-effect */
+
 import {DisregardNoticeActions,type OperationApprovalNotice} from "@/modules/operations/disregard-notice-actions";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {FilterPanel} from "@/components/filter-panel";
 import {noticeOriginOptions,type NoticeOrigin} from "@/modules/notices/origin";
-import {
-  ActionIcon,
-  Badge,
-  Button,
-  Checkbox,
-  Divider,
-  Group,
-  Loader,
-  Modal,
-  MultiSelect,
-  Paper,
-  Progress,
-  Select,
-  SimpleGrid,
-  Stack,
-  Tabs,
-  Text,
-  TextInput,
-  Textarea,
-  ThemeIcon,
-  Title,
-  Tooltip,
-} from "@mantine/core";
+import {ActionIcon,Badge,Button,Checkbox,Divider,Group,Modal,MultiSelect,Paper,Progress,Select,SimpleGrid,Stack,Tabs,Text,TextInput,Textarea,ThemeIcon,Title,Tooltip} from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import {
   IconBell,
@@ -534,7 +514,7 @@ export default function AvisosPage() {
 
       <FilterPanel title="Filtros de avisos" activeCount={Number(origin!=="all")}><Select label="Origem do aviso" data={noticeOriginOptions} value={origin} allowDeselect={false} onChange={value=>setOrigin((value||"all") as NoticeOrigin)} maw={390}/></FilterPanel>
       {loading ? (
-        <Group justify="center" py={80}><Loader /></Group>
+        <FortunoLoading variant="page" label="Carregando"/>
       ) : (
         <Tabs value={tab} onChange={setTab}>
           <Tabs.List>

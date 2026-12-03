@@ -1,11 +1,12 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ActionIcon, Group, Loader, Text, Tooltip } from "@mantine/core";
+import {ActionIcon,Group,Text,Tooltip} from "@mantine/core";
 import { IconArrowsMaximize, IconMessageCircle, IconX } from "@tabler/icons-react";
 import styles from "./floating.module.css";
-const AssistantChat = dynamic(() => import("./chat"), { ssr: false, loading: () => <Group justify="center" p="xl"><Loader /></Group> });
+const AssistantChat = dynamic(() => import("./chat"), { ssr: false, loading: () => <FortunoLoading variant="panel" label="Carregando"/> });
 export function FloatingAssistant() {
   const [opened, setOpened] = useState(false), [initialized, setInitialized] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null);

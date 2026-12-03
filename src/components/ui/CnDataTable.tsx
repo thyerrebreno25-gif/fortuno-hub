@@ -1,13 +1,8 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import type { ReactNode } from "react";
-import {
-  Center,
-  Loader,
-  ScrollArea,
-  Table,
-  Text,
-} from "@mantine/core";
+import {Center,ScrollArea,Table,Text} from "@mantine/core";
 
 export type CnDataTableColumn<T> = {
   key: string;
@@ -33,9 +28,7 @@ export function CnDataTable<T>({
 }: CnDataTableProps<T>) {
   if (loading) {
     return (
-      <Center mih={240}>
-        <Loader />
-      </Center>
+      <FortunoLoading variant="panel" label="Carregando"/>
     );
   }
 

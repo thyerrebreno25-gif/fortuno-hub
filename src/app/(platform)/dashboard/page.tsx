@@ -1,4 +1,5 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { FilterPanel } from "@/components/filter-panel";
 import { IntegratedOverview } from "@/modules/dashboard/integrated-overview";
 import { ActivityChart } from "@/modules/dashboard/activity-chart";
@@ -6,25 +7,7 @@ import { dashboardDestinations } from "@/modules/dashboard/destinations";
 
 
 import { useState } from "react";
-import {
-  Alert,
-  Badge,
-  Button,
-  Center,
-  Divider,
-  Group,
-  Loader,
-  Paper,
-  Accordion,
-  RingProgress,
-  ScrollArea,
-  Select,
-  SimpleGrid,
-  Stack,
-  Table,
-  Text,
-  Title,
-} from "@mantine/core";
+import {Alert,Badge,Button,Divider,Group,Paper,Accordion,RingProgress,ScrollArea,Select,SimpleGrid,Stack,Table,Text,Title} from "@mantine/core";
 import {
   IconRefresh,
   IconTrendingDown,
@@ -134,12 +117,7 @@ export default function DashboardPage() {
 
   if (loading && !data) {
     return (
-      <Center mih={420}>
-        <Stack align="center" gap="sm">
-          <Loader />
-          <Text c="dimmed">Carregando Dashboard...</Text>
-        </Stack>
-      </Center>
+      <FortunoLoading variant="page" label="Carregando"/>
     );
   }
 

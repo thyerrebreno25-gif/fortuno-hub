@@ -1,28 +1,9 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { FilterPanel } from "@/components/filter-panel";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActionIcon,
-  Alert,
-  Avatar,
-  Badge,
-  Button,
-  Center,
-  Group,
-  Loader,
-  Paper,
-  ScrollArea,
-  Select,
-  SimpleGrid,
-  Stack,
-  Table,
-  Tabs,
-  Text,
-  Textarea,
-  TextInput,
-  Title,
-} from "@mantine/core";
+import {ActionIcon,Alert,Avatar,Badge,Button,Center,Group,Paper,ScrollArea,Select,SimpleGrid,Stack,Table,Tabs,Text,Textarea,TextInput,Title} from "@mantine/core";
 import {
   IconArrowRight,
   IconDownload,
@@ -514,9 +495,7 @@ export default function SuportePage() {
             </Group>
 
             {loading && !data ? (
-              <Center py={80}>
-                <Loader />
-              </Center>
+              <FortunoLoading variant="panel" label="Carregando"/>
             ) : data?.tickets.length ? (
               <ScrollArea>
                 <Table miw={920} verticalSpacing="sm" horizontalSpacing="lg">

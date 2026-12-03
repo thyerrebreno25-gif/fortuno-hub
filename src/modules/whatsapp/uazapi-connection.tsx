@@ -1,5 +1,6 @@
 "use client";
-import { ActionIcon, Alert, Badge, Button, Group, Image, Loader, Modal, Paper, PasswordInput, Stack, Text, TextInput, Title } from "@mantine/core";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
+import {ActionIcon,Alert,Badge,Button,Group,Image,Modal,Paper,PasswordInput,Stack,Text,TextInput,Title} from "@mantine/core";
 import { IconBrandWhatsapp, IconQrcode, IconSettings } from "@tabler/icons-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "./pairing.module.css";
@@ -38,7 +39,7 @@ export function UazapiConnection({ onStatus, compact = false }: { onStatus: (sta
         {canConfigure && <Group mt="lg" gap="xs"><ActionIcon variant="subtle" color="gray" aria-label="Configurar integração" onClick={() => setAdvancedOpened(true)}><IconSettings size={18} /></ActionIcon><Text size="xs" c="dimmed">Configuração da integração</Text></Group>}
       </div>
       <Stack align="center" gap="md" className={styles.qrColumn}>
-        {!connection ? <div className={styles.qrPlaceholder}><Loader color="teal" /></div> : qr ? <Image src={qr} alt="QR Code de conexão do WhatsApp" w={280} h={280} fit="contain" className={styles.qr} /> : <div className={styles.qrPlaceholder}><IconQrcode size={90} stroke={1} /><Text size="sm" ta="center" c="dimmed">{connection.status === "EXPIRED" ? "A conexão de teste expirou." : "Gere o QR Code para conectar."}</Text></div>}
+        {!connection ? <FortunoLoading variant="panel" label="Carregando"/> : qr ? <Image src={qr} alt="QR Code de conexão do WhatsApp" w={280} h={280} fit="contain" className={styles.qr} /> : <div className={styles.qrPlaceholder}><IconQrcode size={90} stroke={1} /><Text size="sm" ta="center" c="dimmed">{connection.status === "EXPIRED" ? "A conexão de teste expirou." : "Gere o QR Code para conectar."}</Text></div>}
         {canConfigure ? <Button color="teal" loading={busy} disabled={!connection?.configured || connection.status === "EXPIRED"} leftSection={<IconQrcode size={18} />} onClick={() => action({ action: "CONNECT" })}>{qr ? "Atualizar QR Code" : "Gerar QR Code"}</Button> : connection && <Text size="sm" ta="center" c="dimmed">Solicite a conexão a um administrador.</Text>}
         {canConfigure && connection?.configured && connection.status !== "EXPIRED" && <Button variant="transparent" color="teal" onClick={() => setShowPhone((value) => !value)}>Conectar com número de telefone →</Button>}
         {showPhone && <Stack w="100%"><TextInput label="Telefone com código do país" placeholder="55 + DDD + número" value={phone} onChange={(event) => setPhone(event.currentTarget.value.replace(/\D/g, ""))} /><Button color="teal" variant="light" loading={busy} disabled={!/^\d{10,15}$/.test(phone)} onClick={() => action({ action: "CONNECT", phone })}>Gerar código de pareamento</Button>{pairCode && <Text fw={800} ta="center" size="xl">{pairCode}</Text>}</Stack>}

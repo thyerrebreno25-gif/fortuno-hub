@@ -1,7 +1,8 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { FilterPanel } from "@/components/filter-panel";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Badge, Button, Group, Loader, Paper, Select, SimpleGrid, Stack, Table, Text, Textarea, TextInput, Title } from "@mantine/core";
+import {Alert,Badge,Button,Group,Paper,Select,SimpleGrid,Stack,Table,Text,Textarea,TextInput,Title} from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { IconArrowRight, IconCheck, IconDeviceFloppy, IconFolder, IconPlus, IconSearch, IconSitemap } from "@tabler/icons-react";
 import { GuidedEditor } from "./guided-editor";
@@ -86,7 +87,7 @@ export function OperationalMappingPage() {
     <Group justify="space-between"><div><Text size="xs" c="blue" fw={800} tt="uppercase">Operação · Processos</Text><Title order={2}>Mapeamento Operacional</Title></div><Button leftSection={<IconPlus size={17} />} disabled={busy || !bootstrap?.permissions.canCreate} onClick={() => startNew()}>Novo mapeamento</Button></Group>
     <nav className={styles.tabs} role="tablist" aria-label="Mapeamento operacional">{[{ id: "central", label: "Central de mapeamentos", icon: <IconFolder size={18} /> }, { id: "create", label: "Criação guiada", icon: <IconPlus size={18} /> }, { id: "editor", label: "Editor manual", icon: <IconSitemap size={18} /> }, { id: "gut", label: "Mapeamento GUT", icon: <IconCheck size={18} /> }].map((item) => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} disabled={busy || item.id !== "central" && !bootstrap} onClick={() => setTab(item.id)}>{item.icon}{item.label}</button>)}</nav>
     {loadError && <Alert color="red" title="Não foi possível carregar a central">{loadError}<Button variant="subtle" onClick={() => void load()}>Tentar novamente</Button></Alert>}
-    {!bootstrap && !loadError && <Group><Loader size="sm" /><Text>Carregando clientes e mapeamentos...</Text></Group>}
+    {!bootstrap && !loadError && <FortunoLoading variant="panel" label="Carregando clientes e mapeamentos..."/>}
     {bootstrap && tab === "central" && <>
       <SimpleGrid cols={{ base: 2, md: 4 }}>{[{ title: "Mapeamentos", value: bootstrap.mappings.length }, { title: "Clientes na central", value: bootstrap.clients.length }, { title: "Em revisão", value: bootstrap.mappings.filter((item) => item.status === "REVIEW").length }, { title: "Validados", value: bootstrap.mappings.filter((item) => item.status === "VALIDATED").length }].map((metric) => <Paper key={metric.title} withBorder p="lg" radius="lg"><Text size="sm" c="dimmed">{metric.title}</Text><Text fz={28} fw={800}>{metric.value}</Text></Paper>)}</SimpleGrid>
       <div className={styles.central}>

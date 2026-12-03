@@ -1,4 +1,5 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import {applyMessageMutation,type MessageMutation} from "@/modules/whatsapp/message-edit";
 import {WhatsAppSidebarSection} from "@/modules/whatsapp/sidebar-section";
 import {AutomaticDraftReview} from "@/modules/whatsapp/automatic-draft-review";
@@ -660,12 +661,7 @@ export default function WhatsAppPage() {
 
   if (loading) {
     return (
-      <div className={styles.loading} role="status" aria-label="Carregando Central WhatsApp">
-        <div className={styles.loadingLogo} aria-hidden="true">
-          <IconBrandWhatsapp size={88} stroke={1.5} />
-          <IconBrandWhatsapp size={88} stroke={1.5} className={styles.loadingFill} />
-        </div>
-      </div>
+      <FortunoLoading variant="page" label="Carregando Central WhatsApp"/>
     );
   }
 
@@ -775,7 +771,7 @@ export default function WhatsAppPage() {
 
         <div className={styles.detailPanel}>
           {detailLoading ? (
-            <div className={styles.detailEmpty}><Loader size="sm" /></div>
+            <FortunoLoading variant="panel" label="Carregando"/>
           ) : selectedId && detail?.id === selectedId ? (
             <>
               <div className={styles.detailHeader}>

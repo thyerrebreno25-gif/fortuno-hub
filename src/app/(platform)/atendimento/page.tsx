@@ -1,4 +1,5 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import {readMailboxResponse} from "@/modules/atendimento/mailbox-response";
 import {deleteArchivedMailbox,ArchiveDeletionError,type ArchiveDeletionProgress} from "@/modules/atendimento/delete-archived-mailbox";
 import { useUsageClient } from "@/modules/usage/client-context";
@@ -311,9 +312,7 @@ export default function AtendimentoPage() {
   async function refreshMailbox(){if(refreshing)return;setRefreshing(true);setError("");try{const r=await fetch("/api/atendimento/gmail/sync",{method:"POST"});const b=await r.json();if(!r.ok)throw new Error(b.error||"Não foi possível atualizar o Gmail.");await loadTickets();}catch(e){setError(e instanceof Error?e.message:"Não foi possível atualizar os e-mails.");}finally{setRefreshing(false);}}
   if (loading) {
     return (
-      <Group justify="center" py={80}>
-        <Loader />
-      </Group>
+      <FortunoLoading variant="page" label="Carregando"/>
     );
   }
 

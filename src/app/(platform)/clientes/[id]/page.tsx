@@ -1,22 +1,10 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import { useEffect, useMemo, useState } from "react";
 import type { Route } from "next";
 import { useParams, useRouter } from "next/navigation";
-import {
-  Alert,
-  Badge,
-  Button,
-  Group,
-  Loader,
-  Paper,
-  Progress,
-  SimpleGrid,
-  Stack,
-  Tabs,
-  Text,
-  Title,
-} from "@mantine/core";
+import {Alert,Badge,Button,Group,Paper,Progress,SimpleGrid,Stack,Tabs,Text,Title} from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import {
   IconArrowLeft,
@@ -659,10 +647,7 @@ export default function EditarClientePage() {
 
   if (loading) {
     return (
-      <Group justify="center" py={100}>
-        <Loader />
-        <Text c="dimmed">Carregando cliente...</Text>
-      </Group>
+      <FortunoLoading variant="page" label="Carregando cliente..."/>
     );
   }
 

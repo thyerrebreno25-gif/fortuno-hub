@@ -1,4 +1,5 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -653,9 +654,7 @@ export default function AuditoriaPage() {
 
   if (!bootstrap) {
     return (
-      <Stack p="lg">
-        <Text>Carregando módulo de auditoria...</Text>
-      </Stack>
+      <FortunoLoading variant="page" label="Carregando módulo de auditoria"/>
     );
   }
 

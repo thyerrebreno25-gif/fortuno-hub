@@ -1,9 +1,10 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import {AddGroupParticipant} from "./add-group-participant";
 import { FilterPanel } from "@/components/filter-panel";
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {useDebouncedValue} from "@mantine/hooks";
-import {Alert,Badge,Button,Center,Group,Loader,Pagination,Paper,ScrollArea,SegmentedControl,Stack,Table,Text,TextInput} from "@mantine/core";
+import {Alert,Badge,Button,Group,Pagination,Paper,ScrollArea,SegmentedControl,Stack,Table,Text,TextInput} from "@mantine/core";
 import {IconMessageCircle,IconRefresh,IconSearch} from "@tabler/icons-react";
 import {ChatAvatar} from "./chat-avatar";
 import {SaveWhatsAppContact} from "./save-contact";
@@ -32,7 +33,7 @@ export function WhatsAppDirectory({canEdit,onOpenTicket}:{canEdit:boolean;onOpen
   {error&&<Alert color="red">{error}</Alert>}
   {result?.sync?.lastError&&<Alert color="orange">{result.sync.lastError}</Alert>}
   {result?.sync&&["PENDING","RUNNING"].includes(result.sync.status)?<Text size="sm" c="teal">Sincronizando {result.sync.phase==="GROUPS"?"grupos":"contatos"}… A lista será atualizada automaticamente.</Text>:result?.sync?.completedAt?<Text size="xs" c="dimmed">Agenda atualizada em {new Date(result.sync.completedAt).toLocaleString("pt-BR")}</Text>:null}
-  {loading&&!result?<Center p="xl"><Loader/></Center>:<ScrollArea h="calc(100dvh - 340px)" mih={280}><Table highlightOnHover verticalSpacing="sm" miw={600}><Table.Thead><Table.Tr><Table.Th>Nome</Table.Th><Table.Th>Contato</Table.Th><Table.Th>Tipo</Table.Th><Table.Th/></Table.Tr></Table.Thead><Table.Tbody>{entryRows}</Table.Tbody></Table>{!result?.entries.length&&<Text p="xl" ta="center" c="dimmed">{result?.sync&&["PENDING","RUNNING"].includes(result.sync.status)?"Carregando a agenda do WhatsApp…":"Nenhum contato ou grupo encontrado."}</Text>}</ScrollArea>}
+  {loading&&!result?<FortunoLoading variant="panel" label="Carregando"/>:<ScrollArea h="calc(100dvh - 340px)" mih={280}><Table highlightOnHover verticalSpacing="sm" miw={600}><Table.Thead><Table.Tr><Table.Th>Nome</Table.Th><Table.Th>Contato</Table.Th><Table.Th>Tipo</Table.Th><Table.Th/></Table.Tr></Table.Thead><Table.Tbody>{entryRows}</Table.Tbody></Table>{!result?.entries.length&&<Text p="xl" ta="center" c="dimmed">{result?.sync&&["PENDING","RUNNING"].includes(result.sync.status)?"Carregando a agenda do WhatsApp…":"Nenhum contato ou grupo encontrado."}</Text>}</ScrollArea>}
   <Group justify="space-between"><Text size="sm" c="dimmed">{result?.total||0} registros encontrados</Text><Pagination total={Math.max(1,Math.ceil((result?.total||0)/100))} value={page} onChange={setPage}/></Group>
  </Stack></Paper>;
 }

@@ -1,26 +1,13 @@
-/* eslint-disable react-hooks/set-state-in-effect */
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
+/* eslint-disable react-hooks/set-state-in-effect */
+
 import { FilterPanel } from "@/components/filter-panel";
 
 import { useEffect, useMemo, useState } from "react";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import {
-  Alert,
-  Badge,
-  Button,
-  Center,
-  Group,
-  Loader,
-  Paper,
-  ScrollArea,
-  Select,
-  Stack,
-  Table,
-  Text,
-  TextInput,
-  Title,
-} from "@mantine/core";
+import {Alert,Badge,Button,Group,Paper,ScrollArea,Select,Stack,Table,Text,TextInput,Title} from "@mantine/core";
 import { IconAlertTriangle, IconRefresh, IconSearch } from "@tabler/icons-react";
 
 type Item = {
@@ -138,7 +125,7 @@ export default function HistoricoPage() {
       </Paper></FilterPanel>
 
       {loading && !items.length ? (
-        <Center mih={320}><Loader /></Center>
+        <FortunoLoading variant="page" label="Carregando"/>
       ) : (
         <Paper withBorder radius="lg">
           <ScrollArea>

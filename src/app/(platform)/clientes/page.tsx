@@ -1,4 +1,5 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { FilterPanel } from "@/components/filter-panel";
 
 import { NotionClientSyncControl } from "@/modules/notion/client-sync-control";
@@ -1026,12 +1027,7 @@ export default function ClientesPage() {
           )}
 
           {loading ? (
-            <Group justify="center" py={70}>
-              <Loader />
-              <Text c="dimmed">
-                Carregando clientes...
-              </Text>
-            </Group>
+            <FortunoLoading variant="panel" label="Carregando clientes..."/>
           ) : displayedClients.length === 0 ? (
             <Stack align="center" py={70}>
               <IconBuilding size={44} stroke={1.5} />

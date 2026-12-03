@@ -1,8 +1,9 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Badge, Button, Group, Loader, Paper, Stack, Text, ThemeIcon } from "@mantine/core";
+import {Badge,Button,Group,Paper,Stack,Text,ThemeIcon} from "@mantine/core";
 import { IconArrowRight, IconBell, IconClock, IconNotes } from "@tabler/icons-react";
 import styles from "./notice-home-panel.module.css";
 
@@ -80,7 +81,7 @@ export function NoticeHomePanel() {
       </Group>
 
       {loading ? (
-        <Group justify="center" py="lg"><Loader size="sm" /></Group>
+        <FortunoLoading variant="panel" label="Carregando"/>
       ) : notices.length === 0 ? (
         <div className={styles.empty}>
           <Text size="sm" fw={700}>Tudo em dia</Text>

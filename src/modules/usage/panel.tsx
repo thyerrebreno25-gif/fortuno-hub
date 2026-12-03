@@ -1,7 +1,8 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { FilterPanel } from "@/components/filter-panel";
 import { useEffect, useMemo, useState } from "react";
-import { ActionIcon, Alert, Badge, Button, Collapse, Group, Loader, Modal, Pagination, Paper, Progress, RingProgress, ScrollArea, Select, SimpleGrid, Stack, Table, Tabs, Text, TextInput, Title } from "@mantine/core";
+import {ActionIcon,Alert,Badge,Button,Collapse,Group,Modal,Pagination,Paper,Progress,RingProgress,ScrollArea,Select,SimpleGrid,Stack,Table,Tabs,Text,TextInput,Title} from "@mantine/core";
 import { IconArrowRight, IconChevronDown, IconDownload, IconRefresh, IconSearch } from "@tabler/icons-react";
 import { buildUsageReport, type UsagePayload, type UsageRow } from "./model";
 import { usageDay } from "./catalog";
@@ -55,7 +56,7 @@ export function UsagePanel() {
       <Select label="Cliente" placeholder="Todos" searchable clearable data={data?.clients.map(p=>({value:p.id,label:p.name}))||[]} value={clientId} onChange={v=>{setClient(v);setPage(1);}}/>
     </SimpleGrid></Stack></Paper></FilterPanel>
     {error && <Alert color="red">{error}</Alert>}
-    {!data && loading && <Group justify="center" p="xl"><Loader/></Group>}
+    {!data && loading && <FortunoLoading variant="panel" label="Carregando"/>}
     {data && !error && <><Text size="xs" c="dimmed">Dados de {data.from.split("-").reverse().join("/")} a {data.to.split("-").reverse().join("/")} · Atualizado em {date(data.generatedAt)} · atualização automática a cada 5 minutos.</Text>
     <SimpleGrid className={styles.metricsGrid}>
       <Paper withBorder p="lg" radius="lg" className={styles.coverage}><Group wrap="wrap" gap="sm"><RingProgress size={90} thickness={9} sections={[{value:ratio(data.summary.clientsWithActions,data.summary.clientsTotal),color:"blue"}]} label={<Text ta="center" fw={800}>{ratio(data.summary.clientsWithActions,data.summary.clientsTotal)}%</Text>}/><div className={styles.coverageText}><Text fw={700}>Clientes movimentados</Text><Text size="sm">{data.summary.clientsWithActions} de {data.summary.clientsTotal}</Text><Button size="xs" variant="subtle" px={0} h="auto" styles={{label:{whiteSpace:"normal",textAlign:"left",overflowWrap:"anywhere"},root:{minHeight:28,maxWidth:"100%"}}} onClick={()=>{setTab("clients");setClientStatus("NO_ACTIONS");setPage(1);}}>Ver sem movimentação ({data.summary.clientsWithoutActions})</Button></div></Group></Paper>

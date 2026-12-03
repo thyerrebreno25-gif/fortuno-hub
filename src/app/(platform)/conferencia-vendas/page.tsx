@@ -1,4 +1,5 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { FilterPanel } from "@/components/filter-panel";
 
 import { useEffect, useMemo, useState } from "react";
@@ -333,7 +334,7 @@ export default function SalesReconciliationPage() {
   }
 
   if (bootstrapLoading) {
-    return <div className={styles.loading}><Loader /><Text>Carregando conferência de vendas...</Text></div>;
+    return <FortunoLoading variant="page" label="Carregando conferência de vendas..."/>;
   }
 
   return (

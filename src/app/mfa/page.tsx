@@ -1,4 +1,5 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import Image from "next/image";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -230,11 +231,7 @@ export default function MfaPage() {
                   </button>
                 </>
               ) : (
-                <>
-                  <span className={styles.spinner} />
-                  <strong>Preparando sua segurança...</strong>
-                  <p>Estamos verificando o autenticador desta conta.</p>
-                </>
+                <FortunoLoading variant="panel" label="Preparando sua segurança"/>
               )}
             </div>
           ) : (

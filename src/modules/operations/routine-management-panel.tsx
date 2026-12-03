@@ -1,4 +1,5 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import {automaticRoutine} from "./automatic-routines";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActionIcon, Alert, Badge, Button, Group, Loader, Modal, Paper, Select, SimpleGrid, Stack, Switch, Table, Text, Textarea, TextInput, Tooltip } from "@mantine/core";
@@ -113,7 +114,7 @@ export function RoutineManagementPanel({ routines, clients, processes, canDelete
     <RoutineSectionDialog opened={sectionOpen} onClose={()=>setSectionOpen(false)} onChanged={onChanged}/>
     <Modal opened={Boolean(selected)} onClose={() => { if (!busy) setSelected(null); }} centered size="lg" title="Excluir esta rotina" closeOnClickOutside={!busy} closeOnEscape={!busy} withCloseButton={!busy}><Stack>
       {selected && <Paper withBorder p="md"><Text fw={700}>{selected.client.name}</Text><Text>{selected.process.name}</Text><Text size="sm" c="dimmed">{selected.responsible?.name || selected.responsible?.email || "Sem colaborador definido"} · {routineScheduleLabel(selected.recurrenceType, selected.recurrenceData)}</Text></Paper>}
-      {busy && !impact && <Loader size="sm"/>}{error && <Alert color="red">{error}</Alert>}
+      {busy && !impact && <FortunoLoading variant="panel" label="Carregando rotina"/>}{error && <Alert color="red">{error}</Alert>}
       {impact && <Alert color="red" title={`${impact.total} atividade(s) desta rotina serão removidas da agenda`}>
         Inclui {impact.completed} concluída(s) e {impact.running} em andamento. Cronômetros abertos serão encerrados. O histórico fica preservado internamente como excluído. As outras rotinas deste cliente permanecem na agenda.
       </Alert>}

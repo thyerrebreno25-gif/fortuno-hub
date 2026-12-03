@@ -1,4 +1,5 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import type {Task,Stage,Project,TaskStatus,TransitionMember,TransitionClient,TransitionKind} from "@/modules/onboarding/project-types";
 import { TransitionCreateDialog } from "@/modules/onboarding/transition-create-dialog";
 import { TransitionProjectDetail } from "@/modules/onboarding/transition-project-detail";
@@ -231,7 +232,7 @@ export default function OnboardingPage() {
       </Group>
 
       {(error || projectsError) && <Alert color="red" icon={<IconAlertTriangle size={18} />}>{projectsError || error}</Alert>}
-      {projectsLoading && <Alert color="blue" icon={<IconClock size={18} />}>Carregando implantações salvas no banco de dados...</Alert>}
+      {projectsLoading && <FortunoLoading variant="panel" label="Carregando processos de onboarding e offboarding"/>}
 
       <Tabs value={activeTab} onChange={setActiveTab} keepMounted={false}>
         <Tabs.List>

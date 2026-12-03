@@ -1,6 +1,6 @@
 import {expect,it} from "vitest";
 import {captureActivityFilters,captureAnalyticsFilters,decodeActivityPinnedFilters,decodeAnalyticsPinnedFilters,pinnedFilterKey,restoreActivityFilters,restoreAnalyticsFilters,type ActivityFilters} from "./pinned-filters";
-const filters:ActivityFilters={responsibleId:"",clientId:"client",processId:"process",status:["OPEN"],team:"Elite do Fluxo",priority:"HIGH",cluster:"A",search:"Pagamento"};
+const filters:ActivityFilters={responsibleId:[],clientId:["client"],processId:["process"],status:["OPEN"],team:["Elite do Fluxo"],priority:["HIGH"],cluster:["A"],search:"Pagamento"};
 const current={from:"2026-11-18",to:"2026-11-18",mine:true,pendingPrevious:false,filters};
 it("restores Today relative to the next visit rather than freezing the pinned date",()=>{
  const pinned=captureActivityFilters(current,"2026-11-18");expect(pinned.period).toEqual({mode:"today"});expect(restoreActivityFilters(pinned,"2026-11-19")).toEqual({...current,from:"2026-11-19",to:"2026-11-19"});expect(decodeActivityPinnedFilters(JSON.stringify(pinned))).toEqual(pinned);
@@ -29,3 +29,10 @@ it("keeps custom analytics dates fixed while rolling the last seven or thirty da
 });
 
 it('keeps multiple pinned statuses and migrates existing single-status preferences',()=>{const value=captureActivityFilters({...current,filters:{...filters,status:['OPEN','PAUSED']}},'2026-11-18');expect(decodeActivityPinnedFilters(JSON.stringify(value))?.filters.status).toEqual(['OPEN','PAUSED']);expect(decodeActivityPinnedFilters(JSON.stringify({...value,filters:{...filters,status:'OPEN'}}))?.filters.status).toEqual(['OPEN']);expect(decodeActivityPinnedFilters(JSON.stringify({...value,filters:{...filters,status:''}}))?.filters.status).toEqual([]);});
+
+it("preserves multiple selections in every activity field and upgrades existing scalar preferences",()=>{
+ const selected={...filters,responsibleId:["ana","bia"],clientId:["c1","c2"],processId:["p1","p2"],team:["Elite do Fluxo","Força Tática Financeira"],priority:["HIGH","CRITICAL"] as ActivityFilters["priority"],cluster:["A","B"] as ActivityFilters["cluster"]};
+ const pinned=captureActivityFilters({...current,filters:selected},"2026-11-18");expect(decodeActivityPinnedFilters(JSON.stringify(pinned))?.filters).toEqual(selected);
+ const legacy={...pinned,filters:{responsibleId:"ana",clientId:"c1",processId:"",team:"Elite do Fluxo",priority:"HIGH",cluster:"A",status:"OPEN",search:"Pagamento"}};
+ expect(decodeActivityPinnedFilters(JSON.stringify(legacy))?.filters).toEqual({responsibleId:["ana"],clientId:["c1"],processId:[],team:["Elite do Fluxo"],priority:["HIGH"],cluster:["A"],status:["OPEN"],search:"Pagamento"});
+});

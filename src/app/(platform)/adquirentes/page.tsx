@@ -1,4 +1,5 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { FilterPanel } from "@/components/filter-panel";
 import { useUsageClient } from "@/modules/usage/client-context";
 import { FinancialExportHistory } from "@/components/conta-azul/financial-export-history";
@@ -837,7 +838,7 @@ export default function AdquirentesPage() {
             )}
 
             {clientId && categoriesLoading && (
-              <Text size="sm" c="dimmed">Carregando categorias do cliente...</Text>
+              <FortunoLoading variant="compact" label="Carregando categorias do cliente"/>
             )}
 
             {categories && (

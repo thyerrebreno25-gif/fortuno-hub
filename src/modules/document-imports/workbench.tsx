@@ -1,8 +1,10 @@
-/* eslint-disable react-hooks/set-state-in-effect */
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
+/* eslint-disable react-hooks/set-state-in-effect */
+
 import { useUsageClient } from "@/modules/usage/client-context";
 import { useEffect, useState } from "react";
-import { Alert, Badge, Button, Checkbox, FileButton, Group, Loader, Modal, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Table, Text, TextInput, Title } from "@mantine/core";
+import {Alert,Badge,Button,Checkbox,FileButton,Group,Modal,NumberInput,Paper,ScrollArea,Select,SimpleGrid,Stack,Table,Text,TextInput,Title} from "@mantine/core";
 import { IconFileUpload, IconPlayerPlay, IconRefresh } from "@tabler/icons-react";
 import { extractPdfTextLines } from "@/modules/bank-statements/pdf-reader.client";
 import { parseContract, parseInvestment } from "./parsers";
@@ -107,7 +109,7 @@ export function ImportWorkbench({ kind }: { kind: ImportKind }) {
   const issues = review ? reviewIssues(review) : [];
   const planned = review?.kind === "CONTRACT" ? schedule(review) : [];
   const changed = Boolean(review && selected && JSON.stringify(review) !== JSON.stringify(selected.data));
-  if (loading) return <Group justify="center" p="xl"><Loader /></Group>;
+  if (loading) return <FortunoLoading variant="panel" label="Carregando"/>;
   return <Stack gap="md" className={styles.page}>
     <Group justify="space-between"><Title order={2}>{kind === "INVESTMENT" ? "Rendimentos de aplicações" : "Importação de contratos"}</Title><Badge color="green" variant="light">Envio ao CA habilitado</Badge></Group>
     <Paper withBorder radius="md" p="md"><Group align="flex-end">
@@ -129,7 +131,7 @@ export function ImportWorkbench({ kind }: { kind: ImportKind }) {
           <Group justify="space-between"><div><Text fw={700}>{selected.fileName}</Text><Text size="xs" c="dimmed">{changed ? "Alterações não salvas" : "Revisão salva"}</Text></div><Group>{kind === "CONTRACT" && canDelete && <Button color="red" variant="subtle" disabled={busy} onClick={()=>setDeleteOpened(true)}>Excluir do Hub</Button>}<Button variant="default" disabled={!editable} loading={busy} onClick={() => void save("save")}>Salvar revisão</Button><Button leftSection={<IconPlayerPlay size={16} />} disabled={!editable || !connected || optionsLoading || issues.length > 0} loading={busy} onClick={() => void save("simulate")}>{kind === "INVESTMENT" ? "Validar dados e saldo" : "Validar contrato no CA"}</Button></Group></Group>
           {review.kind === "INVESTMENT" && <DeliveryControls draft={selected} review={review} companyName={company?.name || ""} clientId={clientId} accounts={options.financialAccounts} canSend={canSend && connected && !optionsLoading && !reviewIssues(review, true).length} busy={busy} dirty={changed} onBusy={setBusy} onResult={(updated, message, failure) => { if (updated) { const draft = updated as Draft; setSelected(draft); setReview(draft.data); setDrafts((previous) => previous.map((item) => item.id === draft.id ? draft : item)); setRevision((value) => value + 1); } setPreview(false); setNotice(message); setError(failure); }} />}
           {review.kind === "CONTRACT" && <ContractDeliveryControls draft={selected} review={review} companyName={company?.name || ""} clientId={clientId} customers={options.customers} services={options.services} accounts={options.financialAccounts} categories={options.categories} canSend={canSend && connected && !optionsLoading && !reviewIssues(review, true).length} busy={busy} dirty={changed} onBusy={setBusy} onResult={(updated: unknown, message: string, failure: string) => { if (updated) { const draft = updated as Draft; setSelected(draft); setReview(draft.data); setDrafts((previous) => previous.map((item) => item.id === draft.id ? draft : item)); setRevision((value) => value + 1); } setPreview(false); setNotice(message); setError(failure); }} />}
-          {optionsLoading && <Group gap="xs"><Loader size="xs" /><Text size="sm">Consultando categorias e contas do CA…</Text></Group>}
+          {optionsLoading && <FortunoLoading variant="compact" label="Consultando categorias e contas do CA…"/>}
           {issues.length > 0 && <Alert color="orange" title="Conferir os dados">{issues.map((issue) => <Text key={issue} size="sm">{issue}</Text>)}</Alert>}
           {review.kind === "INVESTMENT" ? <>
             <Paper withBorder p="md" radius="md"><SimpleGrid cols={{ base: 1, sm: 2, xl: 4 }}><TextInput label="Início do período" type="date" value={review.periodStart} disabled={!editable || busy} onChange={(event) => changePeriod("periodStart", event.currentTarget.value)} /><TextInput label="Fim do período" type="date" value={review.periodEnd} disabled={!editable || busy} onChange={(event) => changePeriod("periodEnd", event.currentTarget.value)} /><div><Text size="sm" fw={500}>Total dos rendimentos</Text><Title order={3}>{money(review.rows.reduce((sum, row) => sum + row.amountCents, 0))}</Title><Text size="xs" c="dimmed">{review.rows.length} receita(s) consolidada(s)</Text></div><BalanceCheck key={`${selected.id}-${selected.status}-${revision}`} review={{ ...review, rows: review.rows.map((row) => ({ ...row, amountCents: selected.deliveries?.some((item) => item.rowKey === row.key && item.status === "SENT") ? 0 : row.amountCents })) }} clientId={clientId} accounts={options.financialAccounts} connected={connected} /></SimpleGrid></Paper>

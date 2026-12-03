@@ -1,7 +1,8 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Alert, Badge, Button, Checkbox, Group, Loader, Paper, Select, SimpleGrid, Stack, Text, TextInput, Title } from "@mantine/core";
+import {Alert,Badge,Button,Checkbox,Group,Paper,Select,SimpleGrid,Stack,Text,TextInput,Title} from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { IconCalendarCheck, IconRefresh } from "@tabler/icons-react";
 import { FilterPanel } from "@/components/filter-panel";
@@ -45,7 +46,7 @@ export function DailyActivitiesPage() {
   return <Stack gap="lg">
     <Group justify="space-between"><div><Group gap="xs"><IconCalendarCheck size={27}/><Title order={2}>Atividades Daily</Title></Group><Text c="dimmed" size="sm" mt={5}>Entregas das reuniões Daily e Semanal de squad, com conclusão sincronizada.</Text></div><Button variant="light" leftSection={<IconRefresh size={16}/>} loading={loading} onClick={() => void load()}>Atualizar</Button></Group>
     {error && <Alert color="red">{error}</Alert>}
-    {!data && loading && <Loader/>}
+    {!data && loading && <FortunoLoading variant="panel" label="Carregando"/>}
     {data && <>
       <SimpleGrid cols={{base: 1, sm: 3}}>{[["Pendentes", data.summary.pending, "blue"], ["Em atraso", data.summary.overdue, "red"], ["Concluídas", data.summary.completed, "teal"]].map(([label, value, color]) => <Paper withBorder radius="md" p="md" key={label}><Text size="sm" c="dimmed">{label}</Text><Text size="30px" fw={800} c={String(color)}>{value}</Text></Paper>)}</SimpleGrid>
       <FilterPanel title="Filtros de atividades" activeCount={Number(scope !== "mine") + Number(status !== "pending") + Number(type !== "all") + Number(Boolean(team)) + Number(Boolean(query))}><SimpleGrid cols={{base: 1, sm: 2, lg: 3}}>

@@ -1,5 +1,6 @@
 "use client";
-import { Alert, Badge, Button, Group, Loader, Modal, Paper, Progress, SegmentedControl, Stack, Text, TextInput } from "@mantine/core";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
+import {Alert,Badge,Button,Group,Modal,Paper,Progress,SegmentedControl,Stack,Text,TextInput} from "@mantine/core";
 import { useEffect, useState } from "react";
 import type { ClientLink, ClientLinkCoverage } from "@/modules/whatsapp/client-links";
 import { WhatsAppLinkClientPicker } from "./link-client-picker";
@@ -36,7 +37,7 @@ export function WhatsAppClientLinks({ onOpenTicket, canEdit }: { onOpenTicket: (
       <Stack gap="md">
         {error && <Alert color="orange">{error}</Alert>}
         {success && <Alert color="teal" withCloseButton onClose={() => setSuccess("")}>{success}</Alert>}
-        {!data && !error && <Loader size="sm"/>}
+        {!data && !error && <FortunoLoading variant="panel" label="Carregando"/>}
         {data && <><Text size="sm" c="dimmed">{data.linked} de {data.total} clientes ativos com grupo ou contato vinculado ao número conectado. Cada cliente conta uma vez no percentual.</Text>
           <SegmentedControl value={filter} onChange={setFilter} data={[{ value: "ALL", label: `Todos (${data.total})` }, { value: "LINKED", label: `Vinculados (${data.linked})` }, { value: "UNLINKED", label: `Sem vínculo (${data.unlinked})` }]}/>
           <TextInput aria-label="Buscar cliente ou vínculo" placeholder="Buscar cliente, grupo ou contato" value={search} onChange={event => setSearch(event.currentTarget.value)}/>

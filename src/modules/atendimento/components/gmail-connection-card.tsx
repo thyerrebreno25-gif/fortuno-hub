@@ -1,18 +1,7 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
-import {
-  ActionIcon,
-  Alert,
-  Badge,
-  Button,
-  Collapse,
-  Group,
-  Loader,
-  Paper,
-  Stack,
-  Text,
-  ThemeIcon,
-} from "@mantine/core";
+import {ActionIcon,Alert,Badge,Button,Collapse,Group,Paper,Stack,Text,ThemeIcon} from "@mantine/core";
 import {
   IconBrandGoogle,
   IconCheck,
@@ -81,12 +70,7 @@ export function GmailConnectionCard() {
 
   if (loading) {
     return (
-      <Paper withBorder radius="lg" p="sm">
-        <Group>
-          <Loader size="sm" />
-          <Text size="sm">Verificando conexão Gmail...</Text>
-        </Group>
-      </Paper>
+      <FortunoLoading variant="panel" label="Carregando"/>
     );
   }
   if (!data) return <Alert color="orange" title="Não foi possível verificar o Gmail">{error || "Tente novamente."}<Button variant="subtle" size="xs" onClick={() => void load()}>Consultar conexão</Button></Alert>;

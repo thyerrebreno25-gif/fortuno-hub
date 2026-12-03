@@ -46,3 +46,21 @@ it('defaults an individual report task to its auditor and preserves an explicit 
 
 it('combines selected activity statuses with OR while preserving the operator and tenant scope',async()=>{m.member.mockResolvedValue({userId:'u',organizationId:'org',role:'OPERATOR'});await GET(new Request('https://hub.test/api/operations?status=OPEN,PAUSED&status=BLOCKED&responsibleId=other'));expect(m.activities.mock.calls[0][0].where).toMatchObject({organizationId:'org',responsibleId:'u',deletedAt:null,status:{in:['OPEN','PAUSED','BLOCKED']}});});
 it('intersects multiple statuses with pending previous activities and rejects invalid statuses',async()=>{await GET(new Request('https://hub.test/api/operations?pendingPrevious=1&status=PAUSED,COMPLETED'));expect(m.activities.mock.calls[0][0].where.status).toEqual({in:['PAUSED']});m.activities.mockClear();expect((await GET(new Request('https://hub.test/api/operations?status=OTHER'))).status).toBe(400);expect(m.activities).not.toHaveBeenCalled();});
+
+it("combines alternatives within each filter and intersects dimensions without widening tenant scope",async()=>{
+ const query=new URLSearchParams();for(const [key,values] of Object.entries({clientId:["c1","c2"],responsibleId:["u1","u2"],processId:["p1","p2"],team:["Elite do Fluxo","Força Tática Financeira"],priority:["HIGH","CRITICAL"],cluster:["A","B"],status:["OPEN","PAUSED"]}))for(const value of values)query.append(key,value);
+ expect((await GET(new Request("https://hub.test/api/operations?"+query))).status).toBe(200);
+ const where=m.activities.mock.calls[0][0].where;expect(where).toMatchObject({organizationId:"org",deletedAt:null,clientId:{in:["c1","c2"]},responsibleId:{in:["u1","u2"]},processId:{in:["p1","p2"]},priority:{in:["HIGH","CRITICAL"]},clientCluster:{in:["A","B"]},status:{in:["OPEN","PAUSED"]}});
+ expect(where.AND[0].OR).toHaveLength(2);expect(where.AND[0].OR[0].OR[0].team.in).toContain("Elite do Fluxo");expect(where.AND[0].OR[1].OR[0].team.in).toContain("Força Tatitca Financeira");
+ expect(m.count.mock.calls[0][0].where).toMatchObject({organizationId:"org",responsibleId:{in:["u1","u2"]}});
+});
+it("keeps operators restricted to themselves with multiple requested collaborators",async()=>{
+ m.member.mockResolvedValue({userId:"u",organizationId:"org",role:"OPERATOR",canEdit:true});await GET(new Request("https://hub.test/api/operations?responsibleId=other&responsibleId=u"));
+ expect(m.activities.mock.calls[0][0].where.responsibleId).toBe("u");expect(m.count.mock.calls[0][0].where.responsibleId).toBe("u");
+});
+it("rejects invalid priority and cluster combinations without querying activities",async()=>{
+ expect((await GET(new Request("https://hub.test/api/operations?priority=HIGH&priority=OTHER"))).status).toBe(400);
+ expect((await GET(new Request("https://hub.test/api/operations?cluster=A&cluster=OTHER"))).status).toBe(400);expect(m.activities).not.toHaveBeenCalled();
+});
+
+it("intersects multiple squads with overdue dates and selected pending statuses",async()=>{const q=new URLSearchParams("pendingPrevious=1&status=COMPLETED&status=PAUSED");q.append("team","Elite do Fluxo");q.append("team","Força Tática Financeira");await GET(new Request("https://hub.test/api/operations?"+q));const where=m.activities.mock.calls[0][0].where;expect(where.status).toEqual({in:["PAUSED"]});expect(where.OR[0].scheduledDate.lt).toBeInstanceOf(Date);expect(where.AND[0].OR).toHaveLength(2);expect(where.organizationId).toBe("org");});

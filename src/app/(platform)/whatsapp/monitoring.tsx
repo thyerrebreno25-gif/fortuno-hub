@@ -1,21 +1,10 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import {MonitoringAttentionList,MonitoringQueue} from "@/modules/whatsapp/monitoring-attention-list";
 import {MonitoringInsightsPanel} from "@/modules/whatsapp/monitoring-insights-panel";
 import { FilterPanel } from "@/components/filter-panel";
 
-import {
-  Alert,SegmentedControl,
-  Badge,
-  Button,
-  Group,
-  Loader,
-  Paper,
-  Select,
-  SimpleGrid,
-  Text,
-  TextInput,
-  Tooltip,
-} from "@mantine/core";
+import {Alert,SegmentedControl,Badge,Button,Group,Paper,Select,SimpleGrid,Text,TextInput,Tooltip} from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import {
   IconChartAreaLine,
@@ -177,7 +166,7 @@ export function WhatsAppMonitoring({
       {data?.operationStartedAt&&<Text size="xs" c="dimmed">Operação iniciada em {dateTime(data.operationStartedAt)} · indicadores anteriores reiniciados; histórico preservado.</Text>}
       {mode==="tactical"&&<WhatsAppSurveyResults from={from} to={to} clientId={clientId} assigneeId={assigneeId}/>}
       {loading && !data ? (
-        <div className={styles.loading}><Loader size="sm" /><Text>Calculando indicadores...</Text></div>
+        <FortunoLoading variant="panel" label="Calculando indicadores..."/>
       ) : data ? (
         <>
           {mode==="operational"&&<>

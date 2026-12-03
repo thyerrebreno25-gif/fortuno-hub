@@ -1,31 +1,12 @@
-/* eslint-disable react-hooks/set-state-in-effect */
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
+/* eslint-disable react-hooks/set-state-in-effect */
+
 import { FilterPanel } from "@/components/filter-panel";
 
 import {ProfilePhotoEditor} from "@/modules/profile/photo-editor";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ActionIcon,
-  Alert,
-  Avatar,
-  Badge,
-  Button,
-  Center,
-  Group,
-  Loader,
-  Modal,
-  Paper,
-  ScrollArea,
-  Select,
-  SimpleGrid,
-  Stack,
-  Switch,
-  Table,
-  Tabs,
-  Text,
-  TextInput,
-  Title,
-} from "@mantine/core";
+import {ActionIcon,Alert,Avatar,Badge,Button,Group,Modal,Paper,ScrollArea,Select,SimpleGrid,Stack,Switch,Table,Tabs,Text,TextInput,Title} from "@mantine/core";
 import {
   IconActivity,
   IconBuilding,
@@ -514,12 +495,7 @@ export default function ConfiguracoesPage() {
 
   if (loading && !data) {
     return (
-      <Center mih={420}>
-        <Stack align="center">
-          <Loader />
-          <Text c="dimmed">Carregando configurações...</Text>
-        </Stack>
-      </Center>
+      <FortunoLoading variant="page" label="Carregando"/>
     );
   }
 

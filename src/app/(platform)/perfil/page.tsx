@@ -1,21 +1,9 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import {ProfilePhotoEditor} from "@/modules/profile/photo-editor";
 import { useEffect, useState } from "react";
-import {
-  Alert,
-  Avatar,
-  Badge,
-  Button,
-  Group,
-  Loader,
-  Paper,
-  SimpleGrid,
-  Stack,
-  Text,
-  TextInput,
-  Title,
-} from "@mantine/core";
+import {Alert,Avatar,Badge,Button,Group,Paper,SimpleGrid,Stack,Text,TextInput,Title} from "@mantine/core";
 import { IconBuilding, IconKey, IconUser } from "@tabler/icons-react";
 import { createClient as createSupabaseClient } from "@/lib/supabase/client";
 
@@ -156,10 +144,7 @@ export default function PerfilPage() {
 
   if (loading && !data) {
     return (
-      <Stack align="center" py={80}>
-        <Loader />
-        <Text c="dimmed">Carregando perfil...</Text>
-      </Stack>
+      <FortunoLoading variant="page" label="Carregando perfil..."/>
     );
   }
 

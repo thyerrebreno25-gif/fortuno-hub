@@ -1,18 +1,8 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import {canonicalTeam} from "@/modules/operations/teams";
 
-import {
-  Alert,
-  Badge,
-  Button,
-  Group,
-  Loader,
-  Select,
-  SimpleGrid,
-  Stack,
-  Text,
-  Textarea,
-} from "@mantine/core";
+import {Alert,Badge,Button,Group,Select,SimpleGrid,Stack,Text,Textarea} from "@mantine/core";
 import { IconDeviceFloppy, IconInfoCircle } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -183,10 +173,7 @@ export function ClientRoutingTab({ clientId }: Props) {
 
   if (loading) {
     return (
-      <Group py="xl">
-        <Loader size="sm" />
-        <Text c="dimmed">Carregando equipe e responsáveis...</Text>
-      </Group>
+      <FortunoLoading variant="panel" label="Carregando equipe e responsáveis..."/>
     );
   }
 

@@ -1,5 +1,6 @@
 "use client";
-import { Alert, Badge, Button, Checkbox, Group, Loader, Modal, Pagination, Paper, SegmentedControl, Stack, Text, TextInput } from "@mantine/core";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
+import {Alert,Badge,Button,Checkbox,Group,Modal,Pagination,Paper,SegmentedControl,Stack,Text,TextInput} from "@mantine/core";
 import { useEffect, useState } from "react";
 type Entry = { id: string; displayName: string; externalId: string; kind: string };
 export function WhatsAppLinkClientPicker({ client, onClose, onLinked }: { client: { id: string; name: string }; onClose: () => void; onLinked: (count: number) => void }) {
@@ -36,7 +37,7 @@ export function WhatsAppLinkClientPicker({ client, onClose, onLinked }: { client
       {error && <Alert color="red">{error}</Alert>}
       <SegmentedControl disabled={saving} value={kind} onChange={value => { setKind(value); setPage(1); }} data={[{ value: "ALL", label: "Todos" }, { value: "CONTACT", label: "Contatos" }, { value: "GROUP", label: "Grupos" }]}/>
       <TextInput disabled={saving} aria-label="Buscar contato ou grupo para vincular" placeholder="Buscar por nome ou número" value={search} onChange={event => { setSearch(event.currentTarget.value); setPage(1); }} maxLength={150}/>
-      {loading && <Group gap="xs"><Loader size="xs"/><Text size="sm" c="dimmed">Consultando a agenda…</Text></Group>}
+      {loading && <FortunoLoading variant="compact" label="Consultando a agenda…"/>}
       <Checkbox label="Selecionar resultados desta página" checked={allSelected} indeterminate={someSelected && !allSelected} disabled={loading || saving || !entries.length} onChange={event => { const checked = event.currentTarget.checked; setSelected(current => { const next = new Map(current); for (const entry of entries) { if (!checked) next.delete(entry.id); else if (next.size < 100) next.set(entry.id, entry); } return next; }); }}/>
       <div style={{ maxHeight: "40dvh", overflowY: "auto" }}><Stack gap="xs">{entries.map(entry => <Paper key={entry.id} withBorder radius="md" p="sm" bg={selected.has(entry.id) ? "var(--mantine-color-blue-light)" : undefined}><Checkbox aria-label={"Selecionar " + entry.displayName} checked={selected.has(entry.id)} disabled={saving || loading || !selected.has(entry.id) && selected.size >= 100} onChange={event => toggle(entry, event.currentTarget.checked)} label={<div><Text fw={650} size="sm" style={{ overflowWrap: "anywhere" }}>{entry.displayName}</Text><Group gap="xs" mt={4}><Badge variant="light" color={entry.kind === "GROUP" ? "violet" : "teal"}>{entry.kind === "GROUP" ? "Grupo" : "Contato"}</Badge><Text size="xs" c="dimmed">{entry.externalId}</Text></Group></div>}/></Paper>)}</Stack>{!loading && !entries.length && <Text c="dimmed" ta="center" py="lg">Nenhum contato ou grupo encontrado na agenda atual.</Text>}</div>
       {data && data.total > 100 && <Pagination disabled={saving} value={page} onChange={setPage} total={Math.ceil(data.total / 100)}/>}

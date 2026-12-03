@@ -1,28 +1,9 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import { EmailMessageHtml } from "./email-message-html";
 
-import {
-  ActionIcon,
-  Avatar,
-  Badge,
-  Button,
-  Checkbox,
-  Divider,
-  Drawer,
-  FileButton,
-  Group,
-  Loader,
-  Paper,
-  ScrollArea,
-  Select,
-  Stack,
-  Text,
-  Textarea,
-  ThemeIcon,
-  Title,
-  Tooltip,
-} from "@mantine/core";
+import {ActionIcon,Avatar,Badge,Button,Checkbox,Divider,Drawer,FileButton,Group,Paper,ScrollArea,Select,Stack,Text,Textarea,ThemeIcon,Title,Tooltip} from "@mantine/core";
 import {
   IconAlertTriangle,
   IconArrowBackUp,
@@ -531,9 +512,7 @@ export function EmailTicketDrawer({
       onClose={onClose}
     >
       {loading ? (
-        <Group justify="center" py={120}>
-          <Loader />
-        </Group>
+        <FortunoLoading variant="panel" label="Carregando"/>
       ) : !ticket ? null : (
         <div className={`${styles.emailView} ${inline?styles.readingInline:""}`}>
           <header className={styles.emailTopbar}>

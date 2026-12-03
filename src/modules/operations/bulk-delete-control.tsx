@@ -1,6 +1,7 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { useEffect, useState } from "react";
-import { Alert, Badge, Button, Checkbox, Group, Loader, Modal, ScrollArea, Stack, Switch, Text, Textarea, TextInput } from "@mantine/core";
+import {Alert,Badge,Button,Checkbox,Group,Modal,ScrollArea,Stack,Switch,Text,Textarea,TextInput} from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { IconTrash } from "@tabler/icons-react";
 import { announceOperationTimerChange } from "./timer-client";
@@ -52,7 +53,7 @@ export function BulkActivityDeleteControl({ initialDay, onChanged }: { initialDa
         <TextInput label="Buscar na lista" placeholder="Cliente, atividade ou colaborador" disabled={loading || saving} value={search} onChange={event => setSearch(event.currentTarget.value)} />
         <Switch label="Mostrar somente possíveis duplicadas deste dia" checked={duplicatesOnly} disabled={loading||saving} onChange={event=>{setDuplicatesOnly(event.currentTarget.checked);setIds([]);}}/>
         {duplicatesOnly&&<Alert color="yellow">Mesmo cliente, processo e nome da atividade no mesmo dia. Selecione somente as cópias que deseja remover; confira os responsáveis e mantenha a atividade correta.</Alert>}
-        {loading ? <Group justify="center"><Loader size="sm" /><Text size="sm">Carregando atividades…</Text></Group> : <>
+        {loading ? <FortunoLoading variant="panel" label="Carregando atividades…"/> : <>
           <Group justify="space-between"><Checkbox label={`Selecionar todas as exibidas (${visible.length})`} checked={all} indeterminate={!all && visible.some(row => selected.has(row.id))} disabled={saving || !visible.length || previewDay !== day} onChange={event => setIds(event.currentTarget.checked ? [...new Set([...ids, ...visible.map(row => row.id)])] : ids.filter(id => !visible.some(row => row.id === id)))} /><Badge variant="light" color="red">{ids.length} selecionada(s)</Badge></Group>
           {ids.length > 0 && <Group justify="space-between"><Text size="xs" c="dimmed">{ids.filter(id => !visible.some(row => row.id === id)).length} selecionada(s) fora da busca.</Text><Button size="compact-xs" variant="subtle" disabled={saving} onClick={() => setIds([])}>Limpar seleção</Button></Group>}
           <ScrollArea.Autosize mah={300} type="auto"><Stack gap="xs">{visible.map(row => <Checkbox.Card key={row.id} checked={selected.has(row.id)} onClick={() => { if (!saving) setIds(selected.has(row.id) ? ids.filter(id => id !== row.id) : [...ids, row.id]); }} p="sm" radius="md"><Group wrap="nowrap" align="flex-start"><Checkbox.Indicator disabled={saving} /><div><Text size="sm" fw={600}>{row.client.name}</Text><Text size="sm">{row.title}</Text>{Number(row.duplicateCount)>1&&<Badge size="xs" color="orange" variant="light">{row.duplicateCount} possíveis cópias neste dia</Badge>}<Text size="xs" c="dimmed">{row.responsible?.name || row.responsible?.email || "Sem responsável"} · {statuses[row.status] || row.status}</Text></div></Group></Checkbox.Card>)}{!visible.length && <Text size="sm" c="dimmed" ta="center" p="md">Nenhuma atividade para essa data e busca.</Text>}</Stack></ScrollArea.Autosize>

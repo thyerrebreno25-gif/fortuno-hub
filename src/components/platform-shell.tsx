@@ -1,4 +1,5 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import { navigationGroup, navigationGroups, type NavigationGroup } from "./navigation-groups";
 import type { Route } from "next";
@@ -450,7 +451,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
 
         <section className={`${styles.content} ${pathname === "/atendimento" ? styles.mailContent : pathname === "/whatsapp" ? styles.whatsappContent : ""}`}>
           {!permissionsLoaded ? (
-            <div style={{ padding: 32 }}>Carregando permissões...</div>
+            <FortunoLoading variant="page" label="Carregando permissões"/>
           ) : currentAllowed ? (
             children
           ) : (

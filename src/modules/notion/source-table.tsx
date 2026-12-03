@@ -1,6 +1,7 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button, Checkbox, Group, Loader, Paper, Popover, Select, Stack, Table, Text, TextInput, Title } from "@mantine/core";
+import {Alert,Badge,Button,Checkbox,Group,Paper,Popover,Select,Stack,Table,Text,TextInput,Title} from "@mantine/core";
 import { defaultColumns, fieldColor, notionRequest, type Detail, type Item } from "./client";
 import styles from "./notion.module.css";
 
@@ -30,7 +31,7 @@ export function SourceTable({ source, onPage }: { source: Item; onPage: (item: I
       {(query || filterField || sortField || direction !== "ascending") && <Button size="xs" variant="subtle" onClick={() => { setQuery(""); setFilterField(null); setFilterValue(""); setSortField(null); setDirection("ascending"); }}>Limpar filtros</Button>}
     </Group>
     {error && <Alert color="red">{error}</Alert>}
-    {!data && loading && <Loader size="sm" />}
+    {!data && loading && <FortunoLoading variant="panel" label="Carregando"/>}
     {data && <div className={styles.tableScroll} role="region" aria-label="Lista de registros do Notion" tabIndex={0}><Table striped highlightOnHover className={styles.clientTable}><Table.Thead><Table.Tr>{columns.map((column) => <Table.Th key={column}>{column}</Table.Th>)}<Table.Th>Ficha</Table.Th></Table.Tr></Table.Thead><Table.Tbody>{data.items?.map((row) => <Table.Tr key={row.id} onClick={() => onPage(row)}>{columns.map((column) => <Table.Td key={column}>{row.fields?.[column]?.values?.length ? <Group gap={4} wrap="nowrap">{row.fields[column].values.map((value, index) => <Badge key={index} color={fieldColor(value.color)} variant="light" tt="none" size="sm">{value.label || "—"}</Badge>)}</Group> : <span title={row.properties?.[column]}>{row.properties?.[column] || "—"}</span>}</Table.Td>)}<Table.Td><Button size="compact-xs" variant="subtle" aria-label={`Abrir ficha de ${row.title}`} onClick={(event) => { event.stopPropagation(); onPage(row); }}>Abrir ficha ↗</Button></Table.Td></Table.Tr>)}</Table.Tbody></Table></div>}
     {data && !data.items?.length && !loading && <Text c="dimmed" size="sm" py="md">Nenhum registro corresponde à busca e aos filtros nesta base.</Text>}
     {data?.cursor && <Button variant="light" size="xs" loading={loading} onClick={() => void load(data.cursor!)}>Carregar mais registros</Button>}

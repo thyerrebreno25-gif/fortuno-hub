@@ -1,21 +1,10 @@
-/* eslint-disable react-hooks/set-state-in-effect */
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
+/* eslint-disable react-hooks/set-state-in-effect */
+
 
 import { useEffect, useMemo, useState } from "react";
-import {
-  Alert,
-  Button,
-  Group,
-  Loader,
-  Paper,
-  ScrollArea,
-  Select,
-  Stack,
-  Switch,
-  Table,
-  Text,
-  Title,
-} from "@mantine/core";
+import {Alert,Button,Group,Paper,ScrollArea,Select,Stack,Switch,Table,Text,Title} from "@mantine/core";
 
 const modules = [
   ["MANAGEMENT", "Gestão"],
@@ -309,9 +298,7 @@ export function PermissionsManager() {
 
   if (loading) {
     return (
-      <Group justify="center" p="xl">
-        <Loader />
-      </Group>
+      <FortunoLoading variant="panel" label="Carregando"/>
     );
   }
 

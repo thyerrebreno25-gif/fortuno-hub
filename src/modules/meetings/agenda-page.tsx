@@ -1,7 +1,8 @@
 "use client";
+import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { FilterPanel } from "@/components/filter-panel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Badge, Button, Checkbox, Group, Loader, Menu, Modal, MultiSelect, Paper, SegmentedControl, SimpleGrid, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
+import {Alert,Badge,Button,Checkbox,Group,Menu,Modal,MultiSelect,Paper,SegmentedControl,SimpleGrid,Stack,Text,Textarea,TextInput,Title} from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { dayKey } from "./model";
 import { formatMeetingDate, inputToIso, jsonRequest, localDateInput, meetingRequest } from "./client";
@@ -109,7 +110,7 @@ export function AgendaPage() {
   return <div className={styles.page}>
     <div className={styles.hero}><Group justify="space-between"><div><Text size="xs" fw={800} c="blue">COMPROMISSOS · METAS · PRAZOS</Text><Title order={2}>Agenda</Title></div><Group><Button variant="default" component="a" href="/reunioes">Central de reuniões</Button>{createMenu()}</Group></Group></div>
     {error && <Alert color="red">{error}</Alert>}
-    {!data && loading && <Loader />}
+    {!data && loading && <FortunoLoading variant="panel" label="Carregando"/>}
     {data && <>
       {data.pending.length > 0 && <Alert color="orange" title={`${data.pending.length} entregas precisam de atenção`}><Stack gap={6}>{data.pending.slice(0, 8).map((item) => <Text size="sm" key={item.id}><a href={`/reunioes?meeting=${encodeURIComponent(item.meetingId)}`}>{item.title}</a> · {formatMeetingDate(item.dueAt)} · {new Date(item.dueAt) < new Date() ? "Atrasada" : "Prazo próximo"}</Text>)}<Text size="xs">Os avisos permanecem enquanto a entrega não receber o check na reunião.</Text></Stack></Alert>}
       <div className={calendarStyles.workspace}>
@@ -134,9 +135,9 @@ export function AgendaPage() {
           </div>
           <FilterPanel title="Filtros da agenda"><Group px="md" py="xs" gap="sm"><TextInput type="date" size="xs" aria-label="Ir para uma data" value={anchor} onChange={(event) => { if (/^\d{4}-\d{2}-\d{2}$/.test(event.currentTarget.value)) setAnchor(event.currentTarget.value); }} /><Checkbox size="xs" label="Fortuno" checked={showHub} onChange={(event) => setShowHub(event.currentTarget.checked)} /><Checkbox size="xs" color="green" label="Google" checked={showGoogle} onChange={(event) => setShowGoogle(event.currentTarget.checked)} /><Text size="xs" c="dimmed">Horário de Brasília</Text></Group></FilterPanel>
           {teamError&&<Alert color="orange">{teamError}</Alert>}
-          {teamLoading&&<Group p="sm"><Loader size="xs"/><Text size="xs">Consultando disponibilidade da equipe…</Text></Group>}
+          {teamLoading&&<FortunoLoading variant="compact" label="Consultando disponibilidade da equipe…"/>}
           {data.truncated && <Alert color="orange">Exibindo os primeiros 1.000 compromissos deste período.</Alert>}
-          {loading ? <Group justify="center" p="xl"><Loader size="sm" /><Text size="sm" c="dimmed">Carregando compromissos…</Text></Group> : <CalendarBoard anchor={anchor} view={view} today={today} items={visibleItems} renderItem={item=>"team" in item ? <span className={calendarStyles.teamBusy} title={item.title}>{item.title}</span> : eventButton(item)} onDate={selectDay} onCreate={data.permissions.canCreate && !busy ? createAt : undefined} />}
+          {loading ? <FortunoLoading variant="panel" label="Carregando compromissos…"/> : <CalendarBoard anchor={anchor} view={view} today={today} items={visibleItems} renderItem={item=>"team" in item ? <span className={calendarStyles.teamBusy} title={item.title}>{item.title}</span> : eventButton(item)} onDate={selectDay} onCreate={data.permissions.canCreate && !busy ? createAt : undefined} />}
         </div>
       </div>
       <Paper withBorder radius="lg" p="lg"><Stack><Group justify="space-between"><div><Title order={4}>Google Agenda</Title><Text size="sm" c="dimmed">A conexão é individual. O Hub envia seus compromissos e permite consultar os eventos externos da agenda principal.</Text></div><Badge color={data.connection?.status === "CONNECTED" ? "green" : "gray"}>{data.connection?.status === "CONNECTED" ? "Conectado" : data.googleConfigured ? "Não conectado" : "Configuração pendente"}</Badge></Group>
