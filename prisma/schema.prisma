@@ -314,6 +314,7 @@ enum AssistantMessageRole {
 }
 
 model Organization {
+  emailTriagePolicy EmailTriagePolicy?
   whatsappDepartments WhatsAppDepartment[]
   fathomConnections FathomConnection[]
   whatsappReadStates WhatsAppReadState[]
@@ -2461,4 +2462,12 @@ model PasswordRecoveryRequest {
   @@index([createdAt])
   @@index([status,nextAttemptAt])
   @@index([userId])
+}
+
+model EmailTriagePolicy {
+  organizationId String @id
+  policy Json
+  updatedAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedById String
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 }

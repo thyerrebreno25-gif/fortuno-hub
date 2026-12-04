@@ -1,3 +1,5 @@
+const triageStore=vi.hoisted(()=>({read:vi.fn()}));
+vi.mock("./triage-store",()=>({readEmailTriagePolicy:triageStore.read}));
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const database = vi.hoisted(() => ({
@@ -31,7 +33,7 @@ const abismoClient = {
 };
 
 describe("classificação e roteamento do Atendimento", () => {
-  beforeEach(() => {
+  beforeEach(() => { triageStore.read.mockResolvedValue({policy:{version:1,mode:"SIMULATION",rules:[]}});
     database.findMember.mockResolvedValue({ userId: "member" });
     database.findClients.mockReset();
     database.findIdentities.mockReset();
@@ -130,7 +132,7 @@ describe("classificação e roteamento do Atendimento", () => {
 
 
 describe("identificação automática do cliente do e-mail", () => {
-  beforeEach(() => { vi.clearAllMocks(); database.findMember.mockResolvedValue({ userId: "member" }); database.findIdentities.mockResolvedValue([]); });
+  beforeEach(() => { triageStore.read.mockResolvedValue({policy:{version:1,mode:"SIMULATION",rules:[]}}); vi.clearAllMocks(); database.findMember.mockResolvedValue({ userId: "member" }); database.findIdentities.mockResolvedValue([]); });
   const classify = (textBody: string, senderEmail = "cobranca@fornecedor.test", extra = {}) => classifyAndRouteEmail({ organizationId: "org-1", senderEmail, subject: "Documento financeiro", textBody, ...extra });
   it("reconhece o nome sem o sufixo jurídico e entidades HTML", async () => {
     database.findClients.mockResolvedValue([{ ...abismoClient, name: "Café Vitória LTDA", serviceAliases: null }]);
@@ -162,3 +164,5 @@ describe("identificação automática do cliente do e-mail", () => {
     expect((await classify("Documento", undefined, { recipientEmails: ["geral@destino.test"] })).clientId).toBeNull();
   });
 });
+
+it("automatic triage does not assign inactive collaborators",async()=>{vi.clearAllMocks();triageStore.read.mockResolvedValue({policy:{version:1,mode:"AUTOMATIC",rules:[]}});database.findClients.mockResolvedValue([abismoClient]);database.findIdentities.mockResolvedValue([]);database.findMember.mockResolvedValue(null);const result=await classifyAndRouteEmail({organizationId:"org-1",senderEmail:"x@test.com",subject:"Abismo Anhumas: boleto",textBody:"Segue fatura"});expect(result.clientId).toBe(abismoClient.id);expect(result.assignedToId).toBeNull();expect(database.findMember.mock.calls[0][0].where).toMatchObject({organizationId:"org-1",active:true,role:{not:"CLIENT"}});});

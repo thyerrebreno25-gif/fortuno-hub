@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS "EmailTriagePolicy" (
+  "organizationId" TEXT PRIMARY KEY REFERENCES "Organization"(id) ON DELETE CASCADE,
+  policy JSONB NOT NULL,
+  "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updatedById" TEXT NOT NULL
+);
+ALTER TABLE "EmailTriagePolicy" ENABLE ROW LEVEL SECURITY;

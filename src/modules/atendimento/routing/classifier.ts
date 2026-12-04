@@ -1,3 +1,5 @@
+import { readEmailTriagePolicy } from "./triage-store";
+import { evaluateEmailTriage } from "./triage-engine";
 import { prisma } from "@/lib/prisma";
 
 export type RoutingArea =
@@ -174,7 +176,7 @@ export async function classifyAndRouteEmail(
 
   const fullText = `${subject} ${body}`;
 
-  const clients = await prisma.client.findMany({
+  const [clients, identities, triage] = await Promise.all([prisma.client.findMany({
     where: {
       organizationId: input.organizationId,
       active: true,
@@ -192,9 +194,7 @@ export async function classifyAndRouteEmail(
       generalResponsibleId: true,
       serviceAliases: true,
     },
-  });
-
-  const identities = await prisma.clientEmailIdentity.findMany({
+  }), prisma.clientEmailIdentity.findMany({
     where: {
       active: true,
       client: {
@@ -206,7 +206,12 @@ export async function classifyAndRouteEmail(
       clientId: true,
       normalizedEmail: true,
     },
-  });
+  }), readEmailTriagePolicy(input.organizationId)]);
+  if(triage.policy.mode==="AUTOMATIC"){
+    const decision=evaluateEmailTriage(input,clients,identities,triage.policy);
+    if(decision.assignedToId&&!await prisma.organizationMember.findFirst({where:{organizationId:input.organizationId,userId:decision.assignedToId,active:true,role:{not:"CLIENT"}},select:{userId:true}})){decision.assignedToId=null;decision.reviewRequired=true;}
+    return decision;
+  }
 
   const identityMap = new Map<string, Set<string>>();
 

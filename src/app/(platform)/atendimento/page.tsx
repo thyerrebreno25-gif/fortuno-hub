@@ -48,6 +48,7 @@ import {
   useState,
   useRef,
 } from "react";
+import {EmailTriageManager} from "@/modules/atendimento/components/email-triage-manager";
 import { GmailConnectionCard } from "@/modules/atendimento/components/gmail-connection-card";
 import { EmailTicketDrawer } from "@/modules/atendimento/components/email-ticket-drawer";
 import styles from "./atendimento.module.css";
@@ -84,6 +85,7 @@ const formatDate = (value?: string) =>
     : "—";
 
 export default function AtendimentoPage() {
+  const [triageOpen,setTriageOpen]=useState(false);
   const [bootstrap, setBootstrap] = useState<Any | null>(null);
   const [tickets, setTickets] = useState<Any[]>([]);
   const [stats, setStats] = useState<Any>({});
@@ -336,7 +338,7 @@ export default function AtendimentoPage() {
         <Group gap={5} wrap="nowrap">
           {bootstrap.currentUser?.canManage&&<Tooltip label={analyticsOpen?"Voltar à caixa":"Análise de e-mails"}><ActionIcon variant={analyticsOpen?"light":"subtle"} size="lg" aria-label="Análise de e-mails" onClick={()=>setAnalyticsOpen(value=>!value)}><IconChartBar size={21}/></ActionIcon></Tooltip>}
           <Menu position="bottom-end" width={255} shadow="md"><Menu.Target><ActionIcon size="lg" variant="subtle" aria-label="Opções dos e-mails"><IconDotsVertical size={21}/></ActionIcon></Menu.Target><Menu.Dropdown>
-            <Menu.Item onClick={()=>setConnectionOpen(true)}>Conexão Gmail</Menu.Item>
+            <Menu.Item onClick={()=>setConnectionOpen(true)}>Conexão Gmail</Menu.Item>{bootstrap.currentUser?.canManage&&bootstrap.permission?.canEdit&&<Menu.Item onClick={()=>setTriageOpen(true)}>Triagem inteligente de e-mails</Menu.Item>}
             {bootstrap.currentUser?.canManage&&bootstrap.permission?.canEdit&&<Menu.Item disabled={classifying} onClick={()=>void identifyClients()}>Identificar clientes dos e-mails</Menu.Item>}
             {bootstrap.permission?.canManage&&<><Menu.Divider/><Menu.Item disabled={saving} onClick={()=>setArchiveAction(view==="ARCHIVED"?"restore":"archive")}>{view==="ARCHIVED"?"Restaurar arquivados":"Arquivar todos os e-mails"}</Menu.Item>{view==="ARCHIVED"&&<Menu.Item disabled={saving} color="red" onClick={()=>{setDeleteConfirmation("");setArchiveAction("delete");}}>Excluir todos os arquivados</Menu.Item>}</>}
             {bootstrap.permission?.canCreate&&bootstrap.currentUser?.canManage&&<><Menu.Divider/><Menu.Item onClick={()=>setNewOpen(true)}>Simular e-mail para teste</Menu.Item></>}
@@ -347,7 +349,7 @@ export default function AtendimentoPage() {
       {archiveNotice&&<Alert color="teal" withCloseButton onClose={()=>setArchiveNotice("")}>{archiveNotice}</Alert>}
       {classificationNotice&&<Alert color="teal" withCloseButton onClose={()=>setClassificationNotice("")}>{classificationNotice}</Alert>}
       {error&&<Alert color="red" withCloseButton onClose={()=>setError("")}>{error}</Alert>}
-      <Modal opened={connectionOpen} onClose={()=>setConnectionOpen(false)} title="Conexão Gmail" size="lg"><GmailConnectionCard/></Modal>
+      <EmailTriageManager opened={triageOpen} onClose={()=>setTriageOpen(false)}/><Modal opened={connectionOpen} onClose={()=>setConnectionOpen(false)} title="Conexão Gmail" size="lg"><GmailConnectionCard/></Modal>
       {analyticsOpen&&bootstrap.currentUser?.canManage?<div className={styles.analyticsWorkspace}><EmailAnalyticsPanel clients={clientOptions}/></div>:<>
       <div className={styles.mailToolbar}>
         <Group gap={5} wrap="nowrap"><Tooltip label={sidebarHidden?"Mostrar pastas e clientes":"Recolher pastas e clientes"}><ActionIcon aria-label={sidebarHidden?"Mostrar pastas e clientes":"Recolher pastas e clientes"} variant="subtle" onClick={()=>setSidebarHidden(v=>!v)}>{sidebarHidden?<IconLayoutSidebarLeftExpand size={19}/>:<IconLayoutSidebarLeftCollapse size={19}/>}</ActionIcon></Tooltip><Button variant="subtle" size="compact-sm" loading={refreshing} leftSection={<IconRefresh size={16}/>} onClick={()=>void refreshMailbox()}>Atualizar</Button></Group>
