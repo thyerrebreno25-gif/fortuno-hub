@@ -8,6 +8,7 @@ import {outgoingContext} from "./outgoing-context";
 import {object} from "./uazapi";
 import {whatsappConnection,sendUazapiText} from "./uazapi-server";
 import {ANSWERED_SURVEY_COOLDOWN_DAYS,nextSurveyBusinessTime} from "./survey-core";
+import {surveyAudience} from "./survey-audience";
 import {surveyCooldownWhere} from "./survey-cooldown";
 export const surveyTokenHash=(token:string)=>createHash("sha256").update(token).digest("hex");
 export async function scheduleSurveyForTicket(ticketId:string,organizationId:string,now=new Date()) {
@@ -22,10 +23,11 @@ export async function scheduleSurveyForTicket(ticketId:string,organizationId:str
   if(!group)return null;
 
   return prisma.$transaction(async tx=>{
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"survey:"+organizationId+":"+ticket.clientId}))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"survey-audience:"+organizationId}))`;
+    const audience=await surveyAudience(tx,organizationId,ticket.client!.id);
     const [optOut,previous]=await Promise.all([
       tx.whatsAppSurveyClientState.findUnique({where:{organizationId_clientId:{organizationId,clientId:ticket.client!.id}}}),
-      tx.whatsAppSurvey.findFirst({where:{organizationId,clientId:ticket.client!.id,...surveyCooldownWhere(policy.cadenceDays,now)},select:{id:true}}),
+      tx.whatsAppSurvey.findFirst({where:{organizationId,AND:[audience,surveyCooldownWhere(policy.cadenceDays,now)]},select:{id:true}}),
     ]);
     if(optOut?.optedOutAt||previous)return null;
     if(await tx.whatsAppSurvey.findFirst({where:{organizationId,ticketId:ticket.id,createdAt:{gte:ticket.resolvedAt!}},select:{id:true}}))return null;
@@ -51,11 +53,12 @@ async function dispatchSurvey(id:string,now=new Date()) {
   if(optOut?.optedOutAt||reopened||!client){await cancel("Cliente sem elegibilidade, com novo atendimento ou que recusou novas pesquisas.");return;}
   const token=randomBytes(32).toString("base64url"),expiresAt=new Date(now.getTime()+7*86400000);
   const claimed=await prisma.$transaction(async tx=>{
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"survey:"+original.organizationId+":"+original.clientId}))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"survey-audience:"+original.organizationId}))`;
     const currentPolicy=await tx.whatsAppSurveyPolicy.findUnique({where:{organizationId:original.organizationId}});
     const stopped=await tx.whatsAppSurveyClientState.findUnique({where:{organizationId_clientId:{organizationId:original.organizationId,clientId:original.clientId}}});
     if(!currentPolicy?.enabled||stopped?.optedOutAt)return false;
-    const previous=await tx.whatsAppSurvey.findFirst({where:{organizationId:original.organizationId,clientId:original.clientId,id:{not:id},...surveyCooldownWhere(currentPolicy.cadenceDays,now)},select:{id:true}});
+    const audience=await surveyAudience(tx,original.organizationId,original.clientId);
+    const previous=await tx.whatsAppSurvey.findFirst({where:{organizationId:original.organizationId,id:{not:id},AND:[audience,surveyCooldownWhere(currentPolicy.cadenceDays,now)]},select:{id:true}});
     if(previous){await tx.whatsAppSurvey.updateMany({where:{id,status:"PENDING"},data:{status:"CANCELLED",error:"Intervalo mínimo entre pesquisas ainda não atingido."}});return false;}
     return (await tx.whatsAppSurvey.updateMany({where:{id,status:"PENDING",scheduledAt:{lte:now}},data:{status:"SENDING",sentAt:now,expiresAt,tokenHash:surveyTokenHash(token)}})).count===1;
   });

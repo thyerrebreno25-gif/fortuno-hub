@@ -1,5 +1,5 @@
 import {operationWeekend} from "./business-days";
-import {nextBusinessRoutine} from "./routine-calendar";
+import {nextBusinessRoutine,previousBusinessRoutine} from "./routine-calendar";
 export type RecurrenceData = {
   reportCluster?:string;
   interval?: number;
@@ -16,7 +16,7 @@ const startOfDay=(date:Date)=>new Date(Date.UTC(date.getUTCFullYear(),date.getUT
 const dateKey=(date:Date)=>date.toISOString().slice(0,10);
 const parseDate=(value?:string|null)=>value?new Date(value+"T12:00Z"):null;
 export function matchesRecurrence(type: string, data: RecurrenceData | null | undefined, date: Date) {
-  if(operationWeekend(dateKey(date))&&!nextBusinessRoutine(type,data))return false;
+  if(operationWeekend(dateKey(date))&&!nextBusinessRoutine(type,data)&&!previousBusinessRoutine(type,data))return false;
   const cfg=data||{}; const current=startOfDay(date); const start=parseDate(cfg.startDate)||current; const end=parseDate(cfg.endDate);
   if(current<startOfDay(start)) return false; if(end&&current>startOfDay(end)) return false;
   if(type==="ONCE") return dateKey(current)===dateKey(start);

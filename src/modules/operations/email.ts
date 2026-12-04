@@ -356,7 +356,9 @@ export async function sendOperationCompletionEmail(input: CompletionInput): Prom
     process.env.SUPPORT_FROM_EMAIL,
   ]);
 
-  const recipients = input.to.map((email) => email.trim()).filter(Boolean);
+  const recipients = input.to.map((email) => email.trim()).filter(email =>
+    Boolean(email) && email.toLowerCase() !== "contato@holdercontabilidade.com"
+  );
   if (!recipients.length) return { sent: false, reason: "Cliente sem e-mail operacional cadastrado." };
 
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");

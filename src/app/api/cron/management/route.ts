@@ -11,6 +11,7 @@ import { syncCalendarEvents } from "@/modules/meetings/google-calendar";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { after, NextResponse } from "next/server";
 import { runScheduledManagementSync } from "@/modules/management/sync";
+import { runBackgroundMaintenance } from "@/modules/management/background-cadence";
 import { pollGmailConnections } from "@/modules/atendimento/gmail/sync";
 import { runNotionClientSync } from "@/modules/notion/client-sync";
 import { processWhatsAppHistory, scheduleConnectedHistory } from "@/modules/whatsapp/history-sync";
@@ -23,15 +24,32 @@ export async function POST(request: Request) {
   if (!secret || expected.length !== provided.length || !timingSafeEqual(expected, provided)) return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
   after(async () => { await Promise.allSettled([
     prisma.$queryRaw`SELECT public.fortuno_close_ad_hoc_timers()`,
-    processDailyActivities(),
     processScheduledBroadcasts(),
     processDailyOperatorReports(),
     processDailyOperatorReports(new Date(),"SERVICE"),
     processPasswordRecoveryQueue(),
     processWhatsAppSurveys(),
     processQueuedMeetingReports(),
-    syncConnectedFathom(),
-    (async () => { await runNotionClientSync().catch(() => undefined); await scheduleConnectedHistory().catch(() => undefined); await scheduleConnectedDirectories().catch(() => undefined); await Promise.allSettled([runScheduledManagementSync(), pollGmailConnections(), processWhatsAppHistory(), processDirectorySync(), syncCalendarEvents()]); })(),
+    // Incoming/outgoing messages, recovery and due deliveries keep their minute
+    // cadence. Only support synchronization uses the shared five-minute gate.
+    pollGmailConnections(),
+    processWhatsAppHistory(),
+    runBackgroundMaintenance(async () => {
+      const results = await Promise.allSettled([
+        processDailyActivities(),
+        syncConnectedFathom(),
+        runNotionClientSync(),
+        scheduleConnectedHistory(),
+        (async () => { await scheduleConnectedDirectories(); await processDirectorySync(); })(),
+        runScheduledManagementSync(),
+        syncCalendarEvents(),
+      ]);
+      if (results.some(result => result.status === "rejected")) {
+        // Do not log provider payloads, customer data or tokens.
+        console.error("Background support synchronization incomplete; retry scheduled.");
+        throw new Error("SUPPORT_SYNC_INCOMPLETE");
+      }
+    }),
   ]); });
   return NextResponse.json({ accepted: true }, { status: 202 });
 }

@@ -2,14 +2,14 @@ import { createHash, createHmac } from "node:crypto";
 
 export async function setupManagementSchedule(client) {
   if (process.env.VERCEL_ENV !== "production") return;
-  // Each production project invokes its own stable hostname with its own secret.
-  // Client and worker leases prevent duplicate calls when deployments share a DB.
   const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  // The retired duplicate must never reinstall its own scheduler on a rebuild.
+  if (host === "fortuno-hub.vercel.app") return;
   const integrationKey = process.env.INTEGRATION_TOKEN_ENCRYPTION_KEY || process.env.GMAIL_TOKEN_ENCRYPTION_KEY;
   const secret = process.env.CRON_SECRET || (integrationKey ? createHmac("sha256", integrationKey).update("fortuno-management-sync-v1").digest("hex") : "");
   if (!host || !secret) throw Object.assign(new Error("Scheduler configuration unavailable"), { code: "MISSING_SCHEDULER_CONFIG" });
-  const origin = new URL(`https://${host}`).origin;
   if (!/^[a-zA-Z0-9.-]+$/.test(host) || !host.includes(".")) throw Object.assign(new Error("Invalid production origin"), { code: "INVALID_SCHEDULER_ORIGIN" });
+  const origin = "https://app.hubsuporte.shop";
   const suffix = createHash("sha256").update(origin).digest("hex").slice(0, 16);
   const id = `schedule-${suffix}`, jobName = `fortuno-management-${suffix}`;
   try {
@@ -18,6 +18,13 @@ export async function setupManagementSchedule(client) {
     await client.query("CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog");
     await client.query("CREATE EXTENSION IF NOT EXISTS pg_net WITH SCHEMA extensions");
     await client.query("CREATE EXTENSION IF NOT EXISTS supabase_vault WITH SCHEMA vault");
+    // Consolidate only the two audited Fortuno deployments. Other jobs, other
+    // projects and the independent 20h timer closure are not changed.
+    const retiredIds = ["https://fortuno-hub.vercel.app", "https://fortuno-hub-7fvh.vercel.app"]
+      .map(value => createHash("sha256").update(value).digest("hex").slice(0, 16));
+    const retiredJobs = retiredIds.map(value => `fortuno-management-${value}`);
+    await client.query("SELECT cron.unschedule(jobid) FROM cron.job WHERE jobname = ANY($1::text[])", [retiredJobs]);
+    await client.query('DELETE FROM "ManagementSyncState" WHERE id = ANY($1::text[])', [retiredIds.map(value => `schedule-${value}`)]);
     const saveSecret = async (name, value) => {
       const found = await client.query("SELECT id FROM vault.secrets WHERE name = $1", [name]);
       if (found.rows[0]) await client.query("SELECT vault.update_secret($1::uuid, $2::text)", [found.rows[0].id, value]);
@@ -32,7 +39,7 @@ export async function setupManagementSchedule(client) {
     await client.query('INSERT INTO "ManagementSyncState" (id, origin, "configuredAt") VALUES ($1, $2, NOW()) ON CONFLICT (id) DO UPDATE SET origin=EXCLUDED.origin, "configuredAt"=NOW(), "setupError"=NULL', [id, origin]);
     await client.query("SELECT cron.schedule('fortuno-ad-hoc-close', '0 23 * * *', 'SELECT public.fortuno_close_ad_hoc_timers();')");
     await client.query("COMMIT");
-    console.log("Management: automatic cloud schedule configured (15-minute refresh).");
+    console.log("Management: one canonical cloud schedule configured; audited duplicate schedules retired.");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     await client.query('INSERT INTO "ManagementSyncState" (id, origin, "setupError") VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET "setupError"=EXCLUDED."setupError"', [id, origin, `Configuração automática pendente (${String(error.code || "unknown").replace(/[^a-zA-Z0-9_]/g, "").slice(0,60)}).`]);

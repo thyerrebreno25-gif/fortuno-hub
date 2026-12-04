@@ -5,7 +5,7 @@ export {matchesRecurrence} from "./recurrence-matcher";
 import {reportRoutine,validReportCluster} from "./report-routine";
 import {managerRoutine} from "./manager-owner";
 import {operationOccurrenceDay} from "./business-days";
-import {nextBusinessRoutine,routineOccurrenceDay} from "./routine-calendar";
+import {nextBusinessRoutine,previousBusinessRoutine,routineOccurrenceDay} from "./routine-calendar";
 import {untouchedRoutineActivity} from "./activity-untouched";
 import {operationToday} from "./activity-deadline";
 import {routinePriority} from "./routine-policy";
@@ -50,7 +50,7 @@ export async function generateActivityForConfiguration(configurationId: string, 
   const cfg=(configuration.recurrenceData||{}) as RecurrenceData;
   const holidays=preloadedHolidays||await holidaySet(configuration.client.organizationId,addDays(sourceDate,-10),addDays(sourceDate,10));
   const scheduledDate=adjustedDate(configuration.recurrenceType,cfg,startOfDay(sourceDate),holidays);
-  if(!scheduledDate||dateKey(scheduledDate)<operationToday()||(cfg.startDate&&dateKey(scheduledDate)<cfg.startDate)) return null;
+  if(!scheduledDate||dateKey(scheduledDate)<operationToday()||(!previousBusinessRoutine(configuration.recurrenceType,cfg)&&cfg.startDate&&dateKey(scheduledDate)<cfg.startDate)) return null;
   const existing=await prisma.operationActivity.findUnique({where:{clientProcessId_occurrenceDate:{clientProcessId:configuration.id,occurrenceDate:scheduledDate}}});
   if(existing) return prisma.operationActivity.findUnique({where:{id:existing.id},include:activityInclude});
 
@@ -90,9 +90,9 @@ export async function generateActivitiesRange(from: Date, to: Date, organization
   const holidayCache=new Map<string,Set<string>>(); let created=0,skipped=0;
   for(const orgId of new Set(configurations.map(c=>c.client.organizationId))) holidayCache.set(orgId,await holidaySet(orgId,addDays(from,-10),addDays(to,10)));
   for(const c of configurations){const cfg=c.recurrenceData as RecurrenceData,holidays=holidayCache.get(c.client.organizationId)!;
-   for(let d=addDays(from,nextBusinessRoutine(c.recurrenceType,cfg)?-370:0);d<=startOfDay(to);d=addDays(d,1)){
+   for(let d=addDays(from,nextBusinessRoutine(c.recurrenceType,cfg)?-370:0);d<=addDays(to,previousBusinessRoutine(c.recurrenceType,cfg)?370:0);d=addDays(d,1)){
     if(!matchesRecurrence(c.recurrenceType,cfg,d)){skipped++;continue;}
-    const scheduledDate=adjustedDate(c.recurrenceType,cfg,d,holidays);if(!scheduledDate||scheduledDate<startOfDay(from)){skipped++;continue;}
+    const scheduledDate=adjustedDate(c.recurrenceType,cfg,d,holidays);if(!scheduledDate||scheduledDate<startOfDay(from)||previousBusinessRoutine(c.recurrenceType,cfg)&&scheduledDate>startOfDay(to)){skipped++;continue;}
     const before=await prisma.operationActivity.count({where:{clientProcessId:c.id,occurrenceDate:scheduledDate}});
     const result=await generateActivityForConfiguration(c.id,d,actorUserId,holidays);if(result&&!before)created++;else skipped++;
    }
@@ -108,9 +108,9 @@ export async function generateActivitiesForConfigurationRange(configurationId:st
   const holidays=await holidaySet(configuration.client.organizationId,addDays(from,-10),addDays(to,10));
   let created=0,skipped=0;
   const cfg=configuration.recurrenceData as RecurrenceData;
-  for(let d=addDays(from,nextBusinessRoutine(configuration.recurrenceType,cfg)?-370:0);d<=startOfDay(to);d=addDays(d,1)){
+  for(let d=addDays(from,nextBusinessRoutine(configuration.recurrenceType,cfg)?-370:0);d<=addDays(to,previousBusinessRoutine(configuration.recurrenceType,cfg)?370:0);d=addDays(d,1)){
     if(!matchesRecurrence(configuration.recurrenceType,cfg,d)){skipped++;continue;}
-    const scheduledDate=adjustedDate(configuration.recurrenceType,cfg,d,holidays);if(!scheduledDate||scheduledDate<startOfDay(from)){skipped++;continue;}
+    const scheduledDate=adjustedDate(configuration.recurrenceType,cfg,d,holidays);if(!scheduledDate||scheduledDate<startOfDay(from)||previousBusinessRoutine(configuration.recurrenceType,cfg)&&scheduledDate>startOfDay(to)){skipped++;continue;}
     const result=await generateActivityForConfiguration(configuration.id,d,actorUserId,holidays);
     if(result) created++; else skipped++;
   }

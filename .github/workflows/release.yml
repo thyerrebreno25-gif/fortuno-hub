@@ -1,0 +1,37 @@
+name: Publicar lote em produção
+on:
+  schedule:
+    # Brasília (UTC-3): 12h e 18h, segunda a sexta.
+    - cron: '0 15,21 * * 1-5'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: fortuno-production-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Promover main para production apenas se houver alterações
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const repo = context.repo;
+            const source = await github.rest.git.getRef({ ...repo, ref: 'heads/main' });
+            let current;
+            try {
+              current = await github.rest.git.getRef({ ...repo, ref: 'heads/production' });
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              await github.rest.git.createRef({ ...repo, ref: 'refs/heads/production', sha: source.data.object.sha });
+              core.notice('Primeiro lote de produção criado.');
+              return;
+            }
+            if (current.data.object.sha === source.data.object.sha) {
+              core.notice('Nenhuma alteração pendente; nenhum build solicitado.');
+              return;
+            }
+            await github.rest.git.updateRef({ ...repo, ref: 'heads/production', sha: source.data.object.sha, force: false });
+            core.notice('Lote promovido para production. Confira o deploy da Vercel antes de considerar publicado.');

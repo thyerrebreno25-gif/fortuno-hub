@@ -1,3 +1,4 @@
+import {previousBusinessRoutine} from "@/modules/operations/routine-calendar";
 import {automaticRoutine,paymentWindowSource} from "@/modules/operations/automatic-routines";
 import {automaticRoutineSchedule} from "@/modules/operations/automatic-routines-server";
 import {refreshReceiptWindowsSafely} from "@/modules/operations/automatic-routines-refresh";
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
       prisma.operationProcess.findFirst({ where: { id: processId, organizationId: member.organizationId } }),
     ]);
     if (!client || !process) return NextResponse.json({ error: "Cliente ou processo não encontrado." }, { status: 404 });
-    const standard=await automaticRoutineSchedule(prisma,member.organizationId,clientId,process.name,brazilDay(),"18:00",false,typeof body.responsibleId==="string"?body.responsibleId:null);
+    const standard=await automaticRoutineSchedule(prisma,member.organizationId,clientId,process.name,brazilDay(),"18:00",body.confirmWithoutPaymentWindow===true,typeof body.responsibleId==="string"?body.responsibleId:null);
     if(standard)Object.assign(body,{recurrenceType:standard.recurrenceType,recurrenceData:standard.recurrenceData});
     const report=reportRoutine(process.name);
     if(report){
@@ -78,7 +79,7 @@ export async function POST(request: Request) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${member.organizationId + ":" + clientId + ":" + processId}))`;
       if(await routineClientSuspended(tx,member.organizationId,clientId))throw new OperationTimerError("Reative as rotinas deste cliente antes de marcar atividades.",409);
       const chosen=typeof body.responsibleId === "string" && body.responsibleId ? body.responsibleId : null;
-      const auto=standard?await automaticRoutineSchedule(tx,member.organizationId,clientId,process.name,brazilDay()):null;
+      const auto=standard?await automaticRoutineSchedule(tx,member.organizationId,clientId,process.name,brazilDay(),"18:00",body.confirmWithoutPaymentWindow===true):null;
       if(auto)Object.assign(body,{recurrenceType:auto.recurrenceType,recurrenceData:auto.recurrenceData});
       const responsibleId=auto?chosen||auto.defaultOwner:report?chosen||await defaultReportOwner(tx,member.organizationId,clientId):managerRoutine(process.name)?chosen||await defaultClientManager(tx,member.organizationId,client):await inheritedOwner(tx,clientId,process.name,true)||chosen;
       if(automaticRoutine(process.name)&&!responsibleId)throw new OperationTimerError(automaticRoutine(process.name)==="accountingInfo"?"Configure primeiro o responsável do envio de relatório deste cliente.":"Configure primeiro o responsável da conciliação de recebimentos deste cliente.",409);
@@ -111,14 +112,14 @@ export async function POST(request: Request) {
 
     const today=brazilDay();
     const requestedStart=typeof recurrence?.startDate==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(recurrence.startDate)?recurrence.startDate:today;
-    const from=new Date((requestedStart>today?requestedStart:today)+"T12:00:00Z");
+    const from=new Date((previousBusinessRoutine(type,body.recurrenceData as never)?today:requestedStart>today?requestedStart:today)+"T12:00:00Z");
     let generation;
     try{generation=await generateActivitiesForConfigurationRange(configuration.id, from, addDays(from, 89), member.userId);}
     catch{return NextResponse.json({error:"A rotina foi salva, mas a agenda não terminou de ser gerada. Tente novamente para retomar sem duplicar atividades.",configurationId:configuration.id},{status:503});}
     if(standard)await prisma.operationClientProcess.updateMany({where:{id:configuration.id,active:true,updatedAt:configuration.updatedAt,client:{organizationId:member.organizationId}},data:{recurrenceData:{...(configuration.recurrenceData as Record<string,unknown>||{}),standardCalendarReady:true} as never}});
     return NextResponse.json({ configuration, generation, warning }, { status: 201 });
   } catch (error) {
-    if(error instanceof OperationTimerError)return NextResponse.json({error:error.message},{status:error.status});
+    if(error instanceof OperationTimerError)return NextResponse.json({error:error.message,...(error.message==="Configure primeiro os dias da agenda de pagamentos deste cliente."?{requiresPaymentWindowConfirmation:true}:{})},{status:error.status});
     if((error as {code?:string})?.code==="P2002")return NextResponse.json({error:"Uma rotina deste processo já foi criada para o cliente. Atualize a lista antes de tentar novamente."},{status:409});
     console.error("Erro ao salvar rotina operacional:", error);
     return NextResponse.json({ error: "Não foi possível salvar a rotina. Tente novamente." }, { status: 500 });

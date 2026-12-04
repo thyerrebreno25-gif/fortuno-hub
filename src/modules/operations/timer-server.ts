@@ -22,7 +22,7 @@ export async function changeOperationTimer(member:Member,id:string,action:"start
   if(action==="start"){
    if(pendingDisregard(activity.disregardReview))throw new OperationTimerError("A atividade aguarda a decisão do gestor.",409);
    if(!canManageOperations(member.role)&&activity.responsibleId!==member.userId)throw new OperationTimerError("Você só pode iniciar as atividades atribuídas a você.",403);
-   if(["COMPLETED","DISREGARDED","BLOCKED"].includes(activity.status))throw new OperationTimerError("Atividade concluída, desconsiderada ou impedida não pode iniciar um cronômetro.",409);
+   if(["COMPLETED","DISREGARDED"].includes(activity.status))throw new OperationTimerError("Atividade concluída ou desconsiderada não pode iniciar um cronômetro.",409);
   }
   if(action==="start")await pauseAdHocTimers(tx,member.organizationId,member.userId,now);
   const current=active.find(entry=>entry.activityId===id);

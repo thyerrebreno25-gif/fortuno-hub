@@ -6,7 +6,7 @@ import {editRoutine} from "@/modules/operations/routine-edit-server";
 import {NextResponse} from "next/server";
 import {prisma} from "@/lib/prisma";
 import {getOperationMember,canManageOperations} from "@/modules/operations/auth";
-import {nextBusinessRoutine} from "@/modules/operations/routine-calendar";
+import {nextBusinessRoutine,previousBusinessRoutine} from "@/modules/operations/routine-calendar";
 import {operationToday} from "@/modules/operations/activity-deadline";
 import {shiftDay} from "@/modules/operations/analytics";
 import {generateActivitiesForConfigurationRange} from "@/modules/operations/recurrence";
@@ -21,7 +21,7 @@ export async function POST(request:Request){
   if(body.after!==undefined&&(typeof body.after!=="string"||body.after.length>100))return NextResponse.json({error:"Cursor inválido."},{status:400});
   const rows=await prisma.operationClientProcess.findMany({where:{active:true,client:{organizationId:member.organizationId},...(body.after?{id:{gt:body.after as string}}:{})},select:{id:true,clientId:true,updatedAt:true,recurrenceType:true,recurrenceData:true,responsibleId:true,team:true,priority:true,notifyClient:true,auditEnabled:true,createdAt:true,process:{select:{name:true}},client:{select:{cluster:true}}},orderBy:{id:"asc"}});
   const suspended=new Set((await routineClientStates(member.organizationId)).filter(state=>state.suspended).map(state=>state.clientId));
-  const pending=rows.filter(row=>{if(suspended.has(row.clientId))return false;const data=(row.recurrenceData||{}) as {interval?:number;holidayBehavior?:string};return Boolean(automaticRoutine(row.process?.name))||reportRoutine(row.process?.name)&&!(row.recurrenceData as {reportCalendarReady?:boolean})?.reportCalendarReady||nextBusinessRoutine(row.recurrenceType,data)&&data.holidayBehavior!=="NEXT_BUSINESS_DAY";});
+  const pending=rows.filter(row=>{if(suspended.has(row.clientId))return false;const data=(row.recurrenceData||{}) as {interval?:number;holidayBehavior?:string;monthDays?:number[];standardPolicy?:string;reportPolicy?:string};return Boolean(automaticRoutine(row.process?.name))||reportRoutine(row.process?.name)&&!(row.recurrenceData as {reportCalendarReady?:boolean})?.reportCalendarReady||nextBusinessRoutine(row.recurrenceType,data)&&data.holidayBehavior!=="NEXT_BUSINESS_DAY"||previousBusinessRoutine(row.recurrenceType,data)&&data.holidayBehavior!=="PREVIOUS_BUSINESS_DAY";});
   const batch=pending.slice(0,3);let changed=0;
   const today=operationToday();
   for(const row of batch){
@@ -39,6 +39,10 @@ export async function POST(request:Request){
     await generateActivitiesForConfigurationRange(row.id,new Date(today+"T12:00Z"),new Date(shiftDay(today,89)+"T12:00Z"),member.userId);
     const saved=await prisma.operationClientProcess.updateMany({where:{id:row.id,active:true,updatedAt:live.updatedAt,client:{organizationId:member.organizationId}},data:{recurrenceData:{...(live.recurrenceData as Record<string,unknown>||{}),reportCalendarReady:true} as never}});
     changed+=saved.count;continue;
+   }
+   if(previousBusinessRoutine(row.recurrenceType,row.recurrenceData as never)){
+    await editRoutine(member,row.id,{expectedUpdatedAt:row.updatedAt.toISOString(),responsibleId:row.responsibleId,team:row.team,priority:row.priority,notifyClient:row.notifyClient,auditEnabled:row.auditEnabled,recurrenceType:row.recurrenceType,recurrenceData:{...(row.recurrenceData as object),holidayBehavior:"PREVIOUS_BUSINESS_DAY"}} as never,{futureOnly:true});
+    await generateActivitiesForConfigurationRange(row.id,new Date(today+"T12:00Z"),new Date(shiftDay(today,89)+"T12:00Z"),member.userId);changed++;continue;
    }
    await generateActivitiesForConfigurationRange(row.id,new Date(today+"T12:00Z"),new Date(shiftDay(today,89)+"T12:00Z"),member.userId);
    const result=await prisma.operationClientProcess.updateMany({where:{id:row.id,active:true,updatedAt:row.updatedAt,client:{organizationId:member.organizationId}},data:{recurrenceData:{...(row.recurrenceData as Record<string,unknown>||{}),holidayBehavior:"NEXT_BUSINESS_DAY"} as never}});

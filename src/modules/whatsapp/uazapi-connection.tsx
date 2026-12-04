@@ -25,7 +25,17 @@ export function UazapiConnection({ onStatus, compact = false }: { onStatus: (sta
   const refresh = useCallback(async () => {
     try { const response = await fetch("/api/whatsapp/connection", { cache: "no-store" }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "Não foi possível consultar a conexão."); receive(data); } catch (err) { setError(err instanceof Error ? err.message : "Falha ao consultar conexão."); }
   }, [receive]);
-  useEffect(() => { const initial = setTimeout(() => { void refresh(); }, 0); const timer = setInterval(() => { void refresh(); }, 10000); return () => { clearTimeout(initial); clearInterval(timer); }; }, [refresh]);
+  const pairing = connection?.status === "CONNECTING" || Boolean(qr || pairCode);
+  useEffect(() => {
+    const initial = setTimeout(() => { void refresh(); }, 0);
+    // Pairing still needs fast feedback; a connected account only needs a
+    // periodic status check. Message updates have their own fast channel.
+    const interval = pairing ? 10000 : 60000;
+    const timer = setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, interval);
+    const resume = () => { if (document.visibilityState === "visible") void refresh(); };
+    document.addEventListener("visibilitychange", resume);
+    return () => { clearTimeout(initial); clearInterval(timer); document.removeEventListener("visibilitychange", resume); };
+  }, [refresh, pairing]);
   async function action(input: Record<string, unknown>) {
     setBusy(true); setError("");
     try { const response = await fetch("/api/whatsapp/connection", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "Não foi possível concluir."); if (input.action === "SAVE") { baseEdited.current = false; setToken(""); } receive(data); setConfirm(false); await refresh(); } catch (err) { setError(err instanceof Error ? err.message : "Falha na conexão."); } finally { setBusy(false); }
