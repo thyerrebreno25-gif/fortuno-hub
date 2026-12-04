@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getServiceCenterMember, getServiceCenterPermission } from "@/modules/atendimento/auth";
 import { emailChannel } from "@/modules/atendimento/email-channel";
-import { saveEmailReadState } from "@/modules/atendimento/read-state";
+import { clearEmailReadState, saveEmailReadState } from "@/modules/atendimento/read-state";
 export async function POST(request: Request, context: {
     params: Promise<{
         id: string;
@@ -33,5 +33,23 @@ export async function POST(request: Request, context: {
     }
     catch {
         return NextResponse.json({ error: "Não foi possível registrar a leitura. Tente abrir o e-mail novamente." }, { status: 503 });
+    }
+}
+
+export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
+    const member = await getServiceCenterMember();
+    if (!member?.active) return NextResponse.json({ error: "Sessão inválida." }, { status: 401 });
+    const permission = await getServiceCenterPermission(member.organizationId, member.role);
+    if (!permission.canView) return NextResponse.json({ error: "Sem permissão." }, { status: 403 });
+    const { id } = await context.params;
+    const ticket = await prisma.serviceTicket.findFirst({
+        where: { id, organizationId: member.organizationId, ...emailChannel }, select: { id: true },
+    });
+    if (!ticket) return NextResponse.json({ error: "E-mail não encontrado." }, { status: 404 });
+    try {
+        await clearEmailReadState(member.organizationId, member.userId, id);
+        return NextResponse.json({ ok: true, isUnread: true }, { headers: { "Cache-Control": "private, no-store" } });
+    } catch {
+        return NextResponse.json({ error: "Não foi possível marcar o e-mail como não lido. Tente novamente." }, { status: 503 });
     }
 }

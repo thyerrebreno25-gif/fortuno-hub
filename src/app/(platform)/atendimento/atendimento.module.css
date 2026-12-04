@@ -529,7 +529,7 @@
 .mailTitle {font-size:21px;letter-spacing:-.6px;white-space:nowrap;}
 .mailSearch {width:min(620px,65%);margin-inline:auto;min-width:180px;}
 .mailSearch input {background:var(--fortuno-surface-soft,#f3f6fa);border-color:transparent;border-radius:7px;}
-.mailToolbar {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 12px;background:var(--mantine-color-body);border:1px solid var(--fortuno-line,#dfe6ee);flex-shrink:0;}
+.mailToolbar {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:7px 12px;background:var(--mantine-color-body);border:1px solid var(--fortuno-line,#dfe6ee);flex-shrink:0;}
 .outlookLayout {flex:1;min-height:0;min-width:0;display:grid;grid-template-columns:210px clamp(280px,25vw,350px) minmax(0,1fr);border:1px solid var(--fortuno-line,#dfe6ee);border-top:0;border-radius:0 0 12px 12px;overflow:hidden;background:var(--mantine-color-body);}
 .outlookLayout.sidebarHidden {grid-template-columns:clamp(280px,28vw,360px) minmax(0,1fr);}
 .mailFolders {min-height:0;min-width:0;display:flex;flex-direction:column;overflow:auto;padding:12px 8px 8px;border-right:1px solid var(--fortuno-line,#dfe6ee);background:var(--fortuno-surface-soft,#f6f8fb);}

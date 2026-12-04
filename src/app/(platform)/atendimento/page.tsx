@@ -1,7 +1,8 @@
 "use client";
 import {EmailListItem,type EmailListTicket} from "@/modules/atendimento/components/email-list-item";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
-import {newestInboundCursor,emailIsUnread,compareEmailCursors,type EmailReadCursor} from "@/modules/atendimento/read-cursor";
+import {createEmailReadQueue} from "@/modules/atendimento/read-queue";
+import {newestInboundCursor,emailIsUnread} from "@/modules/atendimento/read-cursor";
 import {readMailboxResponse} from "@/modules/atendimento/mailbox-response";
 import {deleteArchivedMailbox,ArchiveDeletionError,type ArchiveDeletionProgress} from "@/modules/atendimento/delete-archived-mailbox";
 import { useUsageClient } from "@/modules/usage/client-context";
@@ -77,7 +78,8 @@ export default function AtendimentoPage() {
   const [clientCounts, setClientCounts] = useState<Record<string, number>>({});
   const [page, setPage] = useState(1), [total, setTotal] = useState(0);
   const [analyticsOpen, setAnalyticsOpen] = useState(false), [connectionOpen, setConnectionOpen] = useState(false);
-  const readCursors=useRef(new Map<string,EmailReadCursor>());
+  const [enqueueRead] = useState(() => createEmailReadQueue());
+  const [markingUnread, setMarkingUnread] = useState(false);
   const listSequence = useRef(0);
   const invalidateList = useCallback(()=>{listSequence.current++;},[]);
   const detailSequence = useRef(0);
@@ -140,7 +142,7 @@ export default function AtendimentoPage() {
     if(request !== listSequence.current) return;
     setTotal(body.total || 0); setClientCounts(body.clientCounts || {});
     const lastPage = Math.max(1, Math.ceil((body.total || 0) / 100)); if(page > lastPage) setPage(lastPage);
-    setTickets((body.tickets || []).map((ticket:Any)=>{const local=readCursors.current.get(ticket.id);return local?{...ticket,isUnread:emailIsUnread(ticket.latestInbound||null,local)}:ticket;}));
+    setTickets(body.tickets || []);
     setStats(body.stats || {});
   }, [view, search, clientId, page]);
 
@@ -195,7 +197,13 @@ export default function AtendimentoPage() {
       if(request !== detailSequence.current) return;
       setSelected(body.ticket);
       const cursor=newestInboundCursor(body.ticket.messages||[]);
-      if(cursor)void fetch(`/api/atendimento/${id}/read`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messageId:cursor.id})}).then(async result=>{const ack=await readMailboxResponse<Any>(result,"Não foi possível registrar a leitura.");if(!result.ok)throw Error(ack.error||"Não foi possível registrar a leitura.");const previous=readCursors.current.get(id);if(!previous||compareEmailCursors(cursor,previous)>0)readCursors.current.set(id,cursor);setTickets(current=>current.map(ticket=>ticket.id===id?{...ticket,isUnread:emailIsUnread(ticket.latestInbound||cursor,readCursors.current.get(id)||null)}:ticket));}).catch(()=>setError("O e-mail abriu, mas não foi possível registrar a leitura. Abra-o novamente para tentar."));
+      if (cursor) void enqueueRead(id, async () => {
+        const result = await fetch(`/api/atendimento/${id}/read`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messageId: cursor.id }) });
+        const ack = await readMailboxResponse<Any>(result, "Não foi possível registrar a leitura.");
+        if (!result.ok) throw Error(ack.error || "Não foi possível registrar a leitura.");
+        invalidateList();
+        setTickets(current => current.map(ticket => ticket.id === id ? { ...ticket, isUnread: emailIsUnread(ticket.latestInbound || cursor, cursor) } : ticket));
+      }).catch(() => setError("O e-mail abriu, mas não foi possível registrar a leitura. Abra-o novamente para tentar."));
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "Não foi possível abrir o chamado.",
@@ -203,7 +211,28 @@ export default function AtendimentoPage() {
     } finally {
       if(request === detailSequence.current) setDetailLoading(false);
     }
-  }, []);
+  }, [enqueueRead, invalidateList]);
+
+  async function markSelectedUnread() {
+    if (!selectedId || !selected || markingUnread) return;
+    const id = selectedId, sequence = detailSequence.current;
+    setMarkingUnread(true);
+    setError("");
+    try {
+      await enqueueRead(id, async () => {
+        const response = await fetch(`/api/atendimento/${id}/read`, { method: "DELETE" });
+        const result = await readMailboxResponse<Any>(response, "Não foi possível marcar como não lido.");
+        if (!response.ok) throw Error(result.error || "Não foi possível marcar como não lido.");
+        invalidateList();
+        setTickets(current => current.map(ticket => ticket.id === id ? { ...ticket, isUnread: true } : ticket));
+        if (sequence === detailSequence.current) closeReading();
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Não foi possível marcar como não lido.");
+    } finally {
+      setMarkingUnread(false);
+    }
+  }
 
   async function updateTicket(action: string, payload: Any = {}) {
     if (!selectedId) return false;
@@ -360,7 +389,7 @@ export default function AtendimentoPage() {
       {analyticsOpen&&bootstrap.currentUser?.canManage?<div className={styles.analyticsWorkspace}><EmailAnalyticsPanel clients={clientOptions}/></div>:<>
       <div className={styles.mailToolbar}>
         <Group gap={5} wrap="nowrap"><Tooltip label={sidebarHidden?"Mostrar pastas e clientes":"Recolher pastas e clientes"}><ActionIcon aria-label={sidebarHidden?"Mostrar pastas e clientes":"Recolher pastas e clientes"} variant="subtle" onClick={()=>setSidebarHidden(v=>!v)}>{sidebarHidden?<IconLayoutSidebarLeftExpand size={19}/>:<IconLayoutSidebarLeftCollapse size={19}/>}</ActionIcon></Tooltip><Button variant="subtle" size="compact-sm" loading={refreshing} leftSection={<IconRefresh size={16}/>} onClick={()=>void refreshMailbox()}>Sincronizar agora</Button>{syncNotice&&<Text size="xs" c="dimmed" role="status">{syncNotice}</Text>}</Group>
-        <Group gap={5} wrap="nowrap"><Button size="compact-sm" variant="subtle" color="teal" leftSection={<IconCircleCheck size={16}/>} disabled={!selected||!canEditSelected||saving||selected.status==="RESOLVED"} onClick={()=>void updateTicket("status",{status:"RESOLVED"})}>Concluir</Button><Button size="compact-sm" variant="subtle" color="gray" leftSection={<IconTrash size={16}/>} disabled={!selected||!canEditSelected||saving||selected.status==="SPAM"} onClick={()=>void updateTicket("status",{status:"SPAM"})}>Spam</Button></Group>
+        <Group gap={5} wrap="wrap"><Button size="compact-sm" variant="subtle" leftSection={<IconMail size={16}/>} loading={markingUnread} disabled={!selected||detailLoading||saving} onClick={()=>void markSelectedUnread()}>Marcar como não lido</Button><Button size="compact-sm" variant="subtle" color="teal" leftSection={<IconCircleCheck size={16}/>} disabled={!selected||!canEditSelected||saving||selected.status==="RESOLVED"} onClick={()=>void updateTicket("status",{status:"RESOLVED"})}>Concluir</Button><Button size="compact-sm" variant="subtle" color="gray" leftSection={<IconTrash size={16}/>} disabled={!selected||!canEditSelected||saving||selected.status==="SPAM"} onClick={()=>void updateTicket("status",{status:"SPAM"})}>Spam</Button></Group>
       </div>
       <div className={`${styles.outlookLayout} ${sidebarHidden?styles.sidebarHidden:""} ${selectedId?styles.hasSelection:""}`}>
         {!sidebarHidden&&<aside className={styles.mailFolders} aria-label="Pastas e clientes">

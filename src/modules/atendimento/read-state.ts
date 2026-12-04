@@ -15,3 +15,7 @@ export async function emailReadStates(organizationId: string, userId: string, ti
 export async function saveEmailReadState(organizationId: string, userId: string, ticketId: string, cursor: EmailReadCursor) {
     await prisma.$executeRaw `INSERT INTO "EmailReadState" ("organizationId","userId","ticketId","messageId","messageCreatedAt") VALUES (${organizationId},${userId},${ticketId},${cursor.id},${new Date(cursor.createdAt)}) ON CONFLICT ("ticketId","userId") DO UPDATE SET "messageId"=EXCLUDED."messageId","messageCreatedAt"=EXCLUDED."messageCreatedAt" WHERE (EXCLUDED."messageCreatedAt",EXCLUDED."messageId" COLLATE "C") > ("EmailReadState"."messageCreatedAt","EmailReadState"."messageId" COLLATE "C")`;
 }
+
+export async function clearEmailReadState(organizationId: string, userId: string, ticketId: string) {
+    await prisma.$executeRaw`DELETE FROM "EmailReadState" WHERE "organizationId"=${organizationId} AND "userId"=${userId} AND "ticketId"=${ticketId}`;
+}
