@@ -2,15 +2,15 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/modules/settings/server/member-access",()=>({primaryMembershipIsActive:async()=>session.active}));
-const session = vi.hoisted(() => ({ user: null as { id: string; last_sign_in_at?: string } | null, active:true, totp: true, aal: "aal2", daily: true }));
-beforeEach(() => { session.user = null;session.active=true; session.totp = true; session.aal = "aal2"; session.daily = true; });
+const session = vi.hoisted(() => ({ user: null as { id: string; last_sign_in_at?: string } | null, active:true, totp: true, aal: "aal2", daily: true, factorError: false }));
+beforeEach(() => { session.user = null;session.active=true; session.totp = true; session.aal = "aal2"; session.daily = true; session.factorError=false; });
 vi.mock("@/lib/auth/daily-mfa", () => ({ TRUSTED_DEVICE_COOKIE_NAME:"device", DAILY_MFA_COOKIE_NAME: "weekly", verifyDailyMfaToken: async () => session.daily }));
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
       getUser: async () => ({ data: { user: session.user } }),
       mfa: {
-        listFactors: async () => ({ data: { totp: session.totp ? [{ id: "factor" }] : [] } }),
+        listFactors: async () => ({error:session.factorError?{message:"temporary"}:null, data: { totp: session.totp ? [{ id: "factor" }] : [] } }),
         getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: session.aal } }),
       },
     },
@@ -150,3 +150,5 @@ it('blocks existing sessions of inactive members before MFA or Hub APIs, while k
 });
 
 it("offers the remembered profile on login while a verified device can still access protected pages",async()=>{session.user={id:"user",last_sign_in_at:"2026-11-01T12:00Z"};session.daily=true;expect((await proxy(new NextRequest("https://example.test/login"))).headers.get("location")).toBeNull();expect((await proxy(new NextRequest("https://example.test/inicio"))).headers.get("x-middleware-next")).toBe("1");expect((await proxy(new NextRequest("https://example.test/mfa"))).headers.get("location")).toBe("https://example.test/inicio");});
+
+it("keeps a signed trusted browser when factor lookup temporarily fails and does not waive an untrusted browser",async()=>{session.user={id:"user"};session.factorError=true;session.totp=false;expect((await proxy(new NextRequest("https://example.test/operacoes"))).headers.get("x-middleware-next")).toBe("1");expect((await proxy(new NextRequest("https://example.test/mfa"))).headers.get("location")).toBe("https://example.test/inicio");session.daily=false;const denied=await proxy(new NextRequest("https://example.test/operacoes"));expect(denied.status).toBe(503);expect(denied.headers.get("location")).toBeNull();});

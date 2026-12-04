@@ -109,13 +109,17 @@ export async function proxy(request: NextRequest) {
 
   const hasVerifiedTotp = Boolean(factorsResult.data?.totp.length);
   // Only a signed seven-day grant bound to this browser can waive another challenge.
-  const hasDailyVerification = hasVerifiedTotp
-    ? await verifyDailyMfaToken(
+  const hasDailyVerification = await verifyDailyMfaToken(
         request.cookies.get(DAILY_MFA_COOKIE_NAME)?.value,
         user.id,
         {deviceId:request.cookies.get(TRUSTED_DEVICE_COOKIE_NAME)?.value,userAgent:request.headers.get("user-agent")||""},
-      )
-    : false;
+      );
+  // A temporary provider failure is not a revoked factor. The existing signed
+  // device grant remains valid across tabs; no new trust is issued here.
+  if(factorsResult.error){
+    if(hasDailyVerification)return isMfaPage?redirectTo(request,"/inicio",response):response;
+    return NextResponse.json({error:"Não foi possível confirmar o autenticador agora. Tente novamente.",code:"MFA_VERIFICATION_UNAVAILABLE"},{status:503,headers:{"Cache-Control":"private, no-store","Retry-After":"5"}});
+  }
   const requiresMfa = !hasVerifiedTotp || !hasDailyVerification;
 
   if (requiresMfa && !isMfaPage) {

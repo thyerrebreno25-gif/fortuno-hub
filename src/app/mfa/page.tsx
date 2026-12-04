@@ -79,6 +79,9 @@ export default function MfaPage() {
     const verifiedFactor = factors.totp[0];
 
     if (verifiedFactor) {
+      // Cookies are shared by every tab. A redirect that started before another
+      // tab completed MFA must not leave this tab asking for the same code.
+      try{const trusted=await fetch("/api/auth/mfa/daily",{cache:"no-store"});if(trusted.ok){router.replace("/inicio");router.refresh();return;}}catch{}
       setFactorId(verifiedFactor.id);
       setMode("challenge");
       return;
@@ -131,6 +134,16 @@ export default function MfaPage() {
     void initialize();
   }, [initialize]);
 
+  useEffect(()=>{
+    if(mode!=="challenge")return;
+    const controller=new AbortController();
+    const recheck=async()=>{try{const response=await fetch("/api/auth/mfa/daily",{cache:"no-store",signal:controller.signal});if(response.ok){router.replace("/inicio");router.refresh();}}catch{}};
+    const confirmed=(event:StorageEvent)=>{if(event.key==="fortuno-mfa-confirmed")void recheck();};
+    const visible=()=>{if(document.visibilityState==="visible")void recheck();};
+    window.addEventListener("storage",confirmed);document.addEventListener("visibilitychange",visible);
+    return()=>{controller.abort();window.removeEventListener("storage",confirmed);document.removeEventListener("visibilitychange",visible);};
+  },[mode,router]);
+
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -168,6 +181,7 @@ export default function MfaPage() {
       return;
     }
 
+    try{localStorage.setItem("fortuno-mfa-confirmed",String(Date.now()));}catch{}
     router.replace("/inicio");
     router.refresh();
   }
