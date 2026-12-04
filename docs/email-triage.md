@@ -38,3 +38,5 @@ A consulta de mensagens atuais usa um cursor próprio e tem prioridade sobre o h
 Cabeçalhos X-Original-Sender, Reply-To único em caixas de repasse, Delivered-To e equivalentes complementam a identificação, sem mudar o remetente exibido ou o destino da resposta. Os metadados são privados e ficam na mensagem.
 
 Marcar spam pela gestão aprende o endereço original ou o par caixa de repasse + remetente específico. Não aprende nomes genéricos como Financeiro ou o domínio de uma caixa compartilhada. A regra vale para futuros e-mails e aplica-se também aos correspondentes ainda na caixa, preservando concluídos e arquivados. Não é spam desativa a regra para novas chegadas; os demais e-mails já movidos continuam disponíveis na pasta Spam para restauração. Nada é excluído no Gmail.
+
+A gestão pode usar **Cancelar recuperação dos antigos** em Conexão Gmail. A escolha é persistente e independente dos checkpoints do worker: interrompe o histórico entre mensagens, mantém o que já foi importado e preserva a sincronização de novas chegadas. Desconectar a conta não é necessário.

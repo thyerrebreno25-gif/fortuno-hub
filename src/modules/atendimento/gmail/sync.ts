@@ -51,6 +51,7 @@ type GmailConnectionLike = {
   encryptedRefreshToken: string | null;
   tokenExpiresAt: Date | null;
   metadata?: unknown;
+  historyImportCancelledAt?: Date | null;
 };
 
 function normalizeEmail(value: string) {
@@ -401,13 +402,15 @@ async function syncMailbox(connection:GmailConnectionLike,options:{currentOnly?:
  // Never advance before every delta message was safely ingested.
  metadata={...metadata,liveHistoryId:liveCursor};
  await prisma.emailConnection.update({where:{id:connection.id},data:{externalId:liveCursor,lastSyncAt:new Date(),metadata}});
- if(options.currentOnly||metadata.inboxBackfillComplete===true)return {processed,historyId:liveCursor,recovering:metadata.inboxBackfillComplete!==true};
+ if(options.currentOnly||connection.historyImportCancelledAt||metadata.inboxBackfillComplete===true)return {processed,historyId:liveCursor,recovering:!connection.historyImportCancelledAt&&metadata.inboxBackfillComplete!==true};
+ const historyAllowed=async()=>{const state=await prisma.emailConnection.findUnique({where:{id:connection.id},select:{active:true,historyImportCancelledAt:true}});return Boolean(state?.active&&!state.historyImportCancelledAt);};
+ if(!await historyAllowed())return {processed,historyId:liveCursor,recovering:false};
  // Historical import has its own page token and can never hold up current mail.
  const backfillDeadline=Math.min(deadline,Date.now()+15000);
  const baseline=typeof metadata.inboxBackfillHistoryId==="string"?metadata.inboxBackfillHistoryId:liveCursor;
  const query=new URLSearchParams({q:"in:inbox newer_than:30d",maxResults:"50",...(typeof metadata.inboxBackfillPageToken==="string"?{pageToken:metadata.inboxBackfillPageToken}:{})});
  let page;try{page=await gmailFetch(token,"/messages?"+query);}catch(error){if(!(error instanceof GmailApiError)||error.status!==400||!metadata.inboxBackfillPageToken)throw error;await prisma.emailConnection.update({where:{id:connection.id},data:{metadata:{...metadata,inboxBackfillPageToken:null}}});return {processed,recovering:true};}
- for(const item of page.messages||[]){if(Date.now()>backfillDeadline)return {processed,recovering:true};if(item.id)await ingest(item.id);}
+ for(const item of page.messages||[]){if(!await historyAllowed())return {processed,historyId:liveCursor,recovering:false};if(Date.now()>backfillDeadline)return {processed,recovering:true};if(item.id)await ingest(item.id);}
  const more=Boolean(page.nextPageToken);
  await prisma.emailConnection.update({where:{id:connection.id},data:{metadata:{...metadata,inboxBackfillComplete:!more,inboxBackfillHistoryId:more?baseline:null,inboxBackfillPageToken:page.nextPageToken||null}}});
  return {processed,historyId:liveCursor,recovering:more};

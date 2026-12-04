@@ -13,14 +13,23 @@ import {
 } from "@tabler/icons-react";
 import { useCallback, useEffect, useState } from "react";
 
-type Any = Record<string, any>;
+type GmailStatus = {
+  connected: boolean;
+  recovering: boolean;
+  historyCancelled: boolean;
+  watchActive: boolean;
+  canManage: boolean;
+  connection?: { email: string; lastSyncAt?: string | null } | null;
+  sync?: { lastError?: string | null } | null;
+};
 
 export function GmailConnectionCard() {
-  const [data, setData] = useState<Any | null>(null);
+  const [data, setData] = useState<GmailStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -45,7 +54,7 @@ export function GmailConnectionCard() {
   }, []);
 
   useEffect(() => {
-    void load();
+    void Promise.resolve().then(load);
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 60000);
     return () => window.clearInterval(timer);
   }, [load]);
@@ -54,10 +63,12 @@ export function GmailConnectionCard() {
     if (confirmText && !window.confirm(confirmText)) return;
     setBusy(true);
     setError("");
+    setNotice("");
     try {
       const response = await fetch(url, { method: "POST" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "A operação falhou.");
+      if (payload.message) setNotice(payload.message);
       await load();
     } catch (actionError) {
       setError(
@@ -75,12 +86,11 @@ export function GmailConnectionCard() {
   }
   if (!data) return <Alert color="orange" title="Não foi possível verificar o Gmail">{error || "Tente novamente."}<Button variant="subtle" size="xs" onClick={() => void load()}>Consultar conexão</Button></Alert>;
 
-  const watchActive =
-    data.connection?.watchExpiresAt &&
-    new Date(data.connection.watchExpiresAt).getTime() > Date.now();
+  const watchActive = data.watchActive;
 
   return (
     <Stack gap="xs">
+      {notice && <Alert color="teal" withCloseButton onClose={() => setNotice("")}>{notice}</Alert>}
       {data?.sync?.lastError && <Alert color="orange" title="Recebimento precisa de atenção">{data.sync.lastError}</Alert>}
       {error && (
         <Alert color="red" withCloseButton onClose={() => setError("")}>
@@ -103,7 +113,7 @@ export function GmailConnectionCard() {
                 ) : (
                   <Badge color="gray" variant="light">Não conectado</Badge>
                 )}
-                {data.connected && <Badge color="blue" variant="light">Consulta automática · 5 min</Badge>}
+                {data.connected && <Badge color="blue" variant="light">Consulta automática · 1 min</Badge>}
               </Group>
               <Text size="xs" c="dimmed">
                 {data.connected
@@ -124,7 +134,8 @@ export function GmailConnectionCard() {
 
         <Collapse expanded={expanded}>
           <Stack gap="sm" pt="md">
-            {data.recovering && <Text size="sm" c="blue">Recuperando os e-mails dos últimos 30 dias em lotes. Os chamados aparecem conforme cada lote termina.</Text>}
+            {data.recovering && <Stack gap="xs"><Text size="sm" c="blue">Recuperando os e-mails antigos dos últimos 30 dias. Os novos e-mails têm prioridade.</Text>{data.canManage && <Button size="xs" color="orange" variant="light" loading={busy} onClick={() => void action("/api/atendimento/gmail/history/cancel")}>Cancelar recuperação dos antigos</Button>}<Text size="xs" c="dimmed">Cancelar mantém os e-mails já importados e o recebimento de novas mensagens. A mensagem que já estiver sendo importada pode terminar.</Text></Stack>}
+            {data.historyCancelled && <Text size="sm" c="dimmed">Recuperação do histórico cancelada. Novos e-mails continuam chegando normalmente.</Text>}
             {data.connection?.lastSyncAt && (
               <Text size="xs" c="dimmed">
                 Última sincronização: {new Date(data.connection.lastSyncAt).toLocaleString("pt-BR")}
@@ -133,8 +144,8 @@ export function GmailConnectionCard() {
             {data.connected && (
               <Text size="xs" c="dimmed">
                 {watchActive
-                  ? "Notificações do Gmail ativas, com consulta de segurança a cada 5 minutos."
-                  : "A Caixa de entrada é consultada automaticamente a cada 5 minutos, mesmo sem notificações do Google. Na primeira consulta, recuperamos os últimos 30 dias."}
+                  ? "Notificações do Gmail ativas, com consulta de segurança em torno de 1 minuto."
+                  : "A Caixa de entrada é consultada automaticamente em torno de 1 minuto, mesmo sem notificações do Google."}
               </Text>
             )}
             {data.canManage && data.sync?.lastError && <Button component="a" href="/api/atendimento/gmail/connect" size="xs">Reconectar Gmail</Button>}

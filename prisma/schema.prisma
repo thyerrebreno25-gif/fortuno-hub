@@ -1803,6 +1803,7 @@ model EmailConnection {
   encryptedRefreshToken String?
   tokenExpiresAt        DateTime?
   scopes                String[]  @default([])
+  historyImportCancelledAt DateTime?
   lastSyncAt            DateTime?
   watchExpiresAt        DateTime?
   metadata              Json?
