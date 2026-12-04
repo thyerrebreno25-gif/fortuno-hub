@@ -11,3 +11,5 @@ Mensagens: atualização da Central WhatsApp a cada 2 segundos, envios, anexos e
 Consultas visuais: contatos/grupos a cada 30 segundos, solicitações de pagamento a cada minuto (eventos locais continuam imediatos), estatísticas e satisfação a cada cinco minutos. Status da conexão a cada minuto quando estável, mantendo dez segundos durante pareamento. Abas ocultas não fazem essas consultas de apoio.
 
 Comparar o consumo por projeto e função após 48–72h; a economia real depende do tráfego. Não ativar pausa automática por orçamento no projeto principal, pois interromperia a operação.
+
+Validação do ciclo: conferir o workflow concluído, o avanço de production e o deploy Ready da Vercel. Uma branch criada pela primeira execução pode exigir uma nova promoção antes de produzir um evento de atualização; não confundir a criação da branch com deploy publicado.
