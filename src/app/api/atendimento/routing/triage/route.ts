@@ -1,3 +1,4 @@
+import {routingFromStoredMessage} from "@/modules/atendimento/email-routing-context";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -47,7 +48,7 @@ export async function POST(request: Request) { const m = await access(); if (!m)
     const [clients, identities, tickets, members] = await Promise.all([prisma.client.findMany({ where: { organizationId: m.organizationId, active: true } }), prisma.clientEmailIdentity.findMany({ where: { active: true, client: { organizationId: m.organizationId, active: true } }, select: { clientId: true, normalizedEmail: true } }), prisma.serviceTicket.findMany({ where: { organizationId: m.organizationId, source: "GMAIL" }, orderBy: { receivedAt: "desc" }, take: 30, include: { messages: { where: { direction: "INBOUND" }, orderBy: { receivedAt: "desc" }, take: 1, include: { attachments: { select: { name: true } } } } } }), prisma.organizationMember.findMany({ where: { organizationId: m.organizationId, active: true, role: { not: "CLIENT" } }, select: { userId: true, user: { select: { name: true } } } })]);
     const active = new Set(members.map(row => row.userId));
     const rows = tickets.flatMap(t => { const msg = t.messages[0]; if (!msg)
-        return []; const decision = evaluateEmailTriage({ senderEmail: msg.fromEmail, subject: msg.subject || t.subject, textBody: msg.textBody || "", htmlBody: msg.htmlBody || "", recipientEmails: [...msg.toEmails, ...msg.ccEmails], attachmentNames: msg.attachments.map(a => a.name) }, clients, identities, policy); if (decision.assignedToId && !active.has(decision.assignedToId)) {
+        return []; const decision = evaluateEmailTriage({ ...routingFromStoredMessage(msg), subject: msg.subject || t.subject, textBody: msg.textBody || "", htmlBody: msg.htmlBody || "",  attachmentNames: msg.attachments.map(a => a.name) }, clients, identities, policy); if (decision.assignedToId && !active.has(decision.assignedToId)) {
         decision.assignedToId = null;
         decision.reviewRequired = true;
     } return [{ id: t.id, subject: ["SECURITY", "RESTRICTED"].includes(decision.category) ? "Conteúdo restrito" : t.subject, currentClientId: t.clientId, assigneeName: members.find(row => row.userId === decision.assignedToId)?.user.name || null, ...decision }]; });
@@ -64,7 +65,7 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ error: "Sem permissão." }, { status: 403 });
     try {
         const body = await request.json(), policy = await validate(body.policy, m.organizationId);
-        if (policy.mode === "AUTOMATIC") {
+        if (policy.mode === "AUTOMATIC"&&policy.assignAutomatically) {
             const simulations = await prisma.auditLog.findMany({ where: { entity: "EmailTriagePolicy", entityId: m.organizationId, action: "EMAIL_TRIAGE_SIMULATION", createdAt: { gte: new Date(Date.now() - 86400000) } }, orderBy: { createdAt: "desc" }, take: 20, select: { afterData: true } });
             if (!simulations.some(row => { const data = row.afterData as {
                 hash?: string;

@@ -3,13 +3,9 @@ import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import { EmailMessageHtml } from "./email-message-html";
 
-import {ActionIcon,Avatar,Badge,Button,Checkbox,Divider,Drawer,FileButton,Group,Paper,ScrollArea,Select,Stack,Text,Textarea,ThemeIcon,Title,Tooltip} from "@mantine/core";
+import {Accordion,SimpleGrid,Modal,ActionIcon,Avatar,Badge,Button,Checkbox,Divider,Drawer,FileButton,Group,Paper,ScrollArea,Select,Stack,Text,Textarea,ThemeIcon,Title,Tooltip} from "@mantine/core";
 import {
-  IconAlertTriangle,
-  IconArrowBackUp,
   IconBold,
-  IconCircleCheck,
-  IconClock,
   IconDownload,
   IconItalic,
   IconLink,
@@ -20,7 +16,6 @@ import {
   IconSend,
   IconTrash,
   IconUnderline,
-  IconUser,
   IconX,
   IconAdjustmentsHorizontal,
 } from "@tabler/icons-react";
@@ -32,6 +27,7 @@ import {
 } from "react";
 import styles from "@/app/(platform)/atendimento/atendimento.module.css";
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Existing service-center payload shared with the mailbox.
 type Any = Record<string, any>;
 
 const statusLabels: Any = {
@@ -107,6 +103,8 @@ export function EmailTicketDrawer({
   const messages = useMemo(()=>ticket?.messages || [],[ticket?.messages]);
 
   const [detailsOpened,setDetailsOpened]=useState(false);
+  const [replyOpened,setReplyOpened]=useState(false);
+  const [noteOpened,setNoteOpened]=useState(false);
   const editorRef = useRef<HTMLDivElement | null>(null);
 
   const [replyHtml, setReplyHtml] = useState("");
@@ -220,6 +218,7 @@ export function EmailTicketDrawer({
           : "Resposta enviada pelo Gmail.",
       );
 
+      setReplyOpened(false);
       // Recarrega o chamado usando a API existente.
       // O status já é WAITING_CUSTOMER no endpoint de resposta.
       await updateTicket("status", {
@@ -236,275 +235,19 @@ export function EmailTicketDrawer({
     }
   }
 
-  const detailsPanel=ticket?(            <aside className={styles.ticketPanel}>
-              <ScrollArea h={inline?"100%":"calc(100vh - 58px)"}>
-                <Stack p="md" gap="md">
-                  <div>
-                    <Text
-                      size="xs"
-                      fw={800}
-                      c="dimmed"
-                      tt="uppercase"
-                    >
-                      Atendimento
-                    </Text>
-
-                    <Text fw={700} mt={2}>
-                      Dados do chamado
-                    </Text>
-                  </div>
-
-                  <Stack gap="sm">
-                    <Select
-                      label="Cliente"
-                      size="sm"
-                      clearable
-                      searchable
-                      disabled={!canManage}
-                      data={clientOptions}
-                      value={ticket.client?.id || null}
-                      onChange={(value) =>
-                        void updateTicket("client", {
-                          clientId: value,
-                        })
-                      }
-                    />
-
-                    {canManage && ticket.client?.id && <Button variant="light" size="xs" loading={saving} onClick={() => void updateTicket("rememberSender")}>Usar remetente como referência deste cliente</Button>}
-
-                    <Select
-                      label="Responsável"
-                      size="sm"
-                      clearable
-                      searchable
-                      disabled={!canManage}
-                      data={memberOptions}
-                      value={ticket.assignedTo?.id || null}
-                      onChange={(value) =>
-                        void updateTicket("assign", {
-                          assignedToId: value,
-                        })
-                      }
-                    />
-
-                    <Select
-                      label="Prioridade"
-                      disabled={!canEditTicket}
-                      size="sm"
-                      data={[
-                        {
-                          value: "LOW",
-                          label: "Baixa",
-                        },
-                        {
-                          value: "MEDIUM",
-                          label: "Média",
-                        },
-                        {
-                          value: "HIGH",
-                          label: "Alta",
-                        },
-                        {
-                          value: "CRITICAL",
-                          label: "Crítica",
-                        },
-                      ]}
-                      value={ticket.priority}
-                      onChange={(value) =>
-                        value &&
-                        void updateTicket("priority", {
-                          priority: value,
-                        })
-                      }
-                    />
-                  </Stack>
-
-                  {canManage && !ticket.assignedTo && (
-                    <Button
-                      variant="light"
-                      size="sm"
-                      leftSection={<IconUser size={15} />}
-                      loading={saving}
-                      onClick={() =>
-                        void updateTicket("assign", {
-                          assignedToId:
-                            bootstrap.currentUser.id,
-                        })
-                      }
-                    >
-                      Assumir
-                    </Button>
-                  )}
-
-                  <Divider />
-
-                  <Stack gap={7}>
-                    <Text
-                      size="xs"
-                      fw={800}
-                      c="dimmed"
-                      tt="uppercase"
-                    >
-                      Status
-                    </Text>
-
-                    {ticket.status !== "IN_PROGRESS" &&
-                      ticket.status !== "RESOLVED" &&
-                      ticket.status !== "SPAM" && (
-                        <Button disabled={!canEditTicket}
-                          variant="light"
-                          size="sm"
-                          onClick={() =>
-                            void updateTicket("status", {
-                              status: "IN_PROGRESS",
-                            })
-                          }
-                        >
-                          Em atendimento
-                        </Button>
-                      )}
-
-                    <Button disabled={!canEditTicket}
-                      variant="light"
-                      color="yellow"
-                      size="sm"
-                      onClick={() =>
-                        void updateTicket("status", {
-                          status: "WAITING_CUSTOMER",
-                        })
-                      }
-                    >
-                      Aguardando cliente
-                    </Button>
-
-                    <Button disabled={!canEditTicket}
-                      variant="light"
-                      color="orange"
-                      size="sm"
-                      onClick={() =>
-                        void updateTicket("status", {
-                          status: "WAITING_INTERNAL",
-                        })
-                      }
-                    >
-                      Aguardando interno
-                    </Button>
-
-                    {ticket.status !== "RESOLVED" ? (
-                      <Button disabled={!canEditTicket}
-                        color="green"
-                        variant="light"
-                        size="sm"
-                        leftSection={
-                          <IconCircleCheck size={15} />
-                        }
-                        onClick={() =>
-                          void updateTicket("status", {
-                            status: "RESOLVED",
-                          })
-                        }
-                      >
-                        Resolver
-                      </Button>
-                    ) : (
-                      <Button disabled={!canEditTicket}
-                        variant="light"
-                        size="sm"
-                        leftSection={
-                          <IconArrowBackUp size={15} />
-                        }
-                        onClick={() =>
-                          void updateTicket("status", {
-                            status: "IN_PROGRESS",
-                          })
-                        }
-                      >
-                        Reabrir
-                      </Button>
-                    )}
-
-                    {ticket.status !== "SPAM" ? (
-                      <Button disabled={!canEditTicket}
-                        color="gray"
-                        variant="subtle"
-                        size="sm"
-                        leftSection={
-                          <IconAlertTriangle size={15} />
-                        }
-                        onClick={() =>
-                          void updateTicket("status", {
-                            status: "SPAM",
-                          })
-                        }
-                      >
-                        Marcar como spam
-                      </Button>
-                    ) : (
-                      <Button disabled={!canEditTicket}
-                        variant="light"
-                        size="sm"
-                        onClick={() =>
-                          void updateTicket("status", {
-                            status: "NEW",
-                          })
-                        }
-                      >
-                        Não é spam
-                      </Button>
-                    )}
-                  </Stack>
-
-                  {ticket.history?.length > 0 && (
-                    <>
-                      <Divider />
-
-                      <div>
-                        <Text
-                          size="xs"
-                          fw={800}
-                          c="dimmed"
-                          tt="uppercase"
-                          mb="xs"
-                        >
-                          Histórico
-                        </Text>
-
-                        <Stack gap="sm">
-                          {ticket.history
-                            .slice(0, 6)
-                            .map((item: Any) => (
-                              <Group
-                                key={item.id}
-                                gap="xs"
-                                align="flex-start"
-                                wrap="nowrap"
-                              >
-                                <ThemeIcon
-                                  size={24}
-                                  radius="xl"
-                                  variant="light"
-                                >
-                                  <IconClock size={12} />
-                                </ThemeIcon>
-
-                                <div>
-                                  <Text size="xs" fw={600}>
-                                    {item.message}
-                                  </Text>
-
-                                  <Text size="xs" c="dimmed">
-                                    {formatDate(item.createdAt)}
-                                  </Text>
-                                </div>
-                              </Group>
-                            ))}
-                        </Stack>
-                      </div>
-                    </>
-                  )}
-                </Stack>
-              </ScrollArea>
-            </aside>):null;
+  const detailsPanel=ticket?<Stack gap="lg">
+    <Text size="sm" c="dimmed">Organize o vínculo e o andamento deste e-mail.</Text>
+    <Select label="Cliente vinculado" searchable clearable disabled={!canManage||saving} data={clientOptions} value={ticket.client?.id||null} onChange={clientId=>void updateTicket("client",{clientId})}/>
+    <Select label="Responsável" searchable clearable disabled={!canManage||saving} data={memberOptions} value={ticket.assignedTo?.id||null} onChange={assignedToId=>void updateTicket("assign",{assignedToId})}/>
+    <SimpleGrid cols={{base:1,sm:2}}><Select label="Situação" disabled={!canEditTicket||saving} data={Object.entries(statusLabels).map(([value,label])=>({value,label:String(label)}))} value={ticket.status} onChange={status=>status&&void updateTicket("status",{status})}/>
+    <Select label="Prioridade" disabled={!canEditTicket||saving} data={[{value:"LOW",label:"Baixa"},{value:"MEDIUM",label:"Média"},{value:"HIGH",label:"Alta"},{value:"CRITICAL",label:"Crítica"}]} value={ticket.priority} onChange={priority=>priority&&void updateTicket("priority",{priority})}/></SimpleGrid>
+    {canManage&&!ticket.assignedTo&&<Button variant="light" loading={saving} onClick={()=>void updateTicket("assign",{assignedToId:bootstrap.currentUser.id})}>Assumir este e-mail</Button>}
+    <Accordion variant="default" chevronPosition="right">
+      {canManage&&ticket.client?.id&&<Accordion.Item value="sender"><Accordion.Control>Identificação automática</Accordion.Control><Accordion.Panel><Text size="sm" c="dimmed" mb="sm">Confirme este endereço somente se ele identificar o cliente selecionado.</Text><Button variant="light" size="xs" loading={saving} onClick={()=>void updateTicket("rememberSender")}>Vincular remetente ao cliente</Button></Accordion.Panel></Accordion.Item>}
+      {ticket.history?.length>0&&<Accordion.Item value="history"><Accordion.Control>Histórico de alterações</Accordion.Control><Accordion.Panel><Stack gap="sm">{ticket.history.slice(0,10).map((item:Any)=><div key={item.id} className={styles.historyEntry}><Text size="sm">{item.message}</Text><Text size="xs" c="dimmed">{formatDate(item.createdAt)}</Text></div>)}</Stack></Accordion.Panel></Accordion.Item>}
+    </Accordion>
+    <Group justify="flex-end"><Button variant="default" onClick={()=>setDetailsOpened(false)}>Fechar</Button></Group>
+  </Stack>:null;
 
   return (
     <EmailTicketFrame inline={inline}
@@ -528,7 +271,7 @@ export function EmailTicketDrawer({
                   fw={700}
                   tt="uppercase"
                 >
-                  E-mail · atendimento
+                  Conversa por e-mail
                 </Text>
 
                 <Text fw={700} size="sm" lineClamp={1}>
@@ -538,7 +281,7 @@ export function EmailTicketDrawer({
             </Group>
 
             <Group gap="xs" wrap="nowrap">
-              {inline&&<Tooltip label="Dados do atendimento"><ActionIcon variant="subtle" aria-label="Dados do atendimento" onClick={()=>setDetailsOpened(true)}><IconAdjustmentsHorizontal size={18}/></ActionIcon></Tooltip>}
+              <Tooltip label="Organizar e-mail"><ActionIcon variant="subtle" aria-label="Organizar e-mail" onClick={()=>setDetailsOpened(true)}><IconAdjustmentsHorizontal size={18}/></ActionIcon></Tooltip>
               <Badge
                 size="md"
                 variant="light"
@@ -580,7 +323,7 @@ export function EmailTicketDrawer({
                     </Text>
                   </div>
 
-                  <Stack gap="md">
+                  <Stack gap={0}>
                     {messages.map(
                       (message: Any, index: number) => {
                         const internal =
@@ -593,8 +336,8 @@ export function EmailTicketDrawer({
                         return (
                           <Paper
                             key={message.id}
-                            withBorder={!internal}
-                            radius="md"
+                            withBorder={false}
+                            radius={0}
                             className={
                               internal
                                 ? styles.internalMessage
@@ -751,8 +494,9 @@ export function EmailTicketDrawer({
                     )}
                   </Stack>
 
-                  <Paper
-                    withBorder
+                  <Group className={styles.conversationActions} gap="xs"><Button variant={replyOpened?"light":"default"} leftSection={<IconMessageReply size={16}/>} disabled={!canReply} onClick={()=>setReplyOpened(value=>!value)}>{replyOpened?"Recolher resposta":"Responder"}</Button><Button variant="subtle" color="gray" disabled={!canEditTicket} onClick={()=>setNoteOpened(value=>!value)}>{noteOpened?"Recolher nota":"Adicionar nota interna"}</Button></Group>
+                  <Paper hidden={!replyOpened}
+                    withBorder={false}
                     radius="md"
                     className={styles.replyComposer}
                     mt="md"
@@ -968,7 +712,7 @@ export function EmailTicketDrawer({
                     )}
                   </Paper>
 
-                  <Paper
+                  <Paper hidden={!noteOpened}
                     radius="md"
                     className={styles.internalNoteBox}
                     mt="sm"
@@ -1025,7 +769,7 @@ export function EmailTicketDrawer({
               </ScrollArea>
             </main>
 
-            {inline?<Drawer opened={detailsOpened} onClose={()=>setDetailsOpened(false)} title="Dados do atendimento" position="right" size={360} padding={0} styles={{body:{height:"calc(100dvh - 64px)"}}}>{detailsPanel}</Drawer>:detailsPanel}
+            <Modal opened={detailsOpened} onClose={()=>setDetailsOpened(false)} title="Organizar e-mail" size="lg" centered>{detailsPanel}</Modal>
 
           </div>
         </div>

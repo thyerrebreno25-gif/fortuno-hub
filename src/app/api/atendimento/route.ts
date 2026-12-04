@@ -1,3 +1,5 @@
+import { emailReadStates } from "@/modules/atendimento/read-state";
+import { emailIsUnread } from "@/modules/atendimento/read-cursor";
 import { mailboxScope, mailboxViews } from "@/modules/atendimento/mailbox-scope";
 import { emailChannel } from "@/modules/atendimento/email-channel";
 import { NextResponse } from "next/server";
@@ -160,6 +162,7 @@ export async function GET(request: Request) {
           assignedTo: {
             select: { id: true, name: true, email: true },
           },
+          messages: {where:{direction:"INBOUND"},orderBy:[{createdAt:"desc"},{id:"desc"}],take:1,select:{id:true,createdAt:true}},
           _count: { select: { messages: true } },
         },
       }),
@@ -211,8 +214,10 @@ export async function GET(request: Request) {
       .map((item) => [item.assignedToId as string, item._count._all]),
   );
 
+  const readStates=await emailReadStates(member.organizationId,member.userId,tickets.map(t=>t.id));
+  const mail=tickets.map(({messages,...ticket})=>({ ...ticket,latestInbound:messages[0]||null,isUnread:emailIsUnread(messages[0]||null,readStates.get(ticket.id)||null)}));
   return NextResponse.json({
-    tickets, page, pageSize, total,
+    tickets:mail, page, pageSize, total,
     clientCounts: Object.fromEntries(clientGroups.map(item=>[item.clientId || "UNIDENTIFIED",item._count._all])),
     stats: { general, mine, unassigned, waiting, resolved, spam, byMember, archived },
   });

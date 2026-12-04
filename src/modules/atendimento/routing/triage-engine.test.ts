@@ -5,7 +5,7 @@ const client = { id: "a", name: "Empresa Aurora LTDA", document: "12345678000190
 const other = { ...client, id: "b", name: "Empresa Horizonte LTDA", document: "99888777000166", operationalEmail: "cliente@horizonte.test", serviceAliases: null };
 const message = { senderEmail: "fornecedor@cobranca.test", subject: "Documento", textBody: "Segue boleto" };
 const rule = { id: "r", label: "Base revisada", kind: "CLIENT" as const, clientId: "a", approved: true, emails: [], domains: [], documents: [], names: [] };
-const check = (patch = {}, clients: Parameters<typeof evaluateEmailTriage>[1] = [client], rules: EmailTriagePolicy["rules"] = []) => evaluateEmailTriage({ ...message, ...patch }, clients, [], { ...emptyTriagePolicy, rules });
+const check = (patch = {}, clients: Parameters<typeof evaluateEmailTriage>[1] = [client], rules: EmailTriagePolicy["rules"] = []) => evaluateEmailTriage({ ...message, ...patch }, clients, [], { ...emptyTriagePolicy,assignAutomatically:true, rules });
 describe("triagem conservadora de e-mails", () => {
     it("direciona endereço exato exclusivo ao responsável AP", () => { expect(check({ senderEmail: "CLIENTE@AURORA.TEST" })).toMatchObject({ clientId: "a", assignedToId: "pagar", confidence: 85 }); });
     it("usa o CNPJ do tomador e ignora o do fornecedor", () => { expect(check({ textBody: "Tomador CNPJ: 12.345.678/0001-90\nEmitente CNPJ: 99.888.777/0001-66\nBoleto" }, [client, other])).toMatchObject({ clientId: "a", assignedToId: "pagar" }); });
@@ -13,7 +13,7 @@ describe("triagem conservadora de e-mails", () => {
     it("não usa remetente de plataforma como vínculo exclusivo", () => { expect(check({ senderEmail: "noreply@alerts.asaas.com" }, [{ ...client, operationalEmail: "noreply@alerts.asaas.com" }]).clientId).toBeNull(); });
     it("mantém endereço compartilhado sem CNPJ em revisão", () => { expect(check({ senderEmail: "cliente@aurora.test" }, [client, { ...other, operationalEmail: client.operationalEmail }])).toMatchObject({ clientId: null, assignedToId: null, reviewRequired: true }); });
     it("não transforma domínio de grupo em identidade automática", () => { expect(check({ senderEmail: "financeiro@casula.net" }, [client], [{ ...rule, domains: ["casula.net"] }]).clientId).toBeNull(); });
-    it("domínio corporativo aprovado sozinho só sugere", () => { expect(check({ senderEmail: "outro@aurora.test" }, [client], [{ ...rule, domains: ["aurora.test"] }])).toMatchObject({ clientId: null, confidence: 70, assignedToId: null }); });
+    it("domínio corporativo aprovado sozinho só sugere", () => { expect(check({ senderEmail: "outro@aurora.test" }, [client], [{ ...rule, domains: ["aurora.test"] }])).toMatchObject({ clientId: "a", confidence:85, assignedToId:"pagar" }); });
     it("identifica destinatário original em encaminhamento", () => { expect(check({ textBody: "Para: Cliente <cliente@aurora.test>\nSegue boleto" }).clientId).toBe("a"); });
     it("usa razão social validada no assunto", () => { expect(check({ subject: "Empresa Aurora LTDA: boleto" }).assignedToId).toBe("pagar"); });
     it("não escolhe entre dois clientes fortes", () => { expect(check({ textBody: "Tomador 12.345.678/0001-90; Cliente 99.888.777/0001-66" }, [client, other]).clientId).toBeNull(); });
@@ -34,3 +34,9 @@ describe("triagem conservadora de e-mails", () => {
 it("não confunde a palavra das com guia tributária",()=>{expect(check({senderEmail:client.operationalEmail,subject:"Boleto das parcelas de novembro"}).category).toBe("PAYABLE");});
 
 it("ignora CNPJ do emitente em linha separada",()=>{expect(check({textBody:"Emitente\nCNPJ: 99.888.777/0001-66\nTomador\nCNPJ: 12.345.678/0001-90\nBoleto"},[client,other]).clientId).toBe("a");});
+
+it("first-stage identification never requires or selects an owner",()=>{expect(evaluateEmailTriage({...message,senderEmail:client.operationalEmail},[client],[],emptyTriagePolicy)).toMatchObject({clientId:"a",assignedToId:null,identificationOnly:true,reviewRequired:false});});
+it("recognizes a new employee in a registered exclusive company domain",()=>{expect(evaluateEmailTriage({...message,senderEmail:"novo@aurora.test"},[client],[],emptyTriagePolicy).clientId).toBe("a");});
+
+it("uses the receiving client mailbox instead of its customer mentioned on an invoice",()=>{expect(evaluateEmailTriage({...message,recipientEmails:["financeiro@aurora.test"],textBody:"Tomador: Empresa Horizonte LTDA\nCNPJ: 99.888.777/0001-66\nBoleto"},[client,other],[],emptyTriagePolicy)).toMatchObject({clientId:"a",assignedToId:null});});
+it("keeps conflicting explicit recipient clients for review",()=>{expect(evaluateEmailTriage({...message,recipientEmails:[client.operationalEmail,other.operationalEmail]},[client,other],[],emptyTriagePolicy).clientId).toBeNull();});

@@ -4,15 +4,13 @@ vi.mock("@/lib/prisma", () => ({ prisma: { serviceTicket: { findMany: m.find }, 
 vi.mock("./classifier", () => ({ classifyAndRouteEmail: m.classify }));
 import { rerouteGmailTickets } from "./reprocess";
 beforeEach(() => { vi.resetAllMocks(); m.find.mockResolvedValue([]); m.transaction.mockImplementation(async (run) => run({ serviceTicket: { updateMany: m.update }, serviceTicketHistory: { create: m.history } })); });
-it("only reprocesses open automatic Gmail tickets, excluding archived, human-edited and replied conversations", async () => {
-  await rerouteGmailTickets("org");
-  const where = m.find.mock.calls[0][0].where;
-  expect(where).toMatchObject({ organizationId: "org", source: "GMAIL", status: { in: ["NEW", "IN_PROGRESS", "SPAM"] }, AND: [{ history: { none: { type: "MAILBOX_ARCHIVED" } } }], history: { none: { userId: { not: null } } }, messages: { none: { direction: "OUTBOUND" } } });
-});
+it("fills only unlinked Gmail clients while protecting explicit client corrections",async()=>{await rerouteGmailTickets("org");expect(m.find.mock.calls[0][0].where).toMatchObject({organizationId:"org",source:"GMAIL",clientId:null,AND:[{history:{none:{type:"MAILBOX_ARCHIVED"}}}],history:{none:{userId:{not:null},type:{in:["CLIENT_CHANGED","EMAIL_IDENTITY_CONFIRMED"]}}}});});
 it("rechecks manual edits and organization scope atomically before applying the responsible", async () => {
   m.find.mockResolvedValueOnce([{ id: "ticket", status: "NEW", updatedAt: new Date(), assignedToId: null, assignedAt: null, subject: "Boleto", messages: [{ fromEmail: "sender@test.com", subject: "Boleto", textBody: "Abismo", htmlBody: null, toEmails: [], ccEmails: [], attachments: [] }] }]);
   m.classify.mockResolvedValueOnce({ clientId: "client", assignedToId: "ap", area: "ACCOUNTS_PAYABLE", squad: null, confidence: 90, reason: "Boleto do cliente", isSpam: false, spamScore: 0 });
   m.update.mockResolvedValueOnce({ count: 1 });
   expect(await rerouteGmailTickets("org")).toEqual({ checked: 1, changed: 1 });
-  expect(m.update.mock.calls[0][0]).toMatchObject({ where: { organizationId: "org", history: { none: { userId: { not: null } } } }, data: { assignedToId: "ap", status: "IN_PROGRESS" } }); expect(m.history).toHaveBeenCalledOnce();
+  expect(m.update.mock.calls[0][0]).toMatchObject({ where: { organizationId: "org", history:{none:{userId:{not:null},type:{in:["CLIENT_CHANGED","EMAIL_IDENTITY_CONFIRMED"]}}} }, data: { clientId:"client" } }); expect(m.history).toHaveBeenCalledOnce();
 });
+
+it("client identification never overwrites ownership, status or dates",async()=>{m.find.mockResolvedValueOnce([{id:"t",clientId:null,status:"WAITING_CUSTOMER",assignedToId:"original",assignedAt:new Date(),updatedAt:new Date(),subject:"Email",messages:[{fromEmail:"x@test.com",toEmails:[],ccEmails:[],attachments:[],textBody:"Email"}]}]);m.classify.mockResolvedValueOnce({clientId:"client",assignedToId:"different",area:"GENERAL",isSpam:false});m.update.mockResolvedValueOnce({count:1});await rerouteGmailTickets("org");const data=m.update.mock.calls[0][0].data;expect(data.clientId).toBe("client");expect(data).not.toHaveProperty("assignedToId");expect(data).not.toHaveProperty("status");expect(data).not.toHaveProperty("assignedAt");});

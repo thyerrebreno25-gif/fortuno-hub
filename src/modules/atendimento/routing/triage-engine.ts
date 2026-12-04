@@ -35,7 +35,7 @@ export function evaluateEmailTriage(message: Message, clients: Client[], identit
     const raw = (message.subject + "\n" + (message.textBody.trim() || html).split(/constru[ií]do por\s+i\s?recebi|powered by\s+(?:irecebi|asaas)/i)[0].split(/\n(?:Em .{5,120}escreveu:|On .{5,120}wrote:|>)/i)[0] + "\n" + (message.attachmentNames || []).join(" ")).slice(0, 60000), text = norm(raw), subject = norm(message.subject);
     const category = /codigo de (?:acesso|seguranca|verificacao)|autenticacao|redefini.{0,15}senha|one time password/.test(text) ? "SECURITY" : /laudo|diagnostico|prontuario|resultado de exame/.test(text) ? "RESTRICTED" : /folha de pagamento|contracheque|pro labore|departamento pessoal|fopag|ferias|rescisao/.test(text) ? "PAYROLL" : /\bdarf\b|\biss\b|\bissqn\b|guia.{0,15}(?:imposto|das)|tributo|simples nacional/.test(text) ? "TAX" : /extrato|compra aprovada|pix recebido|credito recebido|conciliacao/.test(text) ? "RECONCILIATION" : /contas a pagar/.test(text) && /contas a receber/.test(text) ? "AMBIGUOUS" : /boleto emitido para cobrar cliente|contas a receber|recebimento de vendas|recebimento de cliente|emissao de nota fiscal/.test(text) ? "RECEIVABLE" : /boleto|cobranca|duplicata|contas a pagar|fatura|nota fiscal/.test(text) ? "PAYABLE" : /newsletter|promocao|oferta imperdivel/.test(text) ? "INFORMATIONAL" : "OTHER";
     const area: RoutingDecision["area"] = category === "PAYABLE" ? "ACCOUNTS_PAYABLE" : category === "RECEIVABLE" ? "ACCOUNTS_RECEIVABLE" : ["PAYROLL", "TAX", "RECONCILIATION", "SECURITY", "RESTRICTED", "AMBIGUOUS"].includes(category) ? "UNKNOWN" : "GENERAL";
-    const base: TriageDecision = { clientId: null, assignedToId: null, area, squad: null, confidence: 0, reason: "Cliente não identificado; triagem manual.", isSpam: false, spamScore: 0, category, reviewRequired: true };
+    const base: TriageDecision = { clientId: null, assignedToId: null, area, squad: null, confidence: 0, reason: "Cliente não identificado; triagem manual.", isSpam: false, spamScore: 0, category, reviewRequired: true,identificationOnly:!policy.assignAutomatically };
     if (category === "SECURITY" || category === "RESTRICTED")
         return { ...base, reason: "Conteúdo restrito: revisar com a gestão, sem distribuição automática." };
     for (const line of raw.split(/[\r\n]+/)) {
@@ -55,9 +55,10 @@ export function evaluateEmailTriage(message: Message, clients: Client[], identit
             return !/^(emitente|prestador|fornecedor)$/i.test(roles.at(-1)?.[1]||"");
         });
     };
-    const partyLines = raw.split(/[\r\n]+/).filter(line => /cliente|tomador|sacado|pagador|destinat[aá]rio|comprador/i.test(line)).map(norm);
+    const partyLines = raw.split(/[\r\n]+/).filter(line => /cliente|tomador|sacado|pagador|destinat[aá]rio|comprador|ol[aá][, ]|prezad[oa]/i.test(line)).map(norm);
     const partyHit = (name: string) => partyLines.some(line => has(line, norm(name)));
-    const approved = policy.rules.filter(r => r.approved);
+    const activeClientIds=new Set(clients.map(c=>c.id));
+    const approved = policy.rules.filter(r => r.approved&&(r.kind==="BLOCK"||r.clientId&&activeClientIds.has(r.clientId)));
     const addressOwners = new Map<string, Set<string>>();
     const add = (email: string, id: string) => { email = email.trim().toLowerCase(); if (!email)
         return; const owners = addressOwners.get(email) || new Set<string>(); owners.add(id); addressOwners.set(email, owners); };
@@ -70,6 +71,8 @@ export function evaluateEmailTriage(message: Message, clients: Client[], identit
         if (r.kind === "CLIENT" && r.clientId)
             for (const e of r.emails)
                 add(e, r.clientId);
+    const domainOwners=new Map<string,Set<string>>();
+    for(const [email,owners] of addressOwners){const domain=email.split("@")[1];if(!domain||domainIsShared(domain))continue;const set=domainOwners.get(domain)||new Set<string>();for(const owner of owners)set.add(owner);domainOwners.set(domain,set);}
     const scoreRule = (r: EmailTriagePolicy["rules"][number]) => {
         const emails = r.emails.map(e => e.trim().toLowerCase()).filter(usableAddress);
         if (r.documents.some(documentHit))
@@ -98,6 +101,7 @@ export function evaluateEmailTriage(message: Message, clients: Client[], identit
             score = Math.max(score, 85);
             reasons.push("endereço exclusivo confirmado no cadastro");
         }
+        if([sender,...recipients].some(email=>{const owners=domainOwners.get(email.split("@")[1]);return owners?.size===1&&owners.has(client.id);})){score=Math.max(score,85);reasons.push("domínio corporativo exclusivo vinculado ao cliente");}
         for (const rule of approved.filter(r => r.kind === "CLIENT" && r.clientId === client.id)) {
             const hit = scoreRule(rule);
             if (hit) {
@@ -107,20 +111,23 @@ export function evaluateEmailTriage(message: Message, clients: Client[], identit
         }
         return { client, score, reasons };
     }).filter(c => c.score > 0).sort((a, b) => b.score - a.score);
+    const recipientOwners=new Set<string>();
+    for(const email of recipients){const exact=addressOwners.get(email);const domain=domainOwners.get(email.split("@")[1]);const owners=exact?.size===1?exact:domain?.size===1?domain:null;if(usableAddress(email)&&owners?.size===1)recipientOwners.add([...owners][0]);}
     const blocks = approved.filter(r => r.kind === "BLOCK" && scoreRule(r) >= 85), strong = candidates.filter(c => c.score >= 85);
     // Never hide an active client's message because another party appears in a footer.
     if (blocks.length && strong.length)
         return { ...base, confidence: 70, reason: "Conflito entre cliente ativo e lista de ex-clientes; conferir manualmente." };
     if (blocks.length)
         return { ...base, isSpam: true, spamScore: 95, confidence: 95, reason: "Ex-cliente validado: " + blocks.map(r => r.label).join(", "), reviewRequired: false };
-    if (strong.length > 1)
+    if (strong.length > 1&&recipientOwners.size!==1)
         return { ...base, confidence: 70, reason: "Mais de um cliente identificado; CNPJ, unidade ou destinatário precisam de conferência." };
-    const best = candidates[0];
+    const preferred=recipientOwners.size===1?[...recipientOwners][0]:null;
+    const best = (preferred?candidates.find(c=>c.client.id===preferred&&c.score>=85):null)||candidates[0];
     if (!best)
         return base;
     if (best.score < 85)
         return { ...base, confidence: best.score, reason: "Sugestão sem confirmação: " + best.client.name + ". " + best.reasons.join("; ") };
     const c = best.client;
-    const owner = area === "ACCOUNTS_PAYABLE" ? c.payableResponsibleId : area === "ACCOUNTS_RECEIVABLE" ? c.receivableResponsibleId : area === "GENERAL" ? c.generalResponsibleId || c.operationLeaderId : null;
-    return { ...base, clientId: c.id, assignedToId: owner, squad: c.serviceSquad, confidence: best.score, reason: best.reasons.join("; ") + " · categoria: " + triageCategoryLabels[category], reviewRequired: !owner };
+    const owner = !policy.assignAutomatically?null:area === "ACCOUNTS_PAYABLE" ? c.payableResponsibleId : area === "ACCOUNTS_RECEIVABLE" ? c.receivableResponsibleId : area === "GENERAL" ? c.generalResponsibleId || c.operationLeaderId : null;
+    return { ...base, clientId: c.id, assignedToId: owner, squad: c.serviceSquad, confidence: best.score, reason: best.reasons.join("; ") + " · categoria: " + triageCategoryLabels[category], reviewRequired:policy.assignAutomatically?!owner:false };
 }

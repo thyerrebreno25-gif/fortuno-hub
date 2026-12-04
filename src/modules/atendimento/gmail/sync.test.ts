@@ -29,7 +29,7 @@ it("does not advance the cursor or erase the connection on an API failure", asyn
   expect(m.state.update).toHaveBeenLastCalledWith({ where: { id: "gmail-box" }, data: { leaseUntil: null } });
 });
 it("recovers an expired history with a baseline captured before inbox listing", async () => {
-  m.fetch.mockRejectedValueOnce(new GmailApiError(404, "expired")).mockResolvedValueOnce({ historyId: "30" }).mockResolvedValueOnce({ messages: [{ id: "a" }], nextPageToken: "p2" });
+  m.fetch.mockRejectedValueOnce(new GmailApiError(404, "expired")).mockResolvedValueOnce({ historyId: "30" }).mockResolvedValueOnce({ messages: [{ id: "a" }] }).mockResolvedValueOnce({messages:[{id:"b"}],nextPageToken:"p2"});
   expect(await syncGmailConnection(connection)).toMatchObject({ recovering: true });
   expect(m.fetch.mock.calls[1][1]).toBe("/profile");
   expect(m.fetch.mock.calls[2][1]).toContain("in%3Ainbox");
@@ -38,11 +38,12 @@ it("recovers an expired history with a baseline captured before inbox listing", 
   expect(data.metadata).toMatchObject({ inboxBackfillComplete: false, inboxBackfillHistoryId: "30", inboxBackfillPageToken: "p2" });
 });
 it("resumes the backfill page and retains its original baseline", async () => {
-  m.connection.findUniqueOrThrow.mockResolvedValueOnce({ ...connection, metadata: { inboxBackfillComplete: false, inboxBackfillHistoryId: "15", inboxBackfillPageToken: "p2" } });
-  m.fetch.mockResolvedValueOnce({ messages: [] });
+  m.connection.findUniqueOrThrow.mockResolvedValueOnce({ ...connection, metadata: { inboxBackfillComplete: false, liveHistoryId:"50", inboxBackfillHistoryId: "15", inboxBackfillPageToken: "p2" } });
+  m.fetch.mockResolvedValueOnce({historyId:"60",history:[]}).mockResolvedValueOnce({ messages: [] });
   await syncGmailConnection(connection);
-  expect(m.fetch.mock.calls[0][1]).toContain("pageToken=p2");
-  expect(m.connection.update.mock.calls.at(-1)![0].data).toMatchObject({ externalId: "15", metadata: { inboxBackfillComplete: true, inboxBackfillPageToken: null } });
+  expect(m.fetch.mock.calls[0][1]).toContain("startHistoryId=50");
+  expect(m.fetch.mock.calls[1][1]).toContain("pageToken=p2");
+  expect(m.connection.update.mock.calls.at(-1)![0].data).toMatchObject({metadata:{liveHistoryId:"60",inboxBackfillComplete:true,inboxBackfillPageToken:null}});
 });
 it("does not run a second importer while a database lease is held", async () => {
   m.state.updateMany.mockResolvedValueOnce({ count: 0 });
@@ -55,10 +56,10 @@ it("ignores sent messages instead of opening inbound tickets", async () => {
   await syncGmailConnection(connection);
   expect(m.route).not.toHaveBeenCalled(); expect(m.transaction).not.toHaveBeenCalled();
 });
-it("polling is organization scoped and waits five minutes after a completed attempt", async () => {
+it("polling is organization scoped and waits one minute after a completed attempt", async () => {
   m.connection.findMany.mockResolvedValueOnce([connection]);
   m.state.findUnique.mockResolvedValueOnce({ lastFinishedAt: new Date() });
-  expect(await pollGmailConnections("org")).toEqual({ processed: 0, failed: 0 });
+  expect(await pollGmailConnections("org")).toMatchObject({ processed: 0, failed: 0 });
   expect(m.connection.findMany.mock.calls[0][0].where).toMatchObject({ organizationId: "org", active: true, provider: "GMAIL" });
   expect(m.fetch).not.toHaveBeenCalled();
 });
@@ -78,3 +79,6 @@ it.each([false, true])("reopens a resolved ticket only for mail received after r
   await syncGmailConnection(connection);
   expect(update.mock.calls[0][0].data.status).toBe(isNew ? "IN_PROGRESS" : undefined);
 });
+
+it("manual sync queries the current head before delta and never enters historical pages",async()=>{m.connection.findUniqueOrThrow.mockResolvedValueOnce({...connection,metadata:{inboxBackfillComplete:false,liveHistoryId:"40",inboxBackfillPageToken:"old-page"}});m.fetch.mockResolvedValueOnce({historyId:"70"}).mockResolvedValueOnce({messages:[{id:"new"}]}).mockResolvedValueOnce({historyId:"71",history:[]});await syncGmailConnection(connection,undefined,{currentOnly:true,forceHead:true});expect(m.fetch.mock.calls.map(c=>c[1])).toEqual(["/profile",expect.stringContaining("q=in%3Ainbox"),expect.stringContaining("startHistoryId=40")]);expect(m.fetch.mock.calls.some(c=>c[1].includes("old-page"))).toBe(false);expect(m.connection.update).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({externalId:"71",metadata:expect.objectContaining({inboxBackfillPageToken:"old-page"})})}));});
+it("automatic polling resumes after one minute, rather than five",async()=>{m.connection.findMany.mockResolvedValueOnce([connection]);m.state.findUnique.mockResolvedValueOnce({lastFinishedAt:new Date(Date.now()-61000)});m.fetch.mockResolvedValueOnce({historyId:"20",history:[]});await pollGmailConnections("org");expect(m.fetch).toHaveBeenCalled();});

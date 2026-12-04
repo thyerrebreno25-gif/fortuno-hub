@@ -1,3 +1,5 @@
+import {routingFromStoredMessage,isRelaySender} from "@/modules/atendimento/email-routing-context";
+import {learnEmailSpam,forgetEmailSpam} from "@/modules/atendimento/spam";
 import { emailChannel } from "@/modules/atendimento/email-channel";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -91,6 +93,8 @@ export async function PATCH(request: Request, context: Context) {
 
   const body = (await request.json()) as Record<string, unknown>;
   const action = String(body.action || "");
+  let notice:string|undefined;
+  let warning:string|undefined;
   const canManage =
     permission.canManage ||
     SERVICE_CENTER_MANAGER_ROLES.has(member.role);
@@ -99,7 +103,9 @@ export async function PATCH(request: Request, context: Context) {
 
   if (action === "rememberSender") {
     if(!canManage || !current.clientId) return NextResponse.json({error:"Selecione o cliente e solicite à gestão o vínculo do remetente."},{status:403});
-    const email = current.senderEmail.trim().toLowerCase();
+    const original=await prisma.serviceMessage.findFirst({where:{ticketId:id,direction:"INBOUND"},orderBy:{createdAt:"desc"}});
+    const email=(original?routingFromStoredMessage(original).senderEmail:current.senderEmail).trim().toLowerCase();
+    if(isRelaySender(email))return NextResponse.json({error:"Este endereço é compartilhado. Use a identificação pelo destinatário original, razão social ou CNPJ."},{status:400});
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({error:"Remetente inválido."},{status:400});
     await prisma.$transaction([prisma.clientEmailIdentity.upsert({where:{clientId_normalizedEmail:{clientId:current.clientId,normalizedEmail:email}},create:{clientId:current.clientId,email,normalizedEmail:email,label:"Confirmado na Central de e-mails"},update:{active:true}}),prisma.serviceTicketHistory.create({data:{ticketId:id,userId:member.userId,type:"EMAIL_IDENTITY_CONFIRMED",message:"Remetente confirmado como referência para o cliente.",metadata:{clientId:current.clientId,email}}})]);
   } else if (action === "assign") {
@@ -132,10 +138,7 @@ export async function PATCH(request: Request, context: Context) {
         data: {
           assignedToId,
           assignedAt: assignedToId ? new Date() : null,
-          status:
-            assignedToId && current.status === "NEW"
-              ? "IN_PROGRESS"
-              : current.status,
+          status: assignedToId && current.status === "NEW" ? "IN_PROGRESS" : current.status,
         },
       }),
       prisma.serviceTicketHistory.create({
@@ -153,97 +156,11 @@ export async function PATCH(request: Request, context: Context) {
       }),
     ]);
   } else if (action === "client") {
-    if (!canManage) {
-      return NextResponse.json(
-        { error: "Apenas gestão pode alterar o cliente." },
-        { status: 403 },
-      );
-    }
-
-    const clientId =
-      typeof body.clientId === "string" && body.clientId
-        ? body.clientId
-        : null;
-
-    let automaticAssigneeId: string | null = null;
-    let routingSquad: "SQUAD_1" | "SQUAD_2" | null = null;
-
-    if (clientId) {
-      const client = await prisma.client.findFirst({
-        where: {
-          id: clientId,
-          organizationId: member.organizationId,
-        },
-        select: {
-          operationLeaderId: true,
-          serviceSquad: true,
-          payableResponsibleId: true,
-          receivableResponsibleId: true,
-          generalResponsibleId: true,
-        },
-      });
-
-      if (!client) {
-        return NextResponse.json(
-          { error: "Cliente inválido." },
-          { status: 400 },
-        );
-      }
-
-      routingSquad = client.serviceSquad;
-
-      if (current.routingArea === "ACCOUNTS_PAYABLE") {
-        automaticAssigneeId =
-          client.payableResponsibleId ||
-          client.generalResponsibleId ||
-          client.operationLeaderId;
-      } else if (current.routingArea === "ACCOUNTS_RECEIVABLE") {
-        automaticAssigneeId =
-          client.receivableResponsibleId ||
-          client.generalResponsibleId ||
-          client.operationLeaderId;
-      } else {
-        automaticAssigneeId =
-          client.generalResponsibleId || client.operationLeaderId;
-      }
-    }
-
-    if (automaticAssigneeId && !await prisma.organizationMember.findFirst({where:{organizationId:member.organizationId,userId:automaticAssigneeId,role:{not:"CLIENT"}},select:{userId:true}})) automaticAssigneeId = null;
-
-    const assignedToId =
-      current.clientId === clientId ? current.assignedToId || automaticAssigneeId : automaticAssigneeId;
-
-    await prisma.$transaction([
-      prisma.serviceTicket.update({
-        where: { id },
-        data: {
-          clientId,
-          routingSquad,
-          assignedToId,
-          assignedAt:
-            assignedToId
-              ? new Date()
-              : current.assignedAt,
-          status:
-            assignedToId && current.status === "NEW"
-              ? "IN_PROGRESS"
-              : current.status,
-        },
-      }),
-      prisma.serviceTicketHistory.create({
-        data: {
-          ticketId: id,
-          userId: member.userId,
-          type: "CLIENT_CHANGED",
-          message: "Cliente do chamado atualizado.",
-          metadata: {
-            clientId,
-            routingArea: current.routingArea,
-            automaticAssignee: automaticAssigneeId,
-          },
-        },
-      }),
-    ]);
+    if(!canManage)return NextResponse.json({error:"Apenas gestão pode alterar o cliente."},{status:403});
+    const clientId=typeof body.clientId==="string"&&body.clientId?body.clientId:null;
+    const client=clientId?await prisma.client.findFirst({where:{id:clientId,organizationId:member.organizationId,active:true},select:{id:true,serviceSquad:true}}):null;
+    if(clientId&&!client)return NextResponse.json({error:"Cliente inválido."},{status:400});
+    await prisma.$transaction([prisma.serviceTicket.update({where:{id},data:{clientId,routingSquad:client?.serviceSquad||null}}),prisma.serviceTicketHistory.create({data:{ticketId:id,userId:member.userId,type:"CLIENT_CHANGED",message:"Cliente do e-mail atualizado; responsável preservado.",metadata:{clientId,identificationOnly:true}}})]);
   } else if (action === "status") {
     const status = String(body.status || "");
     const valid = [
@@ -307,6 +224,8 @@ export async function PATCH(request: Request, context: Context) {
         },
       }),
     ]);
+    if(canManage&&status==="SPAM"){try{const result=await learnEmailSpam(member.organizationId,member.userId,{id:current.id,senderEmail:current.senderEmail,senderName:current.senderName});notice=result.learned?"Remetente bloqueado no Hub. "+result.changed+" outro(s) e-mail(s) movido(s) para Spam; os próximos seguirão a mesma regra.":"E-mail movido para Spam. O remetente é compartilhado ou genérico e não foi bloqueado por inteiro.";}catch{warning="O e-mail foi movido para Spam, mas não foi possível salvar a regra para os demais. Tente novamente.";}}
+    if(canManage&&current.status==="SPAM"&&status!=="SPAM"){try{await forgetEmailSpam(member.organizationId,{id:current.id,senderEmail:current.senderEmail,senderName:current.senderName});}catch{warning="O e-mail voltou à caixa, mas não foi possível desativar a regra do remetente. Tente novamente.";}}
   } else if (action === "priority") {
     const priority = String(body.priority || "");
 
@@ -367,6 +286,6 @@ export async function PATCH(request: Request, context: Context) {
   }
 
   return NextResponse.json({
-    ticket: await getTicket(id, member.organizationId),
+    notice,warning,ticket: await getTicket(id, member.organizationId),
   });
 }

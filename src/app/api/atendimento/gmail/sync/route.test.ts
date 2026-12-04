@@ -18,7 +18,7 @@ it("runs only for the authenticated organization, after the response", async () 
   await m.after.mock.calls[0][0](); expect(m.poll).toHaveBeenCalledExactlyOnceWith("own-org", false);
 });
 
-it("does not let an operator bypass the five-minute interval", async () => {
-  expect((await POST(new Request("https://hub.test/api/atendimento/gmail/sync?force=1", { method: "POST" }))).status).toBe(403);
-  expect(m.after).not.toHaveBeenCalled();
-});
+
+it("manual sync waits for current messages and bypasses the cooldown for authenticated operators",async()=>{m.poll.mockResolvedValue({processed:3,failed:0,alreadyRunning:0,connections:1});const response=await POST(new Request("https://hub.test/api/atendimento/gmail/sync?force=1",{method:"POST"}));expect(response.status).toBe(200);expect(m.poll).toHaveBeenCalledWith("own-org",true,{currentOnly:true});expect(m.after).not.toHaveBeenCalled();expect(await response.json()).toMatchObject({completed:true,processed:3});});
+it("refresh can await current mail while preserving the automatic cooldown",async()=>{m.poll.mockResolvedValue({processed:0,failed:0,alreadyRunning:0,connections:1});expect((await POST(new Request("https://hub.test/api/atendimento/gmail/sync?wait=1",{method:"POST"}))).status).toBe(200);expect(m.poll).toHaveBeenCalledWith("own-org",false,{currentOnly:true});});
+it("does not report success when Gmail fails",async()=>{m.poll.mockResolvedValue({processed:0,failed:1,alreadyRunning:0,connections:1});expect((await POST(new Request("https://hub.test/api/atendimento/gmail/sync?force=1",{method:"POST"}))).status).toBe(503);});

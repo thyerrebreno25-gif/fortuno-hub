@@ -314,6 +314,8 @@ enum AssistantMessageRole {
 }
 
 model Organization {
+ emailSpamRules EmailSpamRule[]
+  emailReadStates EmailReadState[]
   emailTriagePolicy EmailTriagePolicy?
   whatsappDepartments WhatsAppDepartment[]
   fathomConnections FathomConnection[]
@@ -374,6 +376,7 @@ model NotionConnection {
 }
 
 model User {
+  emailReadStates EmailReadState[]
   passwordRecoveryRequests PasswordRecoveryRequest[]
   resolvedWhatsappTickets ServiceTicket[] @relation("WhatsAppTicketResolver")
   avatar String?
@@ -1848,6 +1851,7 @@ model ClientWhatsAppIdentity {
 }
 
 model ServiceTicket {
+  emailReadStates EmailReadState[]
   whatsappReadStates WhatsAppReadState[]
   id                String                @id @default(cuid())
   mergedIntoId      String?
@@ -2470,4 +2474,31 @@ model EmailTriagePolicy {
   updatedAt DateTime @default(now()) @db.Timestamptz(6)
   updatedById String
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+model EmailReadState {
+ organizationId String
+ userId String
+ ticketId String
+ messageId String
+ messageCreatedAt DateTime @db.Timestamptz(3)
+ organization Organization @relation(fields:[organizationId], references:[id],onDelete:Cascade)
+ user User @relation(fields:[userId], references:[id],onDelete:Cascade)
+ ticket ServiceTicket @relation(fields:[ticketId], references:[id],onDelete:Cascade)
+ @@id([ticketId,userId])
+ @@index([organizationId,userId])
+}
+
+model EmailSpamRule {
+ organizationId String
+ ruleKey String
+ senderEmail String?
+ relayEmail String?
+ relayName String?
+ createdById String
+ active Boolean @default(true)
+ updatedAt DateTime @default(now()) @db.Timestamptz(3)
+ organization Organization @relation(fields:[organizationId], references:[id],onDelete:Cascade)
+ @@id([organizationId,ruleKey])
+ @@index([organizationId,senderEmail],map:"EmailSpamRule_sender_idx")
 }

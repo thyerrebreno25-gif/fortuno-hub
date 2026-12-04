@@ -1,5 +1,7 @@
 "use client";
+import {EmailListItem,type EmailListTicket} from "@/modules/atendimento/components/email-list-item";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
+import {newestInboundCursor,emailIsUnread,compareEmailCursors,type EmailReadCursor} from "@/modules/atendimento/read-cursor";
 import {readMailboxResponse} from "@/modules/atendimento/mailbox-response";
 import {deleteArchivedMailbox,ArchiveDeletionError,type ArchiveDeletionProgress} from "@/modules/atendimento/delete-archived-mailbox";
 import { useUsageClient } from "@/modules/usage/client-context";
@@ -65,25 +67,6 @@ const views = [
   ["ARCHIVED", "Arquivados", "archived", IconInbox],
 ] as const;
 
-const statusLabels: Any = {
-  NEW: "Novo",
-  IN_PROGRESS: "Em atendimento",
-  WAITING_CUSTOMER: "Aguardando cliente",
-  WAITING_INTERNAL: "Aguardando interno",
-  RESOLVED: "Resolvido",
-  SPAM: "Spam",
-};
-
-const formatDate = (value?: string) =>
-  value
-    ? new Date(value).toLocaleString("pt-BR", {
-        day: "2-digit",
-        month: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "—";
-
 export default function AtendimentoPage() {
   const [triageOpen,setTriageOpen]=useState(false);
   const [bootstrap, setBootstrap] = useState<Any | null>(null);
@@ -94,6 +77,7 @@ export default function AtendimentoPage() {
   const [clientCounts, setClientCounts] = useState<Record<string, number>>({});
   const [page, setPage] = useState(1), [total, setTotal] = useState(0);
   const [analyticsOpen, setAnalyticsOpen] = useState(false), [connectionOpen, setConnectionOpen] = useState(false);
+  const readCursors=useRef(new Map<string,EmailReadCursor>());
   const listSequence = useRef(0);
   const invalidateList = useCallback(()=>{listSequence.current++;},[]);
   const detailSequence = useRef(0);
@@ -101,6 +85,7 @@ export default function AtendimentoPage() {
   const [sidebarHidden,setSidebarHidden]=useState(false);
   const [clientsExpanded,setClientsExpanded]=useState(true);
   const [refreshing,setRefreshing]=useState(false);
+  const [syncNotice,setSyncNotice]=useState("");
   const [classifying,setClassifying]=useState(false);
   const [classificationNotice,setClassificationNotice]=useState("");
   const [search, setSearch] = useState("");
@@ -155,7 +140,7 @@ export default function AtendimentoPage() {
     if(request !== listSequence.current) return;
     setTotal(body.total || 0); setClientCounts(body.clientCounts || {});
     const lastPage = Math.max(1, Math.ceil((body.total || 0) / 100)); if(page > lastPage) setPage(lastPage);
-    setTickets(body.tickets || []);
+    setTickets((body.tickets || []).map((ticket:Any)=>{const local=readCursors.current.get(ticket.id);return local?{...ticket,isUnread:emailIsUnread(ticket.latestInbound||null,local)}:ticket;}));
     setStats(body.stats || {});
   }, [view, search, clientId, page]);
 
@@ -193,7 +178,7 @@ export default function AtendimentoPage() {
   useEffect(()=>{const timer=setTimeout(()=>{void loadTickets().catch(cause=>setError(cause instanceof Error?cause.message:"Erro ao carregar chamados."));},200);return()=>{clearTimeout(timer);invalidateList();};},[loadTickets,invalidateList]);
   const listLoader = useRef(loadTickets);
   useEffect(()=>{listLoader.current=loadTickets;},[loadTickets]);
-  useEffect(()=>{let busy=false;const refresh=async()=>{if(busy||archiveBusy.current||document.visibilityState!=="visible")return;busy=true;try{await fetch("/api/atendimento/gmail/sync",{method:"POST"});await listLoader.current();}catch{}finally{busy=false;}};const timer=window.setInterval(()=>void refresh(),60000);document.addEventListener("visibilitychange",refresh);return()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",refresh);};},[]);
+  useEffect(()=>{let busy=false;const refresh=async()=>{if(busy||archiveBusy.current||document.visibilityState!=="visible")return;busy=true;try{await fetch("/api/atendimento/gmail/sync?wait=1",{method:"POST"});await listLoader.current();}catch{}finally{busy=false;}};const timer=window.setInterval(()=>void refresh(),60000);document.addEventListener("visibilitychange",refresh);return()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",refresh);};},[]);
 
   const openTicket = useCallback(async (id: string) => {
     const request = ++detailSequence.current;
@@ -209,6 +194,8 @@ export default function AtendimentoPage() {
       if (!response.ok) throw new Error(body.error || "Erro ao abrir chamado.");
       if(request !== detailSequence.current) return;
       setSelected(body.ticket);
+      const cursor=newestInboundCursor(body.ticket.messages||[]);
+      if(cursor)void fetch(`/api/atendimento/${id}/read`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messageId:cursor.id})}).then(async result=>{const ack=await readMailboxResponse<Any>(result,"Não foi possível registrar a leitura.");if(!result.ok)throw Error(ack.error||"Não foi possível registrar a leitura.");const previous=readCursors.current.get(id);if(!previous||compareEmailCursors(cursor,previous)>0)readCursors.current.set(id,cursor);setTickets(current=>current.map(ticket=>ticket.id===id?{...ticket,isUnread:emailIsUnread(ticket.latestInbound||cursor,readCursors.current.get(id)||null)}:ticket));}).catch(()=>setError("O e-mail abriu, mas não foi possível registrar a leitura. Abra-o novamente para tentar."));
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "Não foi possível abrir o chamado.",
@@ -236,6 +223,7 @@ export default function AtendimentoPage() {
       if (!response.ok) throw new Error(body.error || "Erro ao atualizar chamado.");
 
       if(sequence===detailSequence.current)setSelected(body.ticket);
+      if(body.notice)setClassificationNotice(body.notice);if(body.warning)setError(body.warning);
       await loadTickets();
       return true;
     } catch (cause) {
@@ -311,7 +299,26 @@ export default function AtendimentoPage() {
   const folderLabel=views.find(row=>row[0]===view)?.[1]||"Caixa de entrada";
   const selectedClientName=clientId==="UNIDENTIFIED"?"Cliente não identificado":bootstrap?.clients?.find((client:Any)=>client.id===clientId)?.name;
   async function identifyClients(){if(classifying)return;setClassifying(true);setError("");try{const response=await fetch("/api/atendimento/routing/reprocess",{method:"POST"});const result=await readMailboxResponse<Any>(response,"Não foi possível identificar os clientes.");if(!response.ok)throw new Error(result.error||"Não foi possível identificar os clientes.");setClassificationNotice(`${result.changed} e-mail(s) reclassificado(s) entre ${result.checked} verificado(s). Vínculos revisados pela equipe foram preservados.`);await loadTickets();}catch(e){setError(e instanceof Error?e.message:"Não foi possível identificar os clientes.");}finally{setClassifying(false);}}
-  async function refreshMailbox(){if(refreshing)return;setRefreshing(true);setError("");try{const r=await fetch("/api/atendimento/gmail/sync",{method:"POST"});const b=await r.json();if(!r.ok)throw new Error(b.error||"Não foi possível atualizar o Gmail.");await loadTickets();}catch(e){setError(e instanceof Error?e.message:"Não foi possível atualizar os e-mails.");}finally{setRefreshing(false);}}
+  async function refreshMailbox(){
+    if(refreshing)return;setRefreshing(true);setError("");setSyncNotice("Consultando os e-mails atuais no Gmail…");
+    try{
+      const response=await fetch("/api/atendimento/gmail/sync?force=1",{method:"POST"});
+      let result=await readMailboxResponse<Any>(response,"Não foi possível consultar o Gmail.");if(!response.ok)throw Error(result.error||"Não foi possível consultar o Gmail.");
+      if(result.alreadyRunning){
+        setSyncNotice("Já há uma sincronização em andamento. Aguardando a consulta atual…");
+        for(let attempt=0;attempt<20;attempt++){
+          await new Promise(resolve=>setTimeout(resolve,1500));
+          const check=await fetch("/api/atendimento/gmail/status",{cache:"no-store"});const status=await readMailboxResponse<Any>(check,"Não foi possível conferir a sincronização.");
+          if(check.ok&&(!status.sync?.leaseUntil||new Date(status.sync.leaseUntil).getTime()<Date.now())){
+            const retry=await fetch("/api/atendimento/gmail/sync?force=1",{method:"POST"});result=await readMailboxResponse<Any>(retry,"Não foi possível consultar o Gmail.");if(!retry.ok)throw Error(result.error||"Não foi possível consultar o Gmail.");break;
+          }
+        }
+      }
+      await listLoader.current();
+      setSyncNotice(result.alreadyRunning?"A sincronização continua em andamento; a caixa foi atualizada com o que já chegou.":result.processed?result.processed+" novo(s) e-mail(s) recebido(s).":"Caixa atualizada agora. Nenhum e-mail novo encontrado.");
+    }catch(error){setSyncNotice("");setError(error instanceof Error?error.message:"Não foi possível atualizar os e-mails.");}finally{setRefreshing(false);}
+  }
+
   if (loading) {
     return (
       <FortunoLoading variant="page" label="Carregando"/>
@@ -352,7 +359,7 @@ export default function AtendimentoPage() {
       <EmailTriageManager opened={triageOpen} onClose={()=>setTriageOpen(false)}/><Modal opened={connectionOpen} onClose={()=>setConnectionOpen(false)} title="Conexão Gmail" size="lg"><GmailConnectionCard/></Modal>
       {analyticsOpen&&bootstrap.currentUser?.canManage?<div className={styles.analyticsWorkspace}><EmailAnalyticsPanel clients={clientOptions}/></div>:<>
       <div className={styles.mailToolbar}>
-        <Group gap={5} wrap="nowrap"><Tooltip label={sidebarHidden?"Mostrar pastas e clientes":"Recolher pastas e clientes"}><ActionIcon aria-label={sidebarHidden?"Mostrar pastas e clientes":"Recolher pastas e clientes"} variant="subtle" onClick={()=>setSidebarHidden(v=>!v)}>{sidebarHidden?<IconLayoutSidebarLeftExpand size={19}/>:<IconLayoutSidebarLeftCollapse size={19}/>}</ActionIcon></Tooltip><Button variant="subtle" size="compact-sm" loading={refreshing} leftSection={<IconRefresh size={16}/>} onClick={()=>void refreshMailbox()}>Atualizar</Button></Group>
+        <Group gap={5} wrap="nowrap"><Tooltip label={sidebarHidden?"Mostrar pastas e clientes":"Recolher pastas e clientes"}><ActionIcon aria-label={sidebarHidden?"Mostrar pastas e clientes":"Recolher pastas e clientes"} variant="subtle" onClick={()=>setSidebarHidden(v=>!v)}>{sidebarHidden?<IconLayoutSidebarLeftExpand size={19}/>:<IconLayoutSidebarLeftCollapse size={19}/>}</ActionIcon></Tooltip><Button variant="subtle" size="compact-sm" loading={refreshing} leftSection={<IconRefresh size={16}/>} onClick={()=>void refreshMailbox()}>Sincronizar agora</Button>{syncNotice&&<Text size="xs" c="dimmed" role="status">{syncNotice}</Text>}</Group>
         <Group gap={5} wrap="nowrap"><Button size="compact-sm" variant="subtle" color="teal" leftSection={<IconCircleCheck size={16}/>} disabled={!selected||!canEditSelected||saving||selected.status==="RESOLVED"} onClick={()=>void updateTicket("status",{status:"RESOLVED"})}>Concluir</Button><Button size="compact-sm" variant="subtle" color="gray" leftSection={<IconTrash size={16}/>} disabled={!selected||!canEditSelected||saving||selected.status==="SPAM"} onClick={()=>void updateTicket("status",{status:"SPAM"})}>Spam</Button></Group>
       </div>
       <div className={`${styles.outlookLayout} ${sidebarHidden?styles.sidebarHidden:""} ${selectedId?styles.hasSelection:""}`}>
@@ -364,7 +371,7 @@ export default function AtendimentoPage() {
         </aside>}
         <section className={styles.mailList} aria-label="Lista de e-mails">
           <div className={styles.mailListHeading}><div><Text fw={750} size="sm">{folderLabel}</Text><Text size="xs" c="dimmed" lineClamp={2} title={selectedClientName}>{selectedClientName||"Todos os clientes"}</Text></div><Badge variant="light" size="sm">{total}</Badge></div>
-          <ScrollArea className={styles.mailListScroll} type="auto" scrollbarSize={6}>{!tickets.length?<Stack align="center" gap="xs" py={65} px="md"><IconInbox size={34} stroke={1.2}/><Text fw={650} size="sm">Nenhum e-mail encontrado</Text><Text size="xs" c="dimmed" ta="center">{search.trim()?"Tente outro assunto ou remetente.":"Nenhum e-mail nesta pasta para o cliente selecionado."}</Text></Stack>:tickets.map(ticket=><button type="button" key={ticket.id} aria-pressed={selectedId===ticket.id} className={`${styles.mailRow} ${selectedId===ticket.id?styles.mailRowSelected:""}`} onClick={()=>void openTicket(ticket.id)}><div className={styles.mailRowTop}><span className={styles.sender}>{ticket.senderName||ticket.senderEmail}</span><time>{formatDate(ticket.lastMessageAt)}</time></div><Text className={styles.mailRowSubject} size="sm" fw={650} lineClamp={1}>{ticket.subject}</Text><Text size="xs" c="dimmed" lineClamp={1}>{ticket.snippet||ticket.senderEmail}</Text><div className={styles.mailRowBottom}><Text size="xs" c="blue" lineClamp={1}>{ticket.client?.name||"Cliente não identificado"}</Text><span className={styles.statusDot} data-status={ticket.status} title={statusLabels[ticket.status]||ticket.status} aria-label={statusLabels[ticket.status]||ticket.status}/></div></button>)}</ScrollArea>
+          <ScrollArea className={styles.mailListScroll} type="auto" scrollbarSize={6}>{!tickets.length?<Stack align="center" gap="xs" py={65} px="md"><IconInbox size={34} stroke={1.2}/><Text fw={650} size="sm">Nenhum e-mail encontrado</Text><Text size="xs" c="dimmed" ta="center">{search.trim()?"Tente outro assunto ou remetente.":"Nenhum e-mail nesta pasta para o cliente selecionado."}</Text></Stack>:tickets.map(ticket=><EmailListItem key={ticket.id} ticket={ticket as EmailListTicket} selected={selectedId===ticket.id} onOpen={openTicket}/>)}</ScrollArea>
           {total>100&&<Group justify="center" className={styles.mailPagination}><Pagination total={Math.ceil(total/100)} value={page} onChange={setPage} size="xs" siblings={0}/></Group>}
         </section>
         <div className={styles.readingPane}>

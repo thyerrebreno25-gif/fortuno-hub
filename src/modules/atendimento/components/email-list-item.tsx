@@ -1,0 +1,29 @@
+"use client";
+import { memo } from "react";
+import { IconCircleCheck } from "@tabler/icons-react";
+import styles from "@/app/(platform)/atendimento/atendimento.module.css";
+export type EmailListTicket = {
+    id: string;
+    subject: string;
+    senderName?: string | null;
+    senderEmail: string;
+    lastMessageAt: string;
+    snippet?: string | null;
+    client?: {
+        name: string;
+    } | null;
+    status: string;
+    isUnread: boolean;
+};
+const statuses: Record<string, string> = { NEW: "Novo", IN_PROGRESS: "Em atendimento", WAITING_CUSTOMER: "Aguardando cliente", WAITING_INTERNAL: "Aguardando interno", RESOLVED: "Resolvido", SPAM: "Spam" };
+export const EmailListItem = memo(function EmailListItem({ ticket, selected, onOpen }: {
+    ticket: EmailListTicket;
+    selected: boolean;
+    onOpen: (id: string) => void;
+}) {
+    return <button type="button" aria-pressed={selected} aria-label={(ticket.isUnread ? "Não lido: " : "Lido: ") + ticket.subject} className={[styles.mailRow, ticket.isUnread ? styles.mailRowUnread : styles.mailRowRead, selected ? styles.mailRowSelected : ""].join(" ")} onClick={() => onOpen(ticket.id)}>
+ <span className={styles.mailRowTop}><span className={styles.sender}>{ticket.senderName || ticket.senderEmail}</span><time dateTime={ticket.lastMessageAt}>{new Date(ticket.lastMessageAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" })}</time></span>
+ <span className={styles.mailRowSubject}>{ticket.subject}</span><span className={styles.mailRowSnippet}>{ticket.snippet || ticket.senderEmail}</span>
+ <span className={styles.mailRowBottom}><span className={styles.mailRowClient}>{ticket.client?.name || "Cliente não identificado"}</span><span className={styles.readState} data-unread={ticket.isUnread} title={ticket.isUnread ? "Ainda não visualizado por você" : "Visualizado por você"}>{ticket.isUnread ? "Não lido" : <><IconCircleCheck size={12} aria-hidden="true"/> Lido</>}</span><span className={styles.statusDot} data-status={ticket.status} title={statuses[ticket.status] || ticket.status} aria-label={statuses[ticket.status] || ticket.status}/></span>
+ </button>;
+});

@@ -1,3 +1,4 @@
+import {emailSenderIsSpam} from "../spam";
 import { readEmailTriagePolicy } from "./triage-store";
 import { evaluateEmailTriage } from "./triage-engine";
 import { prisma } from "@/lib/prisma";
@@ -17,11 +18,14 @@ export type RoutingDecision = {
   reason: string;
   isSpam: boolean;
   spamScore: number;
+  identificationOnly?:boolean;
 };
 
 type Input = {
   organizationId: string;
   senderEmail: string;
+  senderName?:string|null;
+  sourceSenderEmail?:string;
   subject: string;
   textBody: string;
   htmlBody?: string;
@@ -176,7 +180,7 @@ export async function classifyAndRouteEmail(
 
   const fullText = `${subject} ${body}`;
 
-  const [clients, identities, triage] = await Promise.all([prisma.client.findMany({
+  const [clients, identities, triage,spamBlocked] = await Promise.all([prisma.client.findMany({
     where: {
       organizationId: input.organizationId,
       active: true,
@@ -206,7 +210,8 @@ export async function classifyAndRouteEmail(
       clientId: true,
       normalizedEmail: true,
     },
-  }), readEmailTriagePolicy(input.organizationId)]);
+  }), readEmailTriagePolicy(input.organizationId),emailSenderIsSpam(input.organizationId,input)]);
+  if(spamBlocked)return {clientId:null,assignedToId:null,area:"UNKNOWN",squad:null,confidence:100,reason:"Remetente marcado como spam pela gestão.",isSpam:true,spamScore:100,identificationOnly:true};
   if(triage.policy.mode==="AUTOMATIC"){
     const decision=evaluateEmailTriage(input,clients,identities,triage.policy);
     if(decision.assignedToId&&!await prisma.organizationMember.findFirst({where:{organizationId:input.organizationId,userId:decision.assignedToId,active:true,role:{not:"CLIENT"}},select:{userId:true}})){decision.assignedToId=null;decision.reviewRequired=true;}

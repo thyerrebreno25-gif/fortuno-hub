@@ -14,12 +14,13 @@ export const triageRuleSchema = z.object({
 export const triagePolicySchema = z.object({
     version: z.literal(1),
     mode: z.enum(["SIMULATION", "AUTOMATIC"]).default("SIMULATION"),
+    assignAutomatically:z.boolean().default(false),
     rules: z.array(triageRuleSchema).max(300),
 }).refine(p => new Set(p.rules.map(r => r.id)).size === p.rules.length, {
     message: "Cada regra precisa de um identificador único.",
 });
 export type EmailTriagePolicy = z.infer<typeof triagePolicySchema>;
-export const emptyTriagePolicy: EmailTriagePolicy = { version: 1, mode: "SIMULATION", rules: [] };
+export const emptyTriagePolicy: EmailTriagePolicy = { version: 1, mode: "SIMULATION", assignAutomatically:false, rules: [] };
 export const triageNormalize = (value: string) => value.normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ")
     .trim().replace(/\s+/g, " ");
@@ -30,7 +31,7 @@ export const platformSenderDomains = new Set([
 export const sharedTriageDomains = new Set([
     ...platformSenderDomains, "gmail.com", "googlemail.com", "hotmail.com", "outlook.com",
     "live.com", "yahoo.com", "yahoo.com.br", "msn.com", "icloud.com", "uol.com.br",
-    "bol.com.br", "terra.com.br", "casula.net", "studiovelocity.com.br", "jadlog.com.br",
+    "bol.com.br", "terra.com.br", "hotmail.com.br", "outlook.com.br", "live.com.br", "ig.com.br", "globo.com", "r7.com", "oi.com.br", "zipmail.com.br", "proton.me", "protonmail.com", "mail.com", "aol.com", "me.com", "casula.net", "studiovelocity.com.br", "jadlog.com.br",
     "jadlogbrasilia.com.br", "jadloggoiania.com.br", "grupolead.com.br",
 ]);
 export function domainIsShared(domain: string, domains = sharedTriageDomains) {

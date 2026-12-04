@@ -1,3 +1,4 @@
+vi.mock("../spam",()=>({emailSenderIsSpam:async()=>false}));
 const triageStore=vi.hoisted(()=>({read:vi.fn()}));
 vi.mock("./triage-store",()=>({readEmailTriagePolicy:triageStore.read}));
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -165,4 +166,4 @@ describe("identificação automática do cliente do e-mail", () => {
   });
 });
 
-it("automatic triage does not assign inactive collaborators",async()=>{vi.clearAllMocks();triageStore.read.mockResolvedValue({policy:{version:1,mode:"AUTOMATIC",rules:[]}});database.findClients.mockResolvedValue([abismoClient]);database.findIdentities.mockResolvedValue([]);database.findMember.mockResolvedValue(null);const result=await classifyAndRouteEmail({organizationId:"org-1",senderEmail:"x@test.com",subject:"Abismo Anhumas: boleto",textBody:"Segue fatura"});expect(result.clientId).toBe(abismoClient.id);expect(result.assignedToId).toBeNull();expect(database.findMember.mock.calls[0][0].where).toMatchObject({organizationId:"org-1",active:true,role:{not:"CLIENT"}});});
+it("automatic triage does not assign inactive collaborators",async()=>{vi.clearAllMocks();triageStore.read.mockResolvedValue({policy:{version:1,mode:"AUTOMATIC",assignAutomatically:true,rules:[]}});database.findClients.mockResolvedValue([abismoClient]);database.findIdentities.mockResolvedValue([]);database.findMember.mockResolvedValue(null);const result=await classifyAndRouteEmail({organizationId:"org-1",senderEmail:"x@test.com",subject:"Abismo Anhumas: boleto",textBody:"Segue fatura"});expect(result.clientId).toBe(abismoClient.id);expect(result.assignedToId).toBeNull();expect(database.findMember.mock.calls[0][0].where).toMatchObject({organizationId:"org-1",active:true,role:{not:"CLIENT"}});});
