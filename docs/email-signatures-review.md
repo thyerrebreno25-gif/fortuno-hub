@@ -5,16 +5,24 @@ o usuário aprovou a implantação no código e pediu segurar a publicação par
 adicionar outras alterações. As 14 artes estão aprovadas e incluídas no código;
 não houve push nem publicação deste lote.
 
-As 14 artes fornecidas pelo usuário foram mantidas em 575 × 185 pixels. Seis
-recebem retratos novos identificados pelo nome do arquivo: Brunna, Diogo,
-João Pedro Malta, João Gabriel, Breno e Micaele. Luana Gomes e os demais
-retratos sem atualização identificada permanecem como estavam. Os nomes,
-cargos, e-mails e demais dados impressos foram mantidos conforme as artes.
+As 14 assinaturas são PNGs de 1150 × 370 pixels, exibidas em 575 × 185 no
+e-mail. A base vem do editável fornecido pelo usuário no Canva, exportado
+oficialmente como PDF de impressão RGB sem achatamento, com Montserrat
+Regular e SemiBold incorporadas, e rasterizado a partir dos vetores.
+Não foi ampliada uma imagem pequena para simular detalhes dos textos.
+
+Oito retratos estão atualizados: Brunna, Diogo, João Pedro Malta, João Gabriel,
+Breno, Micaele, Eduarda e Luana Cordeiro. As duas últimas foram identificadas
+explicitamente pelo usuário, nessa ordem. Luana Gomes e os outros cinco
+retratos permanecem os do editável original. O arquivo original do Canva não
+foi modificado. A moldura usa curvas com antialiasing, sem recorte por pixels
+da foto antiga, corrigindo a borda irregular de Micaele.
 
 O usuário autorizou a montagem exata por código depois que a primeira edição
 por IA recriou partes da arte e do QR Code. A imagem gerada por IA não integra
-o pacote final. O gerador compara os pixels fora da fotografia e o QR Code
-com os originais e recusa alterações nessas regiões.
+o pacote final. O gerador compara os pixels fora da fotografia/moldura e o
+QR Code com a exportação original na mesma resolução, recusando alterações
+fora da região autorizada. A codificação PNG é sem perdas.
 
 ## Revisão local
 

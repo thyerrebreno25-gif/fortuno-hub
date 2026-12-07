@@ -13,6 +13,6 @@ export const SIGNATURE_CATALOG = [
   {id:"leonardo-ratto",name:"Leonardo Ratto",title:"Diretor Executivo",email:"leonardo@fortunogestao.com.br"},
   {id:"augusto-santana",name:"Augusto Santana",title:"Sócio Diretor",email:"contato@fortunogestao.com.br"},
   {id:"breno-lopes",name:"Breno Lopes",title:"Assistente Financeiro",email:"breno.lopes@fortunogestao.com.br"},
-  {id:"luana-cordeiro",name:"Luana Cordeiro",title:"Assistente Financeira",email:"luana.cordeiro@fortunogestao.com.br"},
+  {id:"luana-cordeiro",name:"Luana Cordeiro",title:"Assistente Financeiro",email:"luana.cordeiro@fortunogestao.com.br"},
   {id:"micaele-fonseca",name:"Micaele Fonseca",title:"Estagiária",email:"micaele.fonseca@fortunogestao.com.br"},
 ] as const;
