@@ -9,6 +9,7 @@ afterEach(()=>vi.useRealTimers());
 it("counts only owned pending work, active account and personally targeted unread notices",async()=>{
  const r=await GET();expect(r.status).toBe(200);expect(await r.json()).toMatchObject({eligible:true,tasks:5,overdue:1,unread:3,agendaTotal:1,tomorrow:"2026-11-17"});
  expect(m.tickets.mock.calls[0][0].where).toMatchObject({organizationId:"org",assignedToId:"me",recipientEmail:"wa-account:current",mergedIntoId:null,status:{notIn:["SPAM","RESOLVED"]}});
+ expect(m.tickets.mock.calls[1][0].where.history).toEqual({none:{type:{in:["MAILBOX_ARCHIVED","MAILBOX_TRASHED"]}}});
  expect(m.tasks.mock.calls[0][0].where).toMatchObject({organizationId:"org",responsibleId:"me",deletedAt:null,OR:expect.any(Array)});
  expect(m.tasks.mock.calls[0][0].where.OR[0].scheduledDate.lt.toISOString()).toBe("2026-11-17T00:00:00.000Z");
  expect(m.notices.mock.calls[0][0].where.recipients).toEqual({some:{memberId:"membership",viewedAt:null,completedAt:null}});

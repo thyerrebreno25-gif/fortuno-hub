@@ -28,7 +28,7 @@ export async function GET() {
     const agendaWhere = {organizationId:org,userId:user,status:"ACTIVE",startsAt:{lt:w.tomorrowEnd},endsAt:{gt:w.end},OR:[{meetingId:null},{meeting:{deletedAt:null,status:{not:"CANCELLED" as const}}}]};
     const [calls,email,tasks,overdue,unread,events,agendaTotal] = await Promise.all([
       account ? prisma.serviceTicket.count({where:{...account.where,assignedToId:user,mergedIntoId:null,isSpam:false,status:{notIn:["SPAM","RESOLVED"]}}}) : null,
-      permissions.SERVICE_CENTER.canView ? prisma.serviceTicket.count({where:{organizationId:org,source:{in:["GMAIL","MANUAL"]},assignedToId:user,mergedIntoId:null,isSpam:false,status:{notIn:["SPAM","RESOLVED"]},history:{none:{type:"MAILBOX_ARCHIVED"}}}}) : null,
+      permissions.SERVICE_CENTER.canView ? prisma.serviceTicket.count({where:{organizationId:org,source:{in:["GMAIL","MANUAL"]},assignedToId:user,mergedIntoId:null,isSpam:false,status:{notIn:["SPAM","RESOLVED"]},history:{none:{type:{in:["MAILBOX_ARCHIVED","MAILBOX_TRASHED"]}}}}}) : null,
       permissions.OPERATIONS.canView ? prisma.operationActivity.count({where:{...pending,OR:[{scheduledDate:{lt:new Date(w.tomorrow+"T00:00:00Z")}},{scheduledDate:null,dueAt:{lt:w.end}},{scheduledDate:null,dueAt:null}]}}) : null,
       permissions.OPERATIONS.canView ? prisma.operationActivity.count({where:{...pending,...overdueActivityDates(now)}}) : null,
       permissions.NOTICES.canView ? prisma.notice.count({where:{organizationId:org,AND:[operationApprovalVisibility(member)],closedAt:null,OR:[{expiresAt:null},{expiresAt:{gte:now}}],recipients:{some:{memberId:member.id,viewedAt:null,completedAt:null}}}}) : null,

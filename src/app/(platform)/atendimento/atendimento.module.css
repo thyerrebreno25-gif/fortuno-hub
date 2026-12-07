@@ -629,6 +629,15 @@
 .mailRowSnippet {display:block;font-size:12px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fortuno-muted,#68778d);}
 .mailRowClient {min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--mantine-color-blue-6);}
 .mailRowContent {display:block;min-width:0;}
+.mailRowShell {display:grid;grid-template-columns:minmax(0,1fr);min-width:0;}
+.mailRowShell[data-selectable="true"] {grid-template-columns:34px minmax(0,1fr);}
+.mailSelection {display:flex;align-items:center;justify-content:center;border-bottom:1px solid var(--fortuno-line,#e6ebf2);cursor:pointer;background:var(--mantine-color-body);}
+.mailSelection input {width:16px;height:16px;accent-color:var(--mantine-color-blue-6);cursor:pointer;}
+.mailSelection input:disabled {cursor:default;opacity:.35;}
+.mailRowShell[data-checked="true"] .mailRow,.mailRowShell[data-checked="true"] .mailSelection {background:var(--mantine-color-blue-light);}
+.mailRowShell[draggable="true"] {cursor:grab;}
+.clientButton[data-drop-target="true"] {background:var(--mantine-color-blue-light);outline:2px solid var(--mantine-color-blue-6);outline-offset:-2px;}
+.bulkActions {margin-left:auto;}
 .mailRowExpanded {display:grid;grid-template-columns:minmax(130px,190px) minmax(0,1fr) minmax(120px,180px) 98px;align-items:center;gap:18px;min-height:66px;padding:12px 18px;}
 .mailRowExpanded.mailRowRead {background:var(--fortuno-surface-soft,#f7f9fc);}
 .mailRowExpanded:hover {box-shadow:inset 3px 0 var(--mantine-color-blue-5);background:var(--mantine-color-blue-light);}

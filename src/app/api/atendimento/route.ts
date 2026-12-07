@@ -4,7 +4,7 @@ import { mailboxScope, mailboxViews } from "@/modules/atendimento/mailbox-scope"
 import { emailChannel } from "@/modules/atendimento/email-channel";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { activeMailbox, archivedMailbox } from "@/modules/atendimento/mailbox-archive";
+import { activeMailbox, archivedMailbox, trashedMailbox } from "@/modules/atendimento/mailbox-archive";
 import {
   getServiceCenterMember,
   getServiceCenterPermission,
@@ -138,7 +138,7 @@ export async function GET(request: Request) {
   const where = mailboxScope(scope);
   const common = { organizationId: member.organizationId, ...emailChannel, ...activeMailbox, ...(assignedToId ? {assignedToId} : !canManageTeam ? {assignedToId:member.userId} : {}), ...(clientId ? {clientId:clientId === "UNIDENTIFIED" ? null : clientId} : {}) };
 
-  const [tickets, general, mine, unassigned, waiting, resolved, spam, teamCounts, archived, clientGroups, total] =
+  const [tickets, general, mine, unassigned, waiting, resolved, spam, teamCounts, archived, clientGroups, total, trash] =
     await Promise.all([
       prisma.serviceTicket.findMany({
         where,
@@ -206,6 +206,7 @@ export async function GET(request: Request) {
       prisma.serviceTicket.count({ where: { ...common, ...archivedMailbox } }),
       prisma.serviceTicket.groupBy({by:["clientId"],where:mailboxScope({...scope,clientId:""}),_count:{_all:true}}),
       prisma.serviceTicket.count({where}),
+      prisma.serviceTicket.count({where:{...common,...trashedMailbox}}),
     ]);
 
   const byMember = Object.fromEntries(
@@ -219,7 +220,7 @@ export async function GET(request: Request) {
   return NextResponse.json({
     tickets:mail, page, pageSize, total,
     clientCounts: Object.fromEntries(clientGroups.map(item=>[item.clientId || "UNIDENTIFIED",item._count._all])),
-    stats: { general, mine, unassigned, waiting, resolved, spam, byMember, archived },
+    stats: { general, mine, unassigned, waiting, resolved, spam, byMember, archived, trash },
   });
 }
 

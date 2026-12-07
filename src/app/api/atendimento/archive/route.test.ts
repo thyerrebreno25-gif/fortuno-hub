@@ -15,12 +15,12 @@ it("requires a signed-in manager", async () => {
 it("archives only the current organization's active mailbox without deleting messages", async () => {
   const result = await POST(request("archive"));
   expect(await result.json()).toEqual({ count: 1 });
-  expect(mocks.findMany).toHaveBeenCalledWith({ where: { organizationId: "org", source: { in: ["GMAIL", "MANUAL"] }, history: { none: { type: "MAILBOX_ARCHIVED" } } }, select: { id: true } });
+  expect(mocks.findMany).toHaveBeenCalledWith({ where: { organizationId: "org", source: { in: ["GMAIL", "MANUAL"] }, history: { none: { type: { in: ["MAILBOX_ARCHIVED","MAILBOX_TRASHED"] } } } }, select: { id: true } });
   expect(mocks.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ ticketId: "ticket", userId: "u", type: "MAILBOX_ARCHIVED" })] });
 });
 it("restores only the current organization's archive markers", async () => {
   expect((await POST(request("restore"))).status).toBe(200);
-  expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { type: "MAILBOX_ARCHIVED", ticket: { organizationId: "org", source: { in: ["GMAIL", "MANUAL"] } } } }));
+  expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { type: "MAILBOX_ARCHIVED", ticket: { organizationId: "org", source: { in: ["GMAIL", "MANUAL"] }, history: { none: { type: "MAILBOX_TRASHED" } } } } }));
   expect(mocks.createMany).not.toHaveBeenCalled();
 });
 
@@ -37,7 +37,7 @@ it("deletes a bounded batch of archived email tickets and audits the committed c
   const response=await DELETE(deletion());
   const body=await response.json();
   expect(body).toMatchObject({count:1,remaining:0});expect(Number.isFinite(Date.parse(body.cutoff))).toBe(true);
-  const where={organizationId:"org",source:{in:["GMAIL","MANUAL"]},createdAt:{lte:new Date(body.cutoff)},lastMessageAt:{lte:new Date(body.cutoff)},history:{some:{type:"MAILBOX_ARCHIVED",createdAt:{lte:new Date(body.cutoff)}}}};
+  const where={organizationId:"org",source:{in:["GMAIL","MANUAL"]},createdAt:{lte:new Date(body.cutoff)},lastMessageAt:{lte:new Date(body.cutoff)},history:{some:{type:"MAILBOX_ARCHIVED",createdAt:{lte:new Date(body.cutoff)}},none:{type:"MAILBOX_TRASHED"}}};
   expect(mocks.findMany).toHaveBeenCalledWith({where,select:{id:true},orderBy:{id:"asc"},take:50});
   expect(mocks.deleteMany).toHaveBeenCalledWith({where:{...where,id:{in:["ticket"]}}});
   expect(mocks.count).toHaveBeenCalledWith({where});

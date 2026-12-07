@@ -2,7 +2,7 @@ import { emailChannel } from "@/modules/atendimento/email-channel";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getServiceCenterMember, getServiceCenterPermission } from "@/modules/atendimento/auth";
-import { activeMailbox, MAILBOX_ARCHIVE } from "@/modules/atendimento/mailbox-archive";
+import { activeMailbox, MAILBOX_ARCHIVE, MAILBOX_TRASH } from "@/modules/atendimento/mailbox-archive";
 
 export const maxDuration = 60;
 const DELETE_BATCH_SIZE = 50;
@@ -23,7 +23,7 @@ export async function DELETE(request: Request) {
       ...emailChannel,
       createdAt: { lte: cutoff },
       lastMessageAt: { lte: cutoff },
-      history: { some: { type: MAILBOX_ARCHIVE, createdAt: { lte: cutoff } } },
+      history: { some: { type: MAILBOX_ARCHIVE, createdAt: { lte: cutoff } }, none: { type: MAILBOX_TRASH } },
     };
     const result = await prisma.$transaction(async (tx) => {
       const tickets = await tx.serviceTicket.findMany({ where, select: { id: true }, orderBy: { id: "asc" }, take: DELETE_BATCH_SIZE });
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
   if (!["archive", "restore"].includes(body?.action)) return NextResponse.json({ error: "Ação inválida." }, { status: 400 });
   const count = await prisma.$transaction(async (tx) => {
     if (body.action === "restore") {
-      const result = await tx.serviceTicketHistory.updateMany({ where: { type: MAILBOX_ARCHIVE, ticket: { organizationId: member.organizationId, ...emailChannel } }, data: { type: "MAILBOX_RESTORED", message: "Atendimento restaurado na caixa de e-mails." } });
+      const result = await tx.serviceTicketHistory.updateMany({ where: { type: MAILBOX_ARCHIVE, ticket: { organizationId: member.organizationId, ...emailChannel, history: { none: { type: MAILBOX_TRASH } } } }, data: { type: "MAILBOX_RESTORED", message: "Atendimento restaurado na caixa de e-mails." } });
       return result.count;
     }
     const tickets = await tx.serviceTicket.findMany({ where: { organizationId: member.organizationId, ...emailChannel, ...activeMailbox }, select: { id: true } });

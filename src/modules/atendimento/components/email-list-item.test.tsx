@@ -10,3 +10,8 @@ it("keeps sender, subject, preview, client, date and read state in the expanded 
  expect(html).toContain("&lt;script&gt;Documento&lt;/script&gt;");expect(html).not.toContain("<script>");
  expect(html.match(/<button/g)).toHaveLength(1);
 });
+it("provides a checkbox separate from the reading button and exposes checked and disabled states",()=>{
+ const html=renderToStaticMarkup(<EmailListItem ticket={ticket} checked onToggle={()=>{}} selectionDisabled selected={false} onOpen={()=>{}}/>);
+ expect(html).toContain('type="checkbox"');expect(html).toContain('aria-label="Selecionar e-mail: Documento recebido"');expect(html).toContain('checked=""');expect(html).toContain('disabled=""');
+ expect(html.indexOf('</label>')).toBeLessThan(html.indexOf('<button'));
+});

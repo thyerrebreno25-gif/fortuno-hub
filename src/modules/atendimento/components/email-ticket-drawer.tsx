@@ -99,7 +99,8 @@ export function EmailTicketDrawer({
   onClose: () => void;
 }) {
   const canManage = bootstrap?.currentUser?.canManage;
-  const canEditTicket = Boolean(bootstrap?.permission?.canEdit && (canManage || ticket?.assignedTo?.id === bootstrap?.currentUser?.id));
+  const inTrash = Boolean(ticket?.history?.some((entry:Any)=>entry.type==="MAILBOX_TRASHED"));
+  const canEditTicket = Boolean(!inTrash && bootstrap?.permission?.canEdit && (canManage || ticket?.assignedTo?.id === bootstrap?.currentUser?.id));
   const messages = useMemo(()=>ticket?.messages || [],[ticket?.messages]);
 
   const [detailsOpened,setDetailsOpened]=useState(false);
@@ -281,7 +282,7 @@ export function EmailTicketDrawer({
             </Group>
 
             <Group gap="xs" wrap="nowrap">
-              <Tooltip label="Organizar e-mail"><ActionIcon variant="subtle" aria-label="Organizar e-mail" onClick={()=>setDetailsOpened(true)}><IconAdjustmentsHorizontal size={18}/></ActionIcon></Tooltip>
+              <Tooltip label={inTrash?"Restaure o e-mail para organizá-lo":"Organizar e-mail"}><ActionIcon disabled={inTrash} variant="subtle" aria-label="Organizar e-mail" onClick={()=>setDetailsOpened(true)}><IconAdjustmentsHorizontal size={18}/></ActionIcon></Tooltip>
               <Badge
                 size="md"
                 variant="light"
