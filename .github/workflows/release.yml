@@ -3,6 +3,9 @@ on:
   schedule:
     # Brasília (UTC-3): 12h e 18h, segunda a sexta.
     - cron: '0 15,21 * * 1-5'
+    # Recuperação fora do minuto de pico. Repetições verificam o mesmo lote,
+    # sem incorporar commits posteriores à janela ou repetir o deploy.
+    - cron: '7,27,47 15-23 * * 1-5'
   workflow_dispatch:
 permissions:
   contents: write
@@ -20,18 +23,50 @@ jobs:
           script: |
             const repo = context.repo;
             const source = await github.rest.git.getRef({ ...repo, ref: 'heads/main' });
+            let targetSha = source.data.object.sha;
+            let windowLabel = 'Publicação manual';
+            if (context.eventName === 'schedule') {
+              const now = new Date();
+              const weekday = now.getUTCDay();
+              if (weekday === 0 || weekday === 6 || now.getUTCHours() < 15) {
+                core.notice('Nenhuma janela útil de publicação aberta neste dia.');
+                return;
+              }
+              const cutoff = new Date(now);
+              const hour = now.getUTCHours() >= 21 ? 21 : 15;
+              cutoff.setUTCHours(hour, 0, 0, 0);
+              windowLabel = `${hour - 3}h de Brasília · ${cutoff.toISOString().slice(0, 10)}`;
+              const commits = await github.rest.repos.listCommits({
+                ...repo, sha: 'main', until: cutoff.toISOString(), per_page: 1,
+              });
+              targetSha = commits.data[0]?.sha;
+              if (!targetSha) {
+                core.notice(`Sem lote elegível para ${windowLabel}.`);
+                return;
+              }
+            }
             let current;
             try {
               current = await github.rest.git.getRef({ ...repo, ref: 'heads/production' });
             } catch (error) {
               if (error.status !== 404) throw error;
-              await github.rest.git.createRef({ ...repo, ref: 'refs/heads/production', sha: source.data.object.sha });
+              await github.rest.git.createRef({ ...repo, ref: 'refs/heads/production', sha: targetSha });
               core.notice('Primeiro lote de produção criado.');
               return;
             }
-            if (current.data.object.sha === source.data.object.sha) {
+            if (current.data.object.sha === targetSha) {
               core.notice('Nenhuma alteração pendente; nenhum build solicitado.');
               return;
             }
-            await github.rest.git.updateRef({ ...repo, ref: 'heads/production', sha: source.data.object.sha, force: false });
-            core.notice('Lote promovido para production. Confira o deploy da Vercel antes de considerar publicado.');
+            const comparison = await github.rest.repos.compareCommitsWithBasehead({
+              ...repo, basehead: `${current.data.object.sha}...${targetSha}`,
+            });
+            if (comparison.data.status === 'behind' || comparison.data.status === 'identical') {
+              core.notice('Produção já contém este lote ou uma publicação mais recente.');
+              return;
+            }
+            if (comparison.data.status !== 'ahead') {
+              throw new Error('Produção e lote divergiram. Publicação interrompida para preservar a versão atual.');
+            }
+            await github.rest.git.updateRef({ ...repo, ref: 'heads/production', sha: targetSha, force: false });
+            core.notice(`${windowLabel}: lote promovido para production. Confira o deploy da Vercel antes de considerar publicado.`);
