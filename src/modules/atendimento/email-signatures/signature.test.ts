@@ -7,8 +7,13 @@ import {SIGNATURE_CATALOG} from "./catalog";
 import {buildEmailMime} from "./mime";
 let asset:ApprovedSignatureAsset;
 beforeAll(async()=>{const bytes=await sharp({create:{width:575,height:185,channels:3,background:"#123456"}}).png().toBuffer();asset={approvedAt:"2026-12-07T20:00:00Z",sha256:createHash("sha256").update(bytes).digest("hex"),base64:bytes.toString("base64")};});
-it("keeps every review signature disabled by default",()=>{
- for(const person of SIGNATURE_CATALOG){const result=buildEmailSignature({email:person.email,name:person.name});expect(result.inlineImages).toHaveLength(0);expect(result.html).not.toContain("cid:");expect(result.text).toBe(`Atenciosamente,\n${person.name}\nFortuno Gestão Financeira`);}
+it("loads the exact approved signature for all fourteen operators",()=>{
+ const hashes=new Set<string>();
+ for(const person of SIGNATURE_CATALOG){const result=buildEmailSignature({email:person.email,name:person.name});expect(result.inlineImages).toHaveLength(1);expect(result.html).toContain(`cid:${result.inlineImages[0].contentId}`);expect(result.text).toContain(person.email);expect(result.text).toContain(person.title);hashes.add(createHash("sha256").update(Buffer.from(result.inlineImages[0].base64,"base64")).digest("hex"));}
+ expect(hashes.size).toBe(14);
+});
+it("keeps an operator without approved artwork on the text fallback",()=>{
+ for(const person of SIGNATURE_CATALOG){const result=buildEmailSignature({email:person.email,name:person.name},{});expect(result.inlineImages).toHaveLength(0);expect(result.html).not.toContain("cid:");expect(result.text).toBe(`Atenciosamente,\n${person.name}\nFortuno Gestão Financeira`);}
 });
 it("selects an approved signature by authenticated email, never by a matching display name",()=>{
  const assets={"brunna-sousa":asset};

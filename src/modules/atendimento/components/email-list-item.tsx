@@ -1,6 +1,6 @@
 "use client";
 import { memo, type DragEvent } from "react";
-import { IconCircleCheck } from "@tabler/icons-react";
+import { IconArchive, IconCircleCheck } from "@tabler/icons-react";
 import styles from "@/app/(platform)/atendimento/atendimento.module.css";
 export type EmailListTicket = {
     id: string;
@@ -17,7 +17,7 @@ export type EmailListTicket = {
     assignedTo?: { id: string } | null;
 };
 const statuses: Record<string, string> = { NEW: "Novo", IN_PROGRESS: "Em atendimento", WAITING_CUSTOMER: "Aguardando cliente", WAITING_INTERNAL: "Aguardando interno", RESOLVED: "Resolvido", SPAM: "Spam" };
-export const EmailListItem = memo(function EmailListItem({ ticket, selected, onOpen, expanded = false, checked = false, onToggle, selectionDisabled = false, onDragStart }: {
+export const EmailListItem = memo(function EmailListItem({ ticket, selected, onOpen, expanded = false, checked = false, onToggle, selectionDisabled = false, onDragStart, onArchive }: {
     ticket: EmailListTicket;
     selected: boolean;
     onOpen: (id: string) => void;
@@ -26,12 +26,15 @@ export const EmailListItem = memo(function EmailListItem({ ticket, selected, onO
     onToggle?: (id:string,checked:boolean)=>void;
     selectionDisabled?: boolean;
     onDragStart?: (event:DragEvent<HTMLDivElement>,id:string)=>void;
+    onArchive?: (id:string)=>void;
 }) {
-    return <div className={styles.mailRowShell} data-selectable={Boolean(onToggle)} data-checked={checked} draggable={Boolean(onDragStart)&&!selectionDisabled} onDragStart={event=>onDragStart?.(event,ticket.id)}>
+    return <div className={styles.mailRowShell} data-selectable={Boolean(onToggle)} data-archivable={Boolean(onArchive)} data-checked={checked} draggable={Boolean(onDragStart)&&!selectionDisabled} onDragStart={event=>onDragStart?.(event,ticket.id)}>
     {onToggle&&<label className={styles.mailSelection}><input type="checkbox" checked={checked} disabled={selectionDisabled} aria-label={"Selecionar e-mail: "+ticket.subject} onChange={event=>onToggle(ticket.id,event.currentTarget.checked)}/></label>}
     <button type="button" aria-pressed={selected} aria-label={(ticket.isUnread ? "Não lido: " : "Lido: ") + ticket.subject} className={[styles.mailRow, expanded ? styles.mailRowExpanded : "", ticket.isUnread ? styles.mailRowUnread : styles.mailRowRead, selected ? styles.mailRowSelected : ""].join(" ")} onClick={() => onOpen(ticket.id)}>
  <span className={styles.mailRowTop}><span className={styles.sender}>{ticket.senderName || ticket.senderEmail}</span><time dateTime={ticket.lastMessageAt}>{new Date(ticket.lastMessageAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" })}</time></span>
  <span className={styles.mailRowContent}><span className={styles.mailRowSubject} title={ticket.subject}>{ticket.subject}</span><span className={styles.mailRowSnippet}>{ticket.snippet || ticket.senderEmail}</span></span>
  <span className={styles.mailRowBottom}><span className={styles.mailRowClient}>{ticket.client?.name || "Cliente não identificado"}</span><span className={styles.readState} data-unread={ticket.isUnread} title={ticket.isUnread ? "Ainda não visualizado por você" : "Visualizado por você"}>{ticket.isUnread ? "Não lido" : <><IconCircleCheck size={12} aria-hidden="true"/> Lido</>}</span><span className={styles.statusDot} data-status={ticket.status} title={statuses[ticket.status] || ticket.status} aria-label={statuses[ticket.status] || ticket.status}/></span>
- </button></div>;
+ </button>
+ {onArchive&&<button type="button" className={styles.mailQuickArchive} aria-label={"Arquivar e-mail: "+ticket.subject} title="Arquivar sem abrir" disabled={selectionDisabled} draggable={false} onClick={event=>{event.stopPropagation();onArchive(ticket.id);}}><IconArchive size={18} aria-hidden="true"/></button>}
+ </div>;
 });

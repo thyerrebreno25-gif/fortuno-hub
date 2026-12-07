@@ -631,6 +631,12 @@
 .mailRowContent {display:block;min-width:0;}
 .mailRowShell {display:grid;grid-template-columns:minmax(0,1fr);min-width:0;}
 .mailRowShell[data-selectable="true"] {grid-template-columns:34px minmax(0,1fr);}
+.mailRowShell[data-archivable="true"] {grid-template-columns:minmax(0,1fr) 38px;}
+.mailRowShell[data-selectable="true"][data-archivable="true"] {grid-template-columns:34px minmax(0,1fr) 38px;}
+.mailQuickArchive {display:flex;align-items:center;justify-content:center;padding:0;border:0;border-bottom:1px solid var(--fortuno-line,#e6ebf2);background:var(--mantine-color-body);color:var(--fortuno-muted,#68778d);cursor:pointer;}
+.mailQuickArchive:hover:not(:disabled),.mailQuickArchive:focus-visible {background:var(--mantine-color-blue-light);color:var(--mantine-color-blue-6);}
+.mailQuickArchive:disabled {opacity:.4;cursor:default;}
+.mailRowShell[data-checked="true"] .mailQuickArchive {background:var(--mantine-color-blue-light);}
 .mailSelection {display:flex;align-items:center;justify-content:center;border-bottom:1px solid var(--fortuno-line,#e6ebf2);cursor:pointer;background:var(--mantine-color-body);}
 .mailSelection input {width:16px;height:16px;accent-color:var(--mantine-color-blue-6);cursor:pointer;}
 .mailSelection input:disabled {cursor:default;opacity:.35;}

@@ -15,3 +15,13 @@ it("provides a checkbox separate from the reading button and exposes checked and
  expect(html).toContain('type="checkbox"');expect(html).toContain('aria-label="Selecionar e-mail: Documento recebido"');expect(html).toContain('checked=""');expect(html).toContain('disabled=""');
  expect(html.indexOf('</label>')).toBeLessThan(html.indexOf('<button'));
 });
+it("keeps quick archive separate from opening the email and available with individual selection",()=>{
+ const html=renderToStaticMarkup(<EmailListItem ticket={ticket} onArchive={()=>{}} onToggle={()=>{}} selected={false} onOpen={()=>{}}/>);
+ expect(html).toContain('data-archivable="true"');expect(html).toContain('aria-label="Arquivar e-mail: Documento recebido"');expect(html).toContain('title="Arquivar sem abrir"');expect(html).toContain('type="checkbox"');
+ expect(html.match(/<button/g)).toHaveLength(2);expect(html.indexOf('aria-label="Arquivar e-mail:')).toBeGreaterThan(html.indexOf('</button>'));
+});
+it("disables the quick action while saving or when the email cannot be edited",()=>{
+ const html=renderToStaticMarkup(<EmailListItem ticket={ticket} onArchive={()=>{}} selectionDisabled selected={false} onOpen={()=>{}}/>);
+ expect(html).toMatch(/aria-label="Arquivar e-mail: Documento recebido"[^>]*disabled=""/);
+ const readonly=renderToStaticMarkup(<EmailListItem ticket={ticket} selected={false} onOpen={()=>{}}/>);expect(readonly).not.toContain('aria-label="Arquivar e-mail:');
+});

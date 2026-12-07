@@ -17,8 +17,8 @@ export function buildEmailSignature(user:{email:string;name?:string|null},assets
  };
  const person=SIGNATURE_CATALOG.find(item=>item.email===user.email.trim().toLowerCase());
  const asset=person?assets[person.id]:undefined;
- // Deliberately empty in this review branch. No draft can become an outgoing
- // signature without explicit approval of its exact bytes and its operator.
+ // Only explicitly approved bytes for this operator can become an outgoing
+ // signature. The approved assets are bundled, with no per-email remote fetch.
  if(!person||!asset||!Number.isFinite(Date.parse(asset.approvedAt))||!/^[a-f0-9]{64}$/.test(asset.sha256)||asset.base64.length>700000||!/^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(asset.base64))return fallback;
  const bytes=Buffer.from(asset.base64,"base64");
  if(bytes.length<24||bytes.subarray(0,8).toString("hex")!=="89504e470d0a1a0a"||bytes.readUInt32BE(16)!==575||bytes.readUInt32BE(20)!==185||createHash("sha256").update(bytes).digest("hex")!==asset.sha256)return fallback;

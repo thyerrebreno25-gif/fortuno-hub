@@ -385,7 +385,7 @@ export default function AtendimentoPage() {
     event.dataTransfer.setData(EMAIL_DRAG_TYPE,JSON.stringify(draggedEmailIds(id,checkedIds)));
     event.dataTransfer.effectAllowed="move";
   },[checkedIds]);
-  async function runMailboxAction(action:MailboxAction,ids:string[],targetClientId?:string){
+  const runMailboxAction=useCallback(async (action:MailboxAction,ids:string[],targetClientId?:string)=>{
     if(batchBusy.current||!ids.length)return false;
     batchBusy.current=true;setSaving(true);setError("");setArchiveNotice("");
     const sequence=detailSequence.current;
@@ -396,14 +396,15 @@ export default function AtendimentoPage() {
       const labels:Record<MailboxAction,string>={archive:"arquivado(s)",restore:"restaurado(s) na pasta anterior",trash:"movido(s) para a Lixeira",spam:"marcado(s) como Spam",client:"vinculado(s) ao cliente"};
       setArchiveNotice(result.count+" e-mail(s) "+labels[action]+"."+(result.relatedSpam?" Outros "+result.relatedSpam+" e-mail(s) do remetente foram para Spam.":""));
       if(result.warning)setError(result.warning);
-      if(sequence===detailSequence.current&&selectedId&&ids.includes(selectedId))closeReading();
+      if(sequence===detailSequence.current&&selectedId&&ids.includes(selectedId)){detailSequence.current++;pendingNavigation.current=null;setNavigationBusy(false);setDetailLoading(false);setSelected(null);setSelectedId(null);setNote("");}
       setCheckedIds(current=>current.filter(id=>!ids.includes(id)));
       invalidateList();
       try{await listLoader.current();}catch{setError("A ação foi concluída, mas a lista não atualizou. Clique em Sincronizar agora para conferir.");}
       return true;
     }catch(cause){setError(cause instanceof Error?cause.message:"Não foi possível atualizar os e-mails.");return false;}
     finally{batchBusy.current=false;setSaving(false);}
-  }
+  },[selectedId,invalidateList]);
+  const archiveEmail=useCallback((id:string)=>{void runMailboxAction("archive",[id]);},[runMailboxAction]);
   function dropOnClient(event:DragEvent<HTMLButtonElement>,targetClientId:string){
     if(!canManageMail||!bootstrap?.permission?.canEdit||saving)return;
     event.preventDefault();setDropClientId(null);
@@ -481,9 +482,10 @@ export default function AtendimentoPage() {
           {saving&&<Loader size="xs" aria-label="Atualizando e-mails"/>}
           {syncNotice&&<Text className={styles.syncNotice} size="xs" c="dimmed" role="status">{syncNotice}</Text>}
         </Group>
+        {!selectedId&&!checkedIds.length&&view!=="TRASH"&&view!=="ARCHIVED"&&bootstrap.permission?.canEdit&&<Button size="compact-sm" variant="subtle" leftSection={<IconArchive size={16}/>} disabled title="Selecione os e-mails na lista para arquivar">Arquivar selecionados</Button>}
         {checkedIds.length>0&&<Group className={styles.bulkActions} gap={5}>
           <Text size="sm" fw={650}>{checkedIds.length} selecionado(s)</Text>
-          {view==="TRASH"||view==="ARCHIVED"?<Button size="compact-sm" variant="subtle" leftSection={<IconRestore size={16}/>} disabled={saving||!bootstrap.permission?.canEdit} onClick={()=>void runMailboxAction("restore",checkedIds)}>Restaurar</Button>:<Button size="compact-sm" variant="subtle" leftSection={<IconArchive size={16}/>} disabled={saving||!bootstrap.permission?.canEdit} onClick={()=>void runMailboxAction("archive",checkedIds)}>Arquivar</Button>}
+          {view==="TRASH"||view==="ARCHIVED"?<Button size="compact-sm" variant="subtle" leftSection={<IconRestore size={16}/>} disabled={saving||!bootstrap.permission?.canEdit} onClick={()=>void runMailboxAction("restore",checkedIds)}>Restaurar</Button>:<Button size="compact-sm" variant="subtle" leftSection={<IconArchive size={16}/>} disabled={saving||!bootstrap.permission?.canEdit} onClick={()=>void runMailboxAction("archive",checkedIds)}>Arquivar selecionados</Button>}
           {view!=="TRASH"&&<><Button size="compact-sm" variant="subtle" color="gray" leftSection={<IconTrash size={16}/>} disabled={saving||!bootstrap.permission?.canDelete} onClick={()=>void runMailboxAction("trash",checkedIds)}>Excluir</Button><Button size="compact-sm" variant="subtle" leftSection={<IconBan size={16}/>} disabled={saving||!bootstrap.permission?.canEdit} onClick={()=>void runMailboxAction("spam",checkedIds)}>Spam</Button>{canManageMail&&<Button size="compact-sm" variant="subtle" leftSection={<IconBuilding size={16}/>} disabled={saving||!bootstrap.permission?.canEdit} onClick={()=>{setAssignmentClient(clientId&&clientId!=="UNIDENTIFIED"?clientId:null);setClientAssignment([...checkedIds]);}}>Vincular a cliente</Button>}</>}
           <Button size="compact-sm" variant="subtle" color="gray" disabled={saving} onClick={()=>setCheckedIds([])}>Limpar seleção</Button>
         </Group>}
@@ -510,7 +512,7 @@ export default function AtendimentoPage() {
         <div className={styles.mailContent} data-reading={Boolean(selectedId)}>
         <section className={styles.mailList} aria-label="Lista de e-mails" aria-busy={!listReady}>
           <div className={styles.mailListHeading}><Group gap="sm" wrap="nowrap"><Checkbox aria-label="Selecionar e-mails desta página" checked={eligibleIds.length>0&&eligibleIds.every(id=>checkedIds.includes(id))} indeterminate={checkedIds.length>0&&!eligibleIds.every(id=>checkedIds.includes(id))} disabled={!listReady||saving||!eligibleIds.length} onChange={event=>setCheckedIds(event.currentTarget.checked?eligibleIds:[])}/><div><Text fw={750} size="sm">{folderLabel}</Text><Text size="xs" c="dimmed" lineClamp={2} title={selectedClientName}>{selectedClientName||"Todos os clientes"}</Text></div></Group><Group gap="sm" wrap="nowrap"><Text className={styles.mailRange} size="xs" c="dimmed">{total?((page-1)*100+1)+"–"+Math.min(page*100,total)+" de "+total:"0 e-mails"}</Text><Badge variant="light" size="sm">{total}</Badge></Group></div>
-          <ScrollArea viewportRef={listViewport} className={styles.mailListScroll} type="auto" scrollbarSize={6}>{!listReady?<FortunoLoading withinPanel variant="panel" label="Atualizando e-mails"/>:!tickets.length?<Stack align="center" gap="xs" py={65} px="md"><IconInbox size={34} stroke={1.2}/><Text fw={650} size="sm">Nenhum e-mail encontrado</Text><Text size="xs" c="dimmed" ta="center">{search.trim()?"Tente outro assunto ou remetente.":"Nenhum e-mail nesta pasta para o cliente selecionado."}</Text></Stack>:tickets.map(ticket=><EmailListItem key={ticket.id} ticket={ticket as EmailListTicket} selected={selectedId===ticket.id} expanded={!selectedId} onOpen={openTicket} checked={checkedIds.includes(ticket.id)} onToggle={toggleEmail} selectionDisabled={saving||!canSelectTicket(ticket)} onDragStart={canManageMail&&bootstrap.permission?.canEdit&&view!=="TRASH"?startEmailDrag:undefined}/>)}</ScrollArea>
+          <ScrollArea viewportRef={listViewport} className={styles.mailListScroll} type="auto" scrollbarSize={6}>{!listReady?<FortunoLoading withinPanel variant="panel" label="Atualizando e-mails"/>:!tickets.length?<Stack align="center" gap="xs" py={65} px="md"><IconInbox size={34} stroke={1.2}/><Text fw={650} size="sm">Nenhum e-mail encontrado</Text><Text size="xs" c="dimmed" ta="center">{search.trim()?"Tente outro assunto ou remetente.":"Nenhum e-mail nesta pasta para o cliente selecionado."}</Text></Stack>:tickets.map(ticket=><EmailListItem key={ticket.id} ticket={ticket as EmailListTicket} selected={selectedId===ticket.id} expanded={!selectedId} onOpen={openTicket} checked={checkedIds.includes(ticket.id)} onToggle={toggleEmail} selectionDisabled={saving||!canSelectTicket(ticket)} onArchive={bootstrap.permission?.canEdit&&view!=="TRASH"&&view!=="ARCHIVED"?archiveEmail:undefined} onDragStart={canManageMail&&bootstrap.permission?.canEdit&&view!=="TRASH"?startEmailDrag:undefined}/>)}</ScrollArea>
           {total>100&&<Group justify="center" className={styles.mailPagination}><Pagination total={Math.ceil(total/100)} value={page} onChange={value=>{setCheckedIds([]);invalidateList();closeReading();setPage(value);}} size="xs" siblings={0}/></Group>}
         </section>
         <div className={styles.readingPane} aria-hidden={!selectedId}>
