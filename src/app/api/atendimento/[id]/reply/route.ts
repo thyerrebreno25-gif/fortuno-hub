@@ -1,3 +1,5 @@
+import {buildEmailSignature} from "@/modules/atendimento/email-signatures/signature";
+import {buildEmailMime} from "@/modules/atendimento/email-signatures/mime";
 import { emailChannel } from "@/modules/atendimento/email-channel";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -97,30 +99,6 @@ function cleanReplyHtml(value: string) {
     .trim();
 }
 
-function signatureHtml(
-  userName: string,
-) {
-  return [
-    '<div style="margin-top:24px;color:#334155;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px">',
-    "<div>Atenciosamente,</div>",
-    `<div style="margin-top:6px;font-weight:700;color:#102a56">${escapeHtml(
-      userName,
-    )}</div>`,
-    '<div style="color:#64748b">Fortuno Gestão Financeira</div>',
-    "</div>",
-  ].join("");
-}
-
-function signatureText(
-  userName: string,
-) {
-  return [
-    "Atenciosamente,",
-    userName,
-    "Fortuno Gestão Financeira",
-  ].join("\n");
-}
-
 function wrapHtmlEmail(
   bodyHtml: string,
   signature: string,
@@ -133,94 +111,6 @@ function wrapHtmlEmail(
     signature,
     "</body></html>",
   ].join("");
-}
-
-function encodeHeaderFilename(
-  filename: string,
-) {
-  const safe = filename
-    .replace(/[\r\n"]/g, "_")
-    .slice(0, 180);
-
-  return safe;
-}
-
-function buildMime({
-  from,
-  to,
-  subject,
-  messageId,
-  references,
-  text,
-  html,
-  attachments,
-}: {
-  from: string;
-  to: string;
-  subject: string;
-  messageId: string;
-  references: string;
-  text: string;
-  html: string;
-  attachments: ReplyAttachment[];
-}) {
-  const mixedBoundary =
-    `fortuno_mixed_${crypto.randomUUID()}`;
-  const alternativeBoundary =
-    `fortuno_alt_${crypto.randomUUID()}`;
-
-  const lines = [
-    `From: ${from}`,
-    `To: ${to}`,
-    `Subject: ${subject}`,
-    `In-Reply-To: ${messageId}`,
-    `References: ${references}`,
-    "MIME-Version: 1.0",
-    `Content-Type: multipart/mixed; boundary="${mixedBoundary}"`,
-    "",
-    `--${mixedBoundary}`,
-    `Content-Type: multipart/alternative; boundary="${alternativeBoundary}"`,
-    "",
-    `--${alternativeBoundary}`,
-    'Content-Type: text/plain; charset="UTF-8"',
-    "Content-Transfer-Encoding: 8bit",
-    "",
-    text,
-    "",
-    `--${alternativeBoundary}`,
-    'Content-Type: text/html; charset="UTF-8"',
-    "Content-Transfer-Encoding: 8bit",
-    "",
-    html,
-    "",
-    `--${alternativeBoundary}--`,
-  ];
-
-  for (const attachment of attachments) {
-    const filename =
-      encodeHeaderFilename(
-        attachment.name,
-      );
-
-    lines.push(
-      "",
-      `--${mixedBoundary}`,
-      `Content-Type: ${attachment.mimeType}; name="${filename}"`,
-      `Content-Disposition: attachment; filename="${filename}"`,
-      "Content-Transfer-Encoding: base64",
-      "",
-      attachment.base64.match(/.{1,76}/g)?.join("\r\n") ||
-        attachment.base64,
-    );
-  }
-
-  lines.push(
-    "",
-    `--${mixedBoundary}--`,
-    "",
-  );
-
-  return lines.join("\r\n");
 }
 
 async function parseAttachments(
@@ -580,10 +470,8 @@ export async function POST(
       .filter(Boolean)
       .join(" ");
 
-    const userName =
-      member.user.name ||
-      member.user.email ||
-      "Equipe Fortuno";
+    const userName = member.user.name || member.user.email || "Equipe Fortuno";
+    const signature = includeSignature ? buildEmailSignature(member.user) : null;
 
     const bodyHtml =
       cleanReplyHtml(
@@ -596,26 +484,18 @@ export async function POST(
     const finalHtml =
       wrapHtmlEmail(
         bodyHtml,
-        includeSignature
-          ? signatureHtml(
-              userName,
-            )
-          : "",
+        signature?.html || "",
       );
 
     const finalText = [
       text,
-      includeSignature
-        ? signatureText(
-            userName,
-          )
-        : "",
+      signature?.text || "",
     ]
       .filter(Boolean)
       .join("\n\n");
 
     const mime =
-      buildMime({
+      buildEmailMime({
         from,
         to,
         subject,
@@ -627,6 +507,7 @@ export async function POST(
         html:
           finalHtml,
         attachments,
+        inlineImages: signature?.inlineImages || [],
       });
 
     const sent =
