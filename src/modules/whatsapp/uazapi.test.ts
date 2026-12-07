@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { instanceState, normalizeUazapiEvent, serverUrl, tokenHash, tokenMatches, uazapiRequest } from "./uazapi";
+import { instanceState, normalizeUazapiEvent, normalizeUazapiHistory, serverUrl, tokenHash, tokenMatches, uazapiRequest } from "./uazapi";
 import { normalizeWhatsappIdentity } from "./core";
 afterEach(() => vi.unstubAllGlobals());
 it("preserves only the tracking id and status needed to reconcile a provider echo",()=>{
@@ -72,6 +72,21 @@ it("preserves incoming replies to earlier messages independently of their reacti
 it("handles deletion receipts and revocations as updates, never as a new inbound",()=>{
  expect(normalizeUazapiEvent({EventType:"messages_update",state:"Deleted",event:{MessageIDs:["old"]}})).toMatchObject({kind:"messages_update",ids:["old"],status:"deleted"});
  expect(normalizeUazapiEvent({EventType:"messages",message:{id:"revoke-event",chatid:"123@g.us",messageType:"ProtocolMessage",content:{type:0,key:{id:"original"}}}})).toMatchObject({kind:"messages_update",ids:["original"],status:"deleted"});
+});
+
+it.each([false,true])("retains the provider's original reference for edit envelopes (%s)",fromMe=>{
+ const message={id:"owner:edit-event",messageid:"edit-event",edited:"owner:original",chatid:"123@g.us",fromMe,wasSentByApi:fromMe,text:"*Ana*\nCorrigida",messageTimestamp:1796667120000};
+ expect(normalizeUazapiEvent({EventType:"messages",message})).toMatchObject({kind:"messages",id:"edit-event",fromMe,edit:{targetId:"original",timestamp:1796667120000},body:"*Ana*\nCorrigida"});
+ expect(normalizeUazapiHistory({EventType:"history",event:"messages",messages:[message]})).toMatchObject([{historical:true,edit:{targetId:"original"}}]);
+});
+it("normalizes raw edit protocol content and target without mistaking the envelope for its original",()=>{
+ expect(normalizeUazapiEvent({EventType:"messages",message:{messageid:"edit-event",chatid:"123@g.us",messageType:"ProtocolMessage",content:{type:14,key:{id:"original"},timestampMs:"1796667120000",editedMessage:{extendedTextMessage:{text:"Corrigida"}}}}})).toMatchObject({id:"edit-event",edit:{targetId:"original",timestamp:1796667120000},body:"Corrigida"});
+});
+it("does not turn matching texts or a boolean edited flag into edit references",()=>{
+ for(const id of ["one","two"]){
+  const event=normalizeUazapiEvent({EventType:"messages",message:{messageid:id,chatid:"123@g.us",text:"Igual",edited:true}});
+  expect(event).toMatchObject({kind:"messages",id,body:"Igual"});expect(event).not.toHaveProperty("edit");
+ }
 });
 
 it.each([false,true])("normalizes incoming/outgoing calls as call records, not empty text (%s)",fromMe=>{

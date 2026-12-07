@@ -49,6 +49,11 @@ export function normalizeUazapiEvent(payload: unknown) {
   const fromMe = flag(message.fromMe ?? message.from_me ?? object(message.key).fromMe) || flag(message.wasSentByApi);
   const mediaType = text(message.messageType, 80);
   const protocol=object(content.protocolMessage || (/protocol/i.test(mediaType)?content:null));
+  // `edited` is the original WhatsApp ID, NOT a boolean. Edits (and HD media
+  // replacements) have their own envelope ID and must never become new bubbles.
+  const editTarget = text(message.edited,250).trim() || ((protocol.type===14||protocol.type==="MESSAGE_EDIT") ? text(object(protocol.key).id,250) : "");
+  const editedContent = object(protocol.editedMessage);
+  if(editTarget && Object.keys(editedContent).length) content=editedContent;
   if(text(message.status).toLowerCase()==="deleted" || /protocol/i.test(mediaType)&&(protocol.type===0||protocol.type==="REVOKE")){
     const target=text(object(protocol.key).id,200)||id;
     return {kind:"messages_update" as const,ids:[target],status:"deleted",timestamp:Number(message.messageTimestamp)||Date.now()};
@@ -63,8 +68,9 @@ export function normalizeUazapiEvent(payload: unknown) {
   const media = !call && /image|document|audio|video|sticker/i.test(mediaType);
   const result = { kind: "messages" as const, id, apiId: text(message.id || id, 250), chatId, group: chatId.endsWith("@g.us"), fromMe, wasSentByApi: flag(message.wasSentByApi),
     senderName: text(message.senderName, 250), chatName: text(chat.name || (call ? object(message.callPeer).name : ""), 250), sender: text(message.sender, 150),
-    body: call ? callLabel(call, fromMe) : text(message.text || content.caption || content.text || content.conversation || (!media && typeof message.content === "string" ? message.content : "")) || (media ? "[" + mediaType + "]" : "[Mensagem sem texto]"), timestamp: Number(message.messageTimestamp) || Date.now(),
+    body: call ? callLabel(call, fromMe) : text((editTarget ? content.conversation || object(content.extendedTextMessage).text : "") || message.text || content.caption || content.text || content.conversation || (!media && typeof message.content === "string" ? message.content : "")) || (media ? "[" + mediaType + "]" : "[Mensagem sem texto]"), timestamp: Number(message.messageTimestamp) || Date.now(),
     ...(call ? {call} : {}),
+    ...(editTarget ? {edit:{targetId:editTarget.split(":").at(-1)!,timestamp:Number(protocol.timestampMs)||Number(message.messageTimestamp)||Date.now()}} : {}),
     quote:normalizeMessageQuote(message,content),
     trackingId:text(message.track_id||object(message.sendPayload).track_id,200)||undefined, providerStatus:text(message.status,30).toLowerCase()||undefined,
     media: media ? { id: text(message.id || id, 250), name: text(content.fileName || content.filename, 250) || mediaType, mimeType: text(content.mimetype || content.mimeType, 150) || null } : null,

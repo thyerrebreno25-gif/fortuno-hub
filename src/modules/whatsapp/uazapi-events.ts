@@ -1,4 +1,5 @@
 import {reconcileTextEcho} from "./text-outbox";
+import {receiveMessageEdit} from "./message-edit-events";
 import {isContactName} from "./contact-name";
 import {callLabel, mergeCall, type WhatsAppCall} from "./call-core";
 import {detectPaymentRequest} from "./payment-core";
@@ -24,7 +25,7 @@ const at = (timestamp: number) => {
   return Number.isFinite(date.getTime()) && timestamp > 0 ? date : new Date();
 };
 export async function enqueueUazapiEvent(connection: Connection, event: Event) {
-  const identity = event.kind === "messages" ? [event.kind, event.id, event.fromMe, ...(event.call ? [event.call] : [])] : event;
+  const identity = event.kind === "messages" ? [event.kind, event.id, event.fromMe, ...(event.call ? [event.call] : []), ...(event.edit ? [event.edit,event.body] : [])] : event;
   const id = hash(connection.id + connection.instanceId + (connection.phone || "unbound") + JSON.stringify(identity));
   await prisma.whatsAppWebhookInbox.upsert({ where: { id }, update: {}, create: {
     id, connectionId: connection.id, eventType: event.kind,
@@ -34,13 +35,15 @@ export async function enqueueUazapiEvent(connection: Connection, event: Event) {
 export async function enqueueUazapiHistory(connection: Connection, events: Array<Extract<Event, { kind: "messages" }>>) {
   if (!events.length) return 0;
   const result = await prisma.whatsAppWebhookInbox.createMany({ skipDuplicates: true, data: events.map((event) => ({
-    id: hash(connection.id + (connection.phone || connection.instanceId) + JSON.stringify([event.kind, event.id, event.fromMe, ...(event.call ? [event.call] : [])])),
+    id: hash(connection.id + (connection.phone || connection.instanceId) + JSON.stringify([event.kind, event.id, event.fromMe, ...(event.call ? [event.call] : []), ...(event.edit ? [event.edit,event.body] : [])])),
     connectionId: connection.id, eventType: event.kind, payload: { instanceId: connection.instanceId, accountPhone: connection.phone, event } as Prisma.InputJsonValue,
   })) });
   return result.count;
 }
 
 export async function receiveMessage(connection: Connection, event: Extract<Event, { kind: "messages" }>) {
+  // Before API-echo reconciliation: edits can inherit the original tracking ID.
+  if(event.edit)return receiveMessageEdit(connection,event);
   const kind = event.group ? "GROUP" : "CONTACT";
   const identifier = normalizeWhatsappIdentity(kind, event.chatId);
   const address = whatsappChannelAddress(kind, identifier);

@@ -1,15 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-const m = vi.hoisted(() => ({ upsert: vi.fn(), updateMany: vi.fn(), findMany: vi.fn(), update: vi.fn(), check: vi.fn(), message:vi.fn(), raw:vi.fn(), ticket:vi.fn() }));
+const m = vi.hoisted(() => ({ edit:vi.fn(), upsert: vi.fn(), updateMany: vi.fn(), findMany: vi.fn(), update: vi.fn(), check: vi.fn(), message:vi.fn(), raw:vi.fn(), ticket:vi.fn() }));
+vi.mock("./message-edit-events",()=>({receiveMessageEdit:m.edit}));
 vi.mock("@/lib/prisma", () => ({ prisma: {serviceMessage:{findFirst:m.message},serviceTicket:{updateMany:m.ticket},$executeRaw:m.raw, whatsAppWebhookInbox: { upsert: m.upsert, updateMany: m.updateMany, findMany: m.findMany, update: m.update } } }));
 vi.mock("./uazapi-server", () => ({ checkConnection: m.check }));
 vi.mock("./server", () => ({ resolveWhatsappRouting: vi.fn() }));
 vi.mock("@/modules/atendimento/routing/classifier", () => ({ classifyAndRouteEmail: vi.fn() }));
-import { advancesDelivery, drainUazapiInbox, enqueueUazapiEvent } from "./uazapi-events";
+import { advancesDelivery, drainUazapiInbox, enqueueUazapiEvent, receiveMessage } from "./uazapi-events";
 import type { whatsappConnection } from "./uazapi-server";
 const connection = { id: "c", organizationId: "org", instanceId: "i" } as NonNullable<Awaited<ReturnType<typeof whatsappConnection>>>;
 beforeEach(() => { vi.clearAllMocks(); m.upsert.mockResolvedValue({}); m.updateMany.mockResolvedValue({ count: 1 }); m.update.mockResolvedValue({}); m.findMany.mockResolvedValue([]); });
 describe("Durable Uazapi inbox", () => {
+  it("keeps separate edit versions of the same envelope without losing normal redelivery deduplication",async()=>{
+    const event={kind:"messages" as const,id:"m",apiId:"m",chatId:"123@g.us",group:true,fromMe:true,wasSentByApi:true,senderName:"",chatName:"",sender:"",body:"a",timestamp:1,media:null};
+    await enqueueUazapiEvent(connection,event);
+    await enqueueUazapiEvent(connection,{...event,edit:{targetId:"m",timestamp:2},body:"b"});
+    await enqueueUazapiEvent(connection,{...event,edit:{targetId:"m",timestamp:3},body:"c"});
+    expect(new Set(m.upsert.mock.calls.map(([input])=>input.where.id)).size).toBe(3);
+  });
+  it("routes live and historical edits before the tracked send or legacy echo paths",async()=>{
+    const event={kind:"messages" as const,id:"edit",apiId:"edit",chatId:"123@g.us",group:true,fromMe:true,wasSentByApi:true,trackingId:"wa-text:original",senderName:"",chatName:"",sender:"",body:"changed",timestamp:2,media:null,edit:{targetId:"original",timestamp:2}};
+    await receiveMessage({...connection,phone:"5511"},event);await receiveMessage({...connection,phone:"5511"},{...event,historical:true});
+    expect(m.edit).toHaveBeenCalledTimes(2);expect(m.message).not.toHaveBeenCalled();expect(m.raw).not.toHaveBeenCalled();
+  });
   it("uses the same id for redelivery even if the text or timestamp changed", async () => {
     const event = { kind: "messages" as const, id: "m", apiId: "m", chatId: "123@lid", group: false, fromMe: false, wasSentByApi: false, senderName: "", chatName: "", sender: "", body: "a", timestamp: 1, media: null };
     await enqueueUazapiEvent(connection, event); await enqueueUazapiEvent(connection, { ...event, body: "b", timestamp: 2 });
