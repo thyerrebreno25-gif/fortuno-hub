@@ -29,4 +29,6 @@
  {"id":"2026-12-04-email-mark-unread","publishedAt":"2026-12-04T19:53:48.657Z","title":"Marcar e-mails como não lidos","changes":[{"area":"E-mails","type":"Melhoria","text":"A opção Marcar como não lido permite voltar a destacar um e-mail já aberto. A leitura é fechada, a marcação fica salva para o usuário e continua visível ao atualizar a caixa. Confirmações de leitura em andamento respeitam a nova ação."}]}
 ,
  {"id":"2026-12-07-broadcast-recipient-errors","publishedAt":"2026-12-07T13:39:05.313Z","title":"Conferência dos destinatários de transmissões","changes":[{"area":"WhatsApp","type":"Melhoria","text":"Ao agendar uma transmissão, os erros passam a identificar o cliente e o contato ou grupo afetado, explicar o motivo e orientar a correção. Destinos repetidos mostram quais clientes compartilham o mesmo contato. A mensagem e os demais destinatários são mantidos, com opção de retirar apenas o cliente indicado ou voltar à seleção atualizada."}]}
+,
+ {"id":"2026-12-07-email-hide-unassigned","publishedAt":"2026-12-07T13:53:56.194Z","title":"Organização das pastas de e-mail","changes":[{"area":"E-mails","type":"Ajuste","text":"A pasta Não atribuídos fica oculta nesta etapa. A identificação do cliente continua disponível separadamente na lista de clientes."}]}
 ]

@@ -61,7 +61,6 @@ type Any = Record<string, any>;
 
 const views = [
   ["GENERAL", "Caixa de entrada", "general", IconInbox],
-  ["UNASSIGNED", "Não atribuídos", "unassigned", IconUsers],
   ["WAITING", "Aguardando", "waiting", IconClock],
   ["RESOLVED", "Concluídos", "resolved", IconCircleCheck],
   ["SPAM", "Spam", "spam", IconTrash],
@@ -394,7 +393,7 @@ export default function AtendimentoPage() {
       <div className={`${styles.outlookLayout} ${sidebarHidden?styles.sidebarHidden:""} ${selectedId?styles.hasSelection:""}`}>
         {!sidebarHidden&&<aside className={styles.mailFolders} aria-label="Pastas e clientes">
           <Text className={styles.folderHeading}>Pastas</Text>
-          <div className={styles.folderList}>{views.filter(([value])=>value!=="UNASSIGNED"||bootstrap.currentUser?.canManage).map(([value,label,stat,Icon])=><button type="button" key={value} className={`${styles.folderButton} ${view===value?styles.folderActive:""}`} aria-pressed={view===value} onClick={()=>chooseFolder(value)}><Icon size={17}/><span>{label}</span><span className={styles.folderCount}>{stats[stat]??0}</span></button>)}</div>
+          <div className={styles.folderList}>{views.map(([value,label,stat,Icon])=><button type="button" key={value} className={`${styles.folderButton} ${view===value?styles.folderActive:""}`} aria-pressed={view===value} onClick={()=>chooseFolder(value)}><Icon size={17}/><span>{label}</span><span className={styles.folderCount}>{stats[stat]??0}</span></button>)}</div>
           <button type="button" className={styles.clientSectionTitle} aria-expanded={clientsExpanded} onClick={()=>setClientsExpanded(v=>!v)}><IconChevronDown size={15} style={{transform:clientsExpanded?undefined:"rotate(-90deg)"}}/><span>Clientes</span><Text size="xs" c="dimmed">{bootstrap.clients?.length||0}</Text></button>
           {clientsExpanded&&<div className={styles.clientNavigation}><TextInput aria-label="Buscar cliente na caixa de e-mails" placeholder="Buscar cliente" leftSection={<IconSearch size={14}/>} size="xs" value={clientSearch} onChange={e=>setClientSearch(e.currentTarget.value)} maxLength={150}/><ScrollArea className={styles.clientScroll} type="auto" scrollbarSize={6}><button type="button" className={`${styles.clientButton} ${!clientId?styles.clientActive:""}`} aria-pressed={!clientId} onClick={()=>chooseClient(null)}><IconBuilding size={15}/><span>Todos os clientes</span></button><button type="button" className={`${styles.clientButton} ${clientId==="UNIDENTIFIED"?styles.clientActive:""}`} aria-pressed={clientId==="UNIDENTIFIED"} onClick={()=>chooseClient("UNIDENTIFIED")}><IconUsers size={15}/><span>Não identificado</span><small>{clientCounts.UNIDENTIFIED||0}</small></button>{visibleClients.map((client:Any)=><button type="button" key={client.id} title={client.name} aria-pressed={clientId===client.id} className={`${styles.clientButton} ${clientId===client.id?styles.clientActive:""}`} onClick={()=>chooseClient(client.id)}><IconBuilding size={15}/><span>{client.name}</span><small>{clientCounts[client.id]||0}</small></button>)}{!visibleClients.length&&<Text size="xs" c="dimmed" p="sm">Nenhum cliente encontrado.</Text>}</ScrollArea></div>}
         </aside>}
