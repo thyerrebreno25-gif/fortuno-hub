@@ -1,0 +1,11 @@
+.root {border:1px solid var(--mantine-color-default-border);border-radius:10px;overflow:hidden;background:var(--mantine-color-body);}
+.toolbar {padding:7px 10px;border-bottom:1px solid var(--mantine-color-default-border);background:var(--fortuno-surface-soft,var(--mantine-color-default-hover));}
+.editor {min-height:150px;max-height:350px;overflow:auto;padding:14px 16px;outline:none;font-size:14px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;}
+.editor:focus {box-shadow:inset 0 0 0 1px var(--mantine-color-blue-5);}
+.editor:empty::before {content:attr(data-placeholder);color:var(--mantine-color-dimmed);pointer-events:none;}
+.editor[contenteditable="false"] {opacity:.65;}
+.formatted div {min-height:1.6em;}
+.formatted ul,.formatted ol {margin:4px 0;padding-left:24px;}
+.formatted blockquote {margin:5px 0;padding-left:12px;border-left:3px solid var(--mantine-color-default-border);color:var(--mantine-color-dimmed);}
+.formatted code {background:var(--mantine-color-default-hover);padding:1px 4px;border-radius:4px;}
+.formatted pre {white-space:pre-wrap;}
