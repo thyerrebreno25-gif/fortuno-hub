@@ -3,9 +3,9 @@ import {createHash} from "node:crypto";
 import {Prisma} from "@/generated/prisma/client";
 import {prisma} from "@/lib/prisma";
 import {currentWhatsAppAccount} from "./account-scope";
-import {batchAddress} from "./batch-recipients";
+import {validateBroadcastRecipients,type BroadcastRecipientIssue} from "./broadcast-recipient-validation";
 import {validBroadcastTime,type BroadcastScheduleInput} from "./broadcast-policy";
-export class BroadcastScheduleError extends Error {constructor(message:string,public status=409){super(message);}}
+export class BroadcastScheduleError extends Error {constructor(message:string,public status=409,public recipientIssues?:BroadcastRecipientIssue[]){super(message);}}
 export type BroadcastActor={organizationId:string;userId:string;role:string};
 export type ScheduledTarget={clientId:string;ticketId:string;address:string};
 export type BroadcastJob={id:string;organizationId:string;userId:string;accountRecipient:string;name:string;body:string;recipients:ScheduledTarget[];scheduledAt:Date;status:string;acknowledgedIds:string[];leaseId:string|null;leaseUntil:Date|null;lastError:string|null};
@@ -17,11 +17,13 @@ export async function scheduleBroadcast(actor:BroadcastActor,input:BroadcastSche
   if(existing){const keys=(rows:Array<{clientId:string;ticketId:string}>)=>rows.map(r=>JSON.stringify([r.clientId,r.ticketId])).sort().join(";");if(existing.body!==input.content||existing.name!==input.name||+existing.scheduledAt!==+new Date(input.scheduledAt)||existing.accountRecipient!==account.recipient||keys(existing.recipients)!==keys(input.recipients))throw new BroadcastScheduleError("Esta tentativa já foi salva com outros dados. Reabra o envio para criar outro agendamento.");return {id:existing.id,status:existing.status,scheduledAt:existing.scheduledAt};}
   if(!validBroadcastTime(input.scheduledAt,now))throw new BroadcastScheduleError("Escolha um horário com pelo menos 1 minuto de antecedência e até um ano à frente.",400);
   if(await tx.whatsAppBatchDelivery.count({where:{organizationId:actor.organizationId,userId:actor.userId,batchId:input.id}}))throw new BroadcastScheduleError("Este lote já foi preparado para envio imediato. Crie um novo agendamento.");
-  const tickets=await tx.serviceTicket.findMany({where:{...account.where,id:{in:input.recipients.map(r=>r.ticketId)},mergedIntoId:null,isSpam:false,status:{not:"SPAM"},client:{active:true}},select:{id:true,clientId:true,senderEmail:true,senderName:true,subject:true,client:{select:{name:true}}}});
-  const targets=input.recipients.map(row=>{const ticket=tickets.find(t=>t.id===row.ticketId&&t.clientId===row.clientId);return ticket?{clientId:row.clientId,ticketId:row.ticketId,address:batchAddress(ticket.senderEmail)}:null;});
-  if(targets.some(t=>!t)||new Set(targets.map(t=>t?.address)).size!==targets.length)throw new BroadcastScheduleError("Um contato foi alterado, está duplicado ou não está disponível. Confira os destinatários antes de agendar.");
+  // Keep the account/organization scope while loading disqualifying states, so
+  // failures can name the exact reason without inspecting another connection.
+  const tickets=await tx.serviceTicket.findMany({where:{...account.where,id:{in:input.recipients.map(r=>r.ticketId)}},select:{id:true,clientId:true,senderEmail:true,senderName:true,subject:true,mergedIntoId:true,isSpam:true,status:true,client:{select:{name:true,active:true}}}});
+  const {targets,issues}=validateBroadcastRecipients(input.recipients,tickets);
+  if(issues.length){const affected=new Set(issues.flatMap(issue=>issue.recipients.map(recipient=>recipient.ticketId))).size;throw new BroadcastScheduleError((affected===1?"1 destinatário precisa de revisão.":affected+" destinatários precisam de revisão.")+" Nenhum disparo foi agendado.",409,issues);}
   const scheduledAt=new Date(input.scheduledAt);
-  const fingerprint=createHash("sha256").update(JSON.stringify([actor.organizationId,actor.userId,account.recipient,input.content,scheduledAt.toISOString(),targets.map(t=>JSON.stringify([t!.clientId,t!.address])).sort()])).digest("hex");
+  const fingerprint=createHash("sha256").update(JSON.stringify([actor.organizationId,actor.userId,account.recipient,input.content,scheduledAt.toISOString(),targets.map(t=>JSON.stringify([t.clientId,t.address])).sort()])).digest("hex");
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"broadcast-intent:"+fingerprint}))`;
   const [duplicate]=await tx.$queryRaw<BroadcastJob[]>(Prisma.sql`SELECT * FROM "WhatsAppBroadcastSchedule" WHERE "organizationId"=${actor.organizationId} AND "userId"=${actor.userId} AND fingerprint=${fingerprint} AND status<>'CANCELLED'`);
   if(duplicate)return {id:duplicate.id,status:duplicate.status,scheduledAt:duplicate.scheduledAt};
