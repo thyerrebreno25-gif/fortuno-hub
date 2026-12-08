@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import {LoginCampaignFrame} from "@/modules/campaigns/login-frame";
 import {LoginCampaignCarousel} from "@/modules/campaigns/login-campaign";
 import {ThemePicker} from "@/modules/appearance/theme";
 import Link from "next/link";
@@ -56,7 +57,7 @@ export default function LoginPage() {
   }
 
   return (
-    <main className={styles.page}>
+    <LoginCampaignFrame>
       <section className={styles.brandPanel}>
         <LoginCampaignCarousel/>
       </section>
@@ -247,6 +248,6 @@ export default function LoginPage() {
           </footer>
         </div>
       </section>
-    </main>
+    </LoginCampaignFrame>
   );
 }

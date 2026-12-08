@@ -1,12 +1,12 @@
 'use client';
 import {useEffect,useState,type CSSProperties} from 'react';
+import {campaignPalette,useCampaignSkin} from './login-frame';
 import {CampaignIllustration} from './illustration';
 import {FortunoWordmark} from '@/components/fortuno-brand';
 import {campaignsForDate,type LoginCampaign} from './calendar';
 import styles from './campaign.module.css';
 export function CampaignArtwork({campaign}:{campaign:LoginCampaign}){
- const palettes:Record<string,[string,string]>={JAN:['#152d3d','#274a55'],FEB:['#241f43','#433457'],MAR:['#302137','#654355'],APR:['#112d43','#235477'],MAY:['#292c27','#4c5141'],JUN:['#321f2d','#683542'],JUL:['#302f22','#5e5738'],AUG:['#302b24','#64543c'],SEP:['#26302c','#4c5c3b'],OCT:['#342335','#694359'],NOV:['#142e45','#295878'],DEC:['#34232b','#634049'],CHRISTMAS:['#0c231e','#234c38'],NEW_YEAR:['#17232f','#434d53']};
- const colors=palettes[campaign.id]||['#102a43','#244760'];
+ const colors=campaignPalette(campaign);
  const number=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'].indexOf(campaign.id)+1;
  return <section className={styles.artwork} style={{'--campaign-accent':campaign.color,'--campaign-ground':colors[0],'--campaign-light':colors[1]} as CSSProperties} aria-label={campaign.label}>
   <div className={styles.halo}/><div className={styles.texture} aria-hidden="true"/>
@@ -18,6 +18,7 @@ export function CampaignArtwork({campaign}:{campaign:LoginCampaign}){
 }
 
 export function LoginCampaignCarousel({previewCampaigns}:{previewCampaigns?:LoginCampaign[]}){
+ const updateSkin=useCampaignSkin();
  const [campaigns,setCampaigns]=useState<LoginCampaign[]>(previewCampaigns||campaignsForDate()),[index,setIndex]=useState(0),[paused,setPaused]=useState(false);
  useEffect(()=>{
   if(previewCampaigns)return;
@@ -32,5 +33,7 @@ export function LoginCampaignCarousel({previewCampaigns}:{previewCampaigns?:Logi
   void refresh();return()=>{controller.abort();clearTimeout(timer);};
  },[previewCampaigns]);
  useEffect(()=>{if(paused||campaigns.length<2||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;const interval=setInterval(()=>setIndex(i=>(i+1)%campaigns.length),18000);return()=>clearInterval(interval);},[paused,campaigns.length]);
+ const active=campaigns[index%campaigns.length];
+ useEffect(()=>{updateSkin?.(active);},[active,updateSkin]);
  return <div className={styles.carousel}><CampaignArtwork campaign={campaigns[index%campaigns.length]}/>{campaigns.length>1&&<div className={styles.controls}><button type="button" aria-label="Campanha anterior" onClick={()=>setIndex(i=>(i+campaigns.length-1)%campaigns.length)}>‹</button><span>{index%campaigns.length+1} / {campaigns.length}</span><button type="button" aria-label="Próxima campanha" onClick={()=>setIndex(i=>(i+1)%campaigns.length)}>›</button><button type="button" aria-pressed={paused} onClick={()=>setPaused(p=>!p)}>{paused?'Continuar':'Pausar'}</button></div>}</div>;
 }

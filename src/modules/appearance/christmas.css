@@ -1,5 +1,5 @@
-html[data-appearance="christmas"]{--fortuno-ink:#f2eddf;--fortuno-muted:#adc2b6;--fortuno-line:#355247;--fortuno-canvas:#10241f;--fortuno-surface:#18352d;--fortuno-surface-raised:#214337;--fortuno-surface-soft:#193a2e;--mantine-primary-color-filled:#b83a43;--mantine-primary-color-filled-hover:#9f2933;--mantine-primary-color-light:rgba(202,154,70,.15);--mantine-primary-color-light-color:#f3d99e;--mantine-color-body:#10241f;--mantine-color-default:#18352d;--mantine-color-default-border:#355247;--mantine-color-anchor:#ecd091;--mantine-color-blue-6:#b83a43;--mantine-color-blue-5:#ce5760;--mantine-color-blue-light:rgba(202,154,70,.12);--mantine-color-blue-light-color:#f3d99e;--mantine-color-dark-8:#10241f;--mantine-color-dark-7:#18352d;--mantine-color-dark-6:#244539;--mantine-color-dark-5:#3a584d;color-scheme:dark}
-html[data-appearance="christmas"] body{background:#10241f;color:#f4eee2}
+html[data-appearance="christmas"]{--fortuno-ink:#f6f1e7;--fortuno-muted:#b4c2b7;--fortuno-line:#354d40;--fortuno-canvas:#101e18;--fortuno-surface:#192c22;--fortuno-surface-raised:#21382c;--fortuno-surface-soft:#15271e;--fortuno-shadow:0 12px 32px #0002;--bg:#101e18;--surface:#192c22;--ink:#f6f1e7;--muted:#b4c2b7;--line:#354d40;--nav:#13251c;--brand:#d9bd85;--mantine-primary-color-filled:#317354;--mantine-primary-color-filled-hover:#275f44;--mantine-primary-color-light:#95b99b1f;--mantine-primary-color-light-color:#d9bd85;--mantine-primary-color-contrast:#fff;--mantine-color-body:#101e18;--mantine-color-text:#f6f1e7;--mantine-color-dimmed:#b4c2b7;--mantine-color-default:#192c22;--mantine-color-default-hover:#263e2f;--mantine-color-default-color:#f6f1e7;--mantine-color-default-border:#354d40;--mantine-color-anchor:#e4c893;--mantine-color-blue-0:#edf4ed;--mantine-color-blue-1:#d9e9dc;--mantine-color-blue-2:#bcd5c1;--mantine-color-blue-3:#98bda2;--mantine-color-blue-4:#76a887;--mantine-color-blue-5:#408361;--mantine-color-blue-6:#317354;--mantine-color-blue-7:#275f44;--mantine-color-blue-8:#214c38;--mantine-color-blue-9:#193b2b;--mantine-color-blue-filled:#317354;--mantine-color-blue-filled-hover:#275f44;--mantine-color-blue-light:#95b99b1f;--mantine-color-blue-light-hover:#95b99b30;--mantine-color-blue-light-color:#d9bd85;--mantine-color-dark-0:#f6f1e7;--mantine-color-dark-1:#e0e4d8;--mantine-color-dark-2:#b4c2b7;--mantine-color-dark-3:#92a899;--mantine-color-dark-4:#526c5c;--mantine-color-dark-5:#354d40;--mantine-color-dark-6:#253e2f;--mantine-color-dark-7:#192c22;--mantine-color-dark-8:#101e18;--mantine-color-dark-9:#0c1711;color-scheme:dark}
+html[data-appearance="christmas"] body{background:var(--fortuno-canvas);color:var(--fortuno-ink)}
 html[data-appearance="christmas"] [data-loading-mark]:not([data-loading-variant="compact"]){background:transparent!important;mask:none!important;width:68px;height:84px;overflow:visible}
 html[data-appearance="christmas"] [data-loading-mark]:not([data-loading-variant="compact"])::before{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#c59b52 0 9%,transparent 9% 14%,#1cad75 14% 100%);clip-path:polygon(50% 0,70% 27%,62% 27%,85% 56%,74% 56%,100% 87%,59% 87%,59% 100%,41% 100%,41% 87%,0 87%,26% 56%,15% 56%,38% 27%,30% 27%);animation:fortuno-tree-fill 2.6s ease-in-out infinite}
 html[data-appearance="christmas"] [data-loading-mark]:not([data-loading-variant="compact"])>span{display:none}
@@ -10,3 +10,36 @@ html[data-appearance="christmas"] [data-loading-mark]:not([data-loading-variant=
 @keyframes fortuno-lights{0%,100%{opacity:.55}50%{opacity:1}}
 @keyframes fortuno-tree-fill{0%,100%{opacity:.5;filter:brightness(.8)}50%{opacity:1;filter:brightness(1.3)}}
 @media(prefers-reduced-motion:reduce){.fortuno-christmas-lights span,html[data-appearance="christmas"] [data-loading-mark]:not([data-loading-variant="compact"])::before{animation:none}}
+
+/* Keep status/error colors semantic; only neutral surfaces and brand accents change. */
+html[data-appearance="christmas"] .mantine-Table-table{--table-striped-color:#20362a;--table-highlight-on-hover-color:#2a4433;--table-border-color:var(--fortuno-line)}
+html[data-appearance="christmas"] .mantine-Table-th{color:#d7c69e;background:#243b2d;border-color:var(--fortuno-line)}
+html[data-appearance="christmas"] .mantine-Table-td{border-color:var(--fortuno-line)}
+html[data-appearance="christmas"] .mantine-Switch-track:not([data-checked]){background:#3b5043;border-color:#526758}
+html[data-appearance="christmas"] .mantine-Switch-input:checked + .mantine-Switch-track{background:#43865c;border-color:#7caf87}
+html[data-appearance="christmas"] .mantine-Input-input::placeholder{color:#9aad9f}
+html[data-appearance="christmas"] ::selection{color:#fff8e9;background:#536e4c}
+.fortuno-christmas-greeting{display:none;align-items:center;gap:10px;flex:0 1 auto;pointer-events:none;color:#e7cc96}
+html[data-appearance="christmas"] .fortuno-christmas-greeting{display:flex}
+.fortuno-santa{width:46px;height:52px;flex:none}
+.fortuno-christmas-greeting>span{font-size:17px;font-weight:650;line-height:1.25;white-space:nowrap}
+.fortuno-christmas-greeting small{display:block;font-size:8px;letter-spacing:.17em;font-weight:600;color:#b5c4b3}
+.fortuno-christmas-greeting i{display:block;font-size:10px;font-weight:400;font-style:normal;color:#c2cdbd}
+.fortuno-holly{width:38px;height:32px;flex:none}
+.fortuno-avatar-festive{position:relative;display:inline-flex;flex:none}
+.fortuno-santa-hat{display:none;position:absolute;top:-19px;right:-8px;width:41px;height:32px;transform:rotate(12deg);pointer-events:none;z-index:1}
+html[data-appearance="christmas"] .fortuno-santa-hat{display:block}
+.fortuno-christmas-greeting-tv .fortuno-santa{width:66px;height:75px}
+.fortuno-christmas-greeting-tv>span{font-size:24px}
+.fortuno-christmas-greeting-tv small{font-size:10px}
+.fortuno-christmas-greeting-tv i{font-size:11px}
+@media(max-width:1300px){.fortuno-christmas-greeting:not(.fortuno-christmas-greeting-tv)>span,.fortuno-christmas-greeting:not(.fortuno-christmas-greeting-tv)>.fortuno-holly{display:none}}
+@media(max-width:800px){.fortuno-christmas-greeting{display:none!important}.fortuno-christmas-lights{height:14px}.fortuno-christmas-lights span{width:6px;height:9px}}
+
+.fortuno-sidebar-festive{display:none;position:absolute;left:3px;top:83px;bottom:13px;width:25px;pointer-events:none;z-index:2}
+html[data-appearance="christmas"] .fortuno-sidebar-festive{display:block}
+.fortuno-sidebar-ladder{position:absolute;inset:0 7px;border-left:2px solid #ad9565;border-right:2px solid #ad9565;background:repeating-linear-gradient(0deg,transparent 0 23px,#ad9565 23px 25px);opacity:.65;border-radius:3px}
+.fortuno-santa-path{position:absolute;top:0;bottom:55px;left:0;right:0}
+.fortuno-santa-climbing{position:absolute;top:var(--santa-position,100%);left:-1px;width:37px;height:56px;will-change:top;filter:drop-shadow(0 2px 2px #0004)}
+.fortuno-santa-climbing svg{display:block;width:100%;height:100%}
+@media(prefers-reduced-motion:reduce){.fortuno-santa-climbing{will-change:auto}}

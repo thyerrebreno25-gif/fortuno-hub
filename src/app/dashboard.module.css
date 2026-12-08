@@ -1549,3 +1549,29 @@
 }
 
 :global(html[data-appearance="christmas"]) .app{--sidebar-background:#0d251e;--primary:#bb414a;--primary-dark:#a12c38;--background:#10241f;--card:#18352d;--text:#f3ecdf;--muted:#b1c8ba;--border:#355247}
+
+/* Christmas keeps the chrome in the same forest/champagne family. */
+:global(html[data-appearance="christmas"]) .app{--sidebar-background:#13251c;--primary:#d9bd85;--primary-dark:#b89b64;--background:#101e18;--card:#192c22;--text:#f6f1e7;--muted:#b4c2b7;--border:#354d40}
+:global(html[data-appearance="christmas"]) .sidebar{background:radial-gradient(ellipse at 20% 0,#2c473499,transparent 48%),var(--sidebar-background)}
+:global(html[data-appearance="christmas"]) .topbar{background:#15271ef2;border-color:#354d40;padding-top:6px;gap:18px}
+:global(html[data-appearance="christmas"]) .searchBox,:global(html[data-appearance="christmas"]) .profileMenu,:global(html[data-appearance="christmas"]) .notificationsMenu{background:#1c3025;color:#f6f1e7;border-color:#3a5142}
+:global(html[data-appearance="christmas"]) .searchBox input,:global(html[data-appearance="christmas"]) .profileText strong{color:#f6f1e7}
+:global(html[data-appearance="christmas"]) .searchBox span,:global(html[data-appearance="christmas"]) .profileText small{color:#b4c2b7}
+:global(html[data-appearance="christmas"]) .menuItem{color:#c7d2c5}
+:global(html[data-appearance="christmas"]) .menuItemActive{color:#f5e1b6;background:linear-gradient(95deg,#d9bd8524,#d9bd850b);box-shadow:inset 2px 0 #d9bd85}
+:global(html[data-appearance="christmas"]) .menuSection{color:#a9b9a8}
+:global(html[data-appearance="christmas"]) .iconButton,:global(html[data-appearance="christmas"]) .profileButton{color:#eee4cc}
+:global(html[data-appearance="christmas"]) .iconButton:hover,:global(html[data-appearance="christmas"]) .profileButton:hover,:global(html[data-appearance="christmas"]) .profileMenu a:hover,:global(html[data-appearance="christmas"]) .profileMenu button:hover{background:#2a4433}
+:global(html[data-appearance="christmas"]) .notificationItem,:global(html[data-appearance="christmas"]) .notificationRead{background:#192c22;border-color:#354d40}
+:global(html[data-appearance="christmas"]) .notificationsFooter{background:#223a2c;color:#e4c893}
+
+:global(html[data-appearance="christmas"]) .app{--sidebar-width:262px}
+:global(html[data-appearance="christmas"]) .app.sidebarCollapsed{--sidebar-width:72px}
+:global(html[data-appearance="christmas"]) .navigation{margin-left:23px}
+:global(html[data-appearance="christmas"]) .menuLabel{min-width:0;overflow:hidden;text-overflow:ellipsis}
+:global(html[data-appearance="christmas"]) .logoText{position:relative;overflow:visible}
+:global(html[data-appearance="christmas"]) .logoText :global(.fortuno-santa-hat){width:32px;height:25px;right:-9px;top:-15px}
+:global(html[data-appearance="christmas"]) .logoText>span{color:#b4c2b7}
+:global(html[data-appearance="christmas"]) .collapseButton{background:#1e3427;border-color:#4a604a;color:#e7cf9a}
+:global(html[data-appearance="christmas"]) .sidebarCollapsed :global(.fortuno-sidebar-festive){display:none}
+:global(html[data-appearance="christmas"]) .sidebarCollapsed .navigation{margin-left:0}

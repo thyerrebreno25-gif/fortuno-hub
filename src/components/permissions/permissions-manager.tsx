@@ -6,33 +6,7 @@ import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { useEffect, useMemo, useState } from "react";
 import {Alert,Button,Group,Paper,ScrollArea,Select,Stack,Switch,Table,Text,Title} from "@mantine/core";
 
-const modules = [
-  ["MANAGEMENT", "Gestão"],
-  ["DASHBOARD", "Dashboard"],
-  ["NOTICES", "Avisos"],
-  ["ASSISTANT", "Assistente Fortuno"],
-  ["CLIENTS", "Clientes"],
-  ["IMPORTS", "Importações"],
-  ["PURCHASE_INVOICES", "Notas de compra"],
-  ["INVESTMENT_INCOME", "Rendimentos de aplicações"],
-  ["CONTRACT_IMPORTS", "Importação de contratos"],
-  ["SALES_RECONCILIATION", "Conferência de vendas"],
-  ["OPERATIONS", "Gestão de tarefas"],
-  ["SERVICE_CENTER", "Central de e-mail"],
-  ["WHATSAPP", "Central WhatsApp"],
-  ["MEETINGS", "Central de reuniões"],
-  ["DAILY_ACTIVITIES", "Atividades Daily"],
-  ["CALENDAR", "Agenda"],
-  ["NOTION", "Notion · páginas e bases"],
-  ["OPERATIONAL_MAPPING", "Mapeamento Operacional"],
-  ["AUDIT", "Auditoria"],
-  ["MOTOR_EXCHANGE", "Motor Cambial"],
-  ["ONBOARDING", "Onboarding"],
-  ["REPORTS", "Relatórios"],
-  ["HISTORY", "Histórico"],
-  ["SUPPORT", "Suporte"],
-  ["SETTINGS", "Configurações"],
-] as const;
+import {PERMISSION_MODULES as modules} from '@/modules/permissions/catalog';
 
 const actions = [
   "canView",
@@ -71,10 +45,10 @@ const roleOptions = [
   { value: "CLIENT", label: "Cliente" },
 ];
 
-export function PermissionsManager() {
+export function PermissionsManager({demo=false}:{demo?:boolean}) {
   const [role, setRole] = useState<Role>("OPERATOR");
-  const [roles, setRoles] = useState<RolesResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [roles, setRoles] = useState<RolesResponse | null>(()=>demo?Object.fromEntries(roleOptions.map(({value})=>[value,Object.fromEntries(modules.map(([code])=>[code,Object.fromEntries(actions.map(action=>[action,value!=="CLIENT"&&(value!=="OPERATOR"||code==="OPERATIONS"||code==="NOTICES")]))]))])) as RolesResponse:null);
+  const [loading, setLoading] = useState(!demo);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
   const [msgColor, setMsgColor] = useState<"green" | "red" | "blue">("blue");
@@ -106,9 +80,7 @@ export function PermissionsManager() {
     }
   }
 
-  useEffect(() => {
-    void load();
-  }, []);
+  useEffect(() => { if(!demo)void load(); }, [demo]);
 
   const current = useMemo(() => roles?.[role] ?? {}, [roles, role]);
 
@@ -264,6 +236,7 @@ export function PermissionsManager() {
   }
 
   async function save() {
+    if(demo){setMsgColor("blue");setMsg("Permissões simuladas nesta prévia. Nenhum perfil real foi alterado.");return;}
     setSaving(true);
     setMsg("");
 

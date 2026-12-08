@@ -1,0 +1,14 @@
+import {beforeEach,expect,it,vi} from 'vitest';
+const m=vi.hoisted(()=>({actor:vi.fn(),permissions:vi.fn(),query:vi.fn(),execute:vi.fn(),transaction:vi.fn(),audit:vi.fn()}));
+vi.mock('@/lib/prisma',()=>({prisma:{$queryRaw:m.query,$transaction:m.transaction}}));
+vi.mock('@/modules/permissions/permissions',()=>({getCurrentMember:m.actor,getRolePermissions:m.permissions}));
+import {GET,POST} from './route';
+const id='adf44972-23dd-43ad-8584-e8e175d000ab';
+const body={id,title:'Comunicado de teste',subtitle:'Mensagem pública da campanha',label:'Fortuno',color:'#e2bf7c',startsAt:'2027-01-01T00:00:00-03:00',endsAt:'2027-01-02T00:00:00-03:00',published:false,revision:0};
+const request=()=>new Request('https://example.invalid/api/campaigns',{method:'POST',body:JSON.stringify(body)});
+beforeEach(()=>{vi.clearAllMocks();m.actor.mockResolvedValue({organizationId:'org',userId:'user',role:'MANAGER'});m.permissions.mockResolvedValue({CAMPAIGNS:{canView:true,canCreate:false,canEdit:false,canManage:false}});m.query.mockResolvedValue([]);m.transaction.mockImplementation(fn=>fn({$executeRaw:m.execute,$queryRaw:m.query,auditLog:{create:m.audit}}));});
+it('blocks direct campaign reads when viewing is revoked',async()=>{m.permissions.mockResolvedValue({CAMPAIGNS:{canView:false}});expect((await GET()).status).toBe(403);expect(m.query).not.toHaveBeenCalled();});
+it('allows a view-only profile to read but not publish',async()=>{expect((await GET()).status).toBe(200);expect((await POST(request())).status).toBe(403);expect(m.transaction).not.toHaveBeenCalled();});
+it('requires create permission for a new campaign even when editing is allowed',async()=>{m.permissions.mockResolvedValue({CAMPAIGNS:{canView:true,canEdit:true,canCreate:false,canManage:true}});expect((await POST(request())).status).toBe(403);expect(m.audit).not.toHaveBeenCalled();});
+it('does not allow an explicit create grant to modify an existing campaign',async()=>{m.permissions.mockResolvedValue({CAMPAIGNS:{canView:true,canEdit:false,canCreate:true,canManage:true}});m.query.mockResolvedValue([{organizationId:'org',revision:0}]);expect((await POST(request())).status).toBe(403);expect(m.audit).not.toHaveBeenCalled();});
+it('preserves the organization boundary for campaign edits',async()=>{m.permissions.mockResolvedValue({CAMPAIGNS:{canView:true,canEdit:true,canCreate:true,canManage:true}});m.query.mockResolvedValue([{organizationId:'other-org',revision:0}]);expect((await POST(request())).status).toBe(409);expect(m.audit).not.toHaveBeenCalled();});

@@ -1,0 +1,11 @@
+import {beforeEach,expect,it,vi} from 'vitest';
+const m=vi.hoisted(()=>({user:vi.fn(),member:vi.fn(),permissions:vi.fn()}));
+vi.mock('@/lib/prisma',()=>({prisma:{organizationMember:{findFirst:m.member}}}));
+vi.mock('@/lib/supabase/server',()=>({createClient:async()=>({auth:{getUser:m.user}})}));
+vi.mock('@/modules/permissions/permissions',()=>({getRolePermissions:m.permissions}));
+import {getOperationMember} from './auth';
+beforeEach(()=>{vi.clearAllMocks();m.user.mockResolvedValue({data:{user:{id:'user'}},error:null});m.member.mockResolvedValue({userId:'user',organizationId:'org',role:'OPERATOR',user:{name:'User',email:'x@example.invalid'}});m.permissions.mockResolvedValue({OPERATIONS:{canView:false},COLLABORATORS:{canView:true,canEdit:false,canManage:false},OBLIGATIONS:{canView:false}});});
+it('allows the collaborator panel without also releasing task management',async()=>{expect(await getOperationMember()).toBeNull();expect(await getOperationMember('COLLABORATORS')).toMatchObject({organizationId:'org',canEdit:false,canManage:false});});
+it('blocks the obligations API independently from task and collaborator grants',async()=>{m.permissions.mockResolvedValue({OPERATIONS:{canView:true,canEdit:true},COLLABORATORS:{canView:true},OBLIGATIONS:{canView:false}});expect(await getOperationMember('OBLIGATIONS')).toBeNull();});
+it('passes read-only settings to fiscal actions instead of inheriting task editing',async()=>{m.permissions.mockResolvedValue({OPERATIONS:{canView:true,canEdit:true},OBLIGATIONS:{canView:true,canEdit:false,canManage:false}});expect(await getOperationMember('OBLIGATIONS')).toMatchObject({canEdit:false,canManage:false});});
+it('does not admit a client account even with a misconfigured module grant',async()=>{m.member.mockResolvedValue({userId:'user',organizationId:'org',role:'CLIENT'});expect(await getOperationMember('COLLABORATORS')).toBeNull();expect(m.permissions).not.toHaveBeenCalled();});

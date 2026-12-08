@@ -172,3 +172,17 @@ button.quotedMessage:focus-visible { outline: 2px solid var(--mantine-color-teal
 
 /* Larger outgoing screenshots retain their aspect ratio within the bubble. */
 .outbound .chatImage { width:auto; max-width:min(440px, 100%); max-height:400px; }
+
+/* Long document names wrap within the bubble, including unbroken bank filenames. */
+.bubble{min-width:0;overflow-wrap:anywhere}
+.attachment{min-width:0;max-width:100%}
+.attachmentDownload{max-width:100%;height:auto;min-height:26px;text-align:left;padding-block:4px}
+.attachmentDownload :global(.mantine-Button-inner){min-width:0;align-items:flex-start}
+.attachmentDownload :global(.mantine-Button-label){display:block;min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.5;text-align:left}
+.attachmentDownload :global(.mantine-Button-section){flex:none;margin-top:3px}
+:global(html[data-appearance="christmas"]) .messages{background-color:#101e18;background-image:url('/fortuno-chat-pattern-christmas.svg')}
+:global(html[data-appearance="christmas"]) .bubble{--bubble-color:#28382e;color:#f3efe5;box-shadow:0 1px 3px #0002}
+:global(html[data-appearance="christmas"]) .outbound .bubble{--bubble-color:#324c3b;color:#f8f3e8}
+:global(html[data-appearance="christmas"]) .internal .bubble{--bubble-color:#3d3829;color:#f5e7c5}
+:global(html[data-appearance="christmas"]) .viewActive{background:#d9bd851c!important;color:#e2c58c}
+:global(html[data-appearance="christmas"]) .sectionTabs .sectionTabActive{color:#e4c893;background:#d9bd8517}

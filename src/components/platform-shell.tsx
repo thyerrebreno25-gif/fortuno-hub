@@ -1,6 +1,8 @@
 "use client";
 import {FortunoLoading, FortunoLoadingScope, FortunoLoadingViewport} from "@/components/ui/fortuno-loading";
 
+import {ChristmasLadder} from "@/modules/appearance/christmas-ladder";
+import {SantaHat} from "@/modules/appearance/christmas-decorations";
 import { navigationGroup, navigationGroups, type NavigationGroup } from "./navigation-groups";
 import type { Route } from "next";
 import Link from "next/link";
@@ -175,9 +177,9 @@ const icons = {
 };
 
 const menuItems: MenuItem[] = [
-  {label:"Painel do colaborador",href:"/colaboradores",moduleCode:"OPERATIONS",icon:icons.users,group:"Visão geral"},
-  {label:"Impostos, folha e benefícios",href:"/obrigacoes",moduleCode:"OPERATIONS",icon:icons.document,group:"Operações"},
-  {label:"Campanhas e comunicados",href:"/campanhas",moduleCode:"SETTINGS",icon:icons.document,group:"Administração"},
+  {label:"Painel do colaborador",href:"/colaboradores",moduleCode:"COLLABORATORS",icon:icons.users,group:"Visão geral"},
+  {label:"Impostos, folha e benefícios",href:"/obrigacoes",moduleCode:"OBLIGATIONS",icon:icons.document,group:"Operações"},
+  {label:"Campanhas e comunicados",href:"/campanhas",moduleCode:"CAMPAIGNS",icon:icons.document,group:"Administração"},
   { label: "Painel gerencial", href: "/painel-gerencial", moduleCode: "MANAGEMENT", icon: icons.report, group: "Visão geral" },
   { label: "Gestão", href: "/gestao", moduleCode: "MANAGEMENT", icon: icons.dashboard, group: "Visão geral" },
   { label: "Gestão de tarefas", href: "/operacoes", moduleCode: "OPERATIONS", icon: icons.operations, group: "Operações" },
@@ -363,7 +365,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
   const visibleItems = useMemo(
     () =>
       menuItems.filter(
-        (item) => (item.href!=="/painel-gerencial"||["MASTER","ADMIN","MANAGER"].includes(viewerRole)) && (item.moduleCode === "__HOME__" || permissions?.[item.moduleCode]?.canView !== false),
+        (item) => (item.href!=="/painel-gerencial"||["MASTER","ADMIN","MANAGER"].includes(viewerRole)) && (item.moduleCode === "__HOME__" || permissions?.[item.moduleCode]?.canView === true),
       ),
     [permissions,viewerRole],
   );
@@ -372,7 +374,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
   const currentAllowed =
     !currentItem ||
     currentItem.moduleCode === "__HOME__" ||
-    permissions?.[currentItem.moduleCode]?.canView !== false;
+    permissions?.[currentItem.moduleCode]?.canView === true;
 
   return (
     <FortunoLoadingScope><div
@@ -387,14 +389,14 @@ export function PlatformShell({ children }: { children: ReactNode }) {
       <UsageTracker enabled={permissionsLoaded && Boolean(viewerRole) && viewerRole !== "CLIENT"} />
       {permissionsLoaded && permissions?.ASSISTANT?.canView === true && <FloatingAssistant />}
 
-      <aside className={styles.sidebar}>
+      <aside className={styles.sidebar}><ChristmasLadder/>
         <div className={styles.sidebarHeader}>
           <div className={styles.logoMark} aria-label="Fortuno">
   <Image src="/brand/fortuno-icon-gold.png" width={512} height={298} sizes="42px" alt="Fortuno" className={styles.logoImage}/>
 </div>
 
           <div className={styles.logoText}>
-            <strong>Fortuno Hub</strong>
+            <strong>Fortuno Hub</strong><SantaHat/>
             <span>Gestão Operacional</span>
           </div>
 
@@ -414,7 +416,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
           </button>
         </div>
 
-        <nav className={styles.navigation} aria-label="Menu principal">
+        <nav data-sidebar-scroll className={styles.navigation} aria-label="Menu principal">
           {menuGroups.map((group) => {
             const groupItems = visibleItems.filter(
               (item) => item.group === group,
@@ -438,7 +440,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
                           active ? styles.menuItemActive : ""
                         }`}
                         aria-current={active ? "page" : undefined}
-                        title={sidebarCollapsed ? item.label : undefined}
+                        title={item.label}
                       >
                         <span className={styles.menuIcon}>{item.icon}</span>
                         <span className={styles.menuLabel}>{item.label}</span>

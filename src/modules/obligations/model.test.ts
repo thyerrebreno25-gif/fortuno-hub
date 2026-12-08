@@ -8,3 +8,5 @@ it('identifies repeated monthly taxes from consecutive months without treating a
 
 it('rejects impossible dates without throwing from schema validation',()=>{for(const value of ['2026-99-99','2027-02-30','2026-12-00'])expect(obligationDateInput.safeParse(value).success).toBe(false);expect(obligationDateInput.safeParse('2028-02-29').success).toBe(true);});
 it('does not interpret the Portuguese preposition das as a tax',()=>{expect(identifyMonthlyTaxes([{description:'Pagamento das despesas de escritório',dueDate:'2026-10-20'},{description:'Pagamento das despesas de escritório',dueDate:'2026-11-20'}])).toEqual([]);});
+
+it('starts tracking in January 2027 while keeping historical dates valid for financial reference',async()=>{const {trackingMonthInput,obligationTrackingMonth}=await import('./model');expect(monthInput.safeParse('2026-12').success).toBe(true);expect(trackingMonthInput.safeParse('2026-12').success).toBe(false);expect(trackingMonthInput.safeParse('2027-01').success).toBe(true);expect(obligationTrackingMonth(new Date('2026-12-31T23:00:00-03:00'))).toBe('2027-01');expect(obligationTrackingMonth(new Date('2027-02-01T00:01:00-03:00'))).toBe('2027-02');});

@@ -2,11 +2,12 @@ import 'server-only';
 import {createHash} from 'node:crypto';
 import {prisma} from '@/lib/prisma';
 import {operationApprovalAudience} from '@/modules/operations/approval-audience';
-import {defaultObligations,obligationDue,templateInput,type ObligationTemplate,type ObligationRow,type ObligationDocument} from './model';
+import {trackingMonthInput,defaultObligations,obligationDue,templateInput,type ObligationTemplate,type ObligationRow,type ObligationDocument} from './model';
 import {ObligationError,obligationClientScope,requireObligationClient,type ObligationMember} from './access';
 import {object} from '@/modules/notion/model';
 export const obligationId=(org:string,client:string,month:string,kind:string)=>createHash('sha256').update(JSON.stringify([org,client,month,kind])).digest('hex');
 export async function readObligations(member:ObligationMember,month:string){
+ trackingMonthInput.parse(month);
  const [clients,notion,stored,templates,members]=await Promise.all([
   prisma.client.findMany({where:{...await obligationClientScope(member),active:true},select:{id:true,name:true,notionSquad:true,payableResponsibleId:true,operationLeaderId:true,generalResponsibleId:true},orderBy:{name:'asc'},take:2001}),
   prisma.notionConnection.findUnique({where:{organizationId:member.organizationId},select:{clientSyncState:true,clientSyncAt:true}}),
@@ -15,13 +16,13 @@ export async function readObligations(member:ObligationMember,month:string){
   prisma.organizationMember.findMany({where:{organizationId:member.organizationId,active:true,role:{not:'CLIENT'}},select:{user:{select:{id:true,name:true,email:true}}},orderBy:{user:{name:'asc'}}})]);
  if(clients.length>2000)throw new ObligationError('Há muitos clientes para esta visão. Refine a carteira.',422);
  const state=object(notion?.clientSyncState);
- return {month,canManage:['MASTER','ADMIN','MANAGER'].includes(member.role),canEdit:member.canEdit,notionSyncedAt:notion?.clientSyncAt?.toISOString()||null,members:members.map(row=>row.user),clients:clients.map(client=>{
+ return {month,canManage:member.canManage!==false&&['MASTER','ADMIN','MANAGER'].includes(member.role),canEdit:member.canEdit,notionSyncedAt:notion?.clientSyncAt?.toISOString()||null,members:members.map(row=>row.user),clients:clients.map(client=>{
   const regime=String(object(state[client.id]).taxRegime||''),rules=new Map(defaultObligations(regime,client.payableResponsibleId).map(row=>[row.kind,row]));
   for(const saved of templates.filter(row=>row.clientId===client.id))rules.set(saved.kind,{...saved.data,source:saved.data.source||'MANUAL'});
   return {...client,regime,items:[...rules.values()].map(template=>{const actual=stored.find(row=>row.clientId===client.id&&row.kind===template.kind),row=actual||{id:obligationId(member.organizationId,client.id,month,template.kind),organizationId:member.organizationId,clientId:client.id,month,kind:template.kind,status:'PENDING' as const,dueDate:obligationDue(month,template.rule),responsibleId:template.responsibleId,documents:[],reason:'',requestedBy:null,decidedBy:null,noticeId:null,revision:0,updatedAt:new Date().toISOString()};return {...row,template,templateRevision:templates.find(t=>t.clientId===client.id&&t.kind===template.kind)?.revision||0};})};})};
 }
 export async function saveObligationTemplate(member:ObligationMember,clientId:string,input:unknown,revision:number){
- const data=templateInput.parse(input);await requireObligationClient(member,clientId,true);if(!['MASTER','ADMIN','MANAGER'].includes(member.role))throw new ObligationError('Somente a gestão configura obrigações.',403);
+ const data=templateInput.parse(input);await requireObligationClient(member,clientId,true);if(member.canManage===false||!['MASTER','ADMIN','MANAGER'].includes(member.role))throw new ObligationError('Somente a gestão configura obrigações.',403);
  if(data.responsibleId&&!await prisma.organizationMember.findFirst({where:{organizationId:member.organizationId,userId:data.responsibleId,active:true,role:{not:'CLIENT'}},select:{id:true}}))throw new ObligationError('Responsável inválido.');
  return prisma.$transaction(async tx=>{
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'obligation-template:'+member.organizationId+':'+clientId+':'+data.kind}))`;
@@ -34,6 +35,7 @@ export async function saveObligationTemplate(member:ObligationMember,clientId:st
 }
 export type ObligationChange={clientId:string;month:string;kind:string;revision:number;action:'receive'|'complete'|'reopen'|'request-disregard'|'approve'|'reject'|'set-date';reason?:string;dueDate?:string|null;document?:ObligationDocument};
 export async function changeObligation(member:ObligationMember,input:ObligationChange){
+ trackingMonthInput.parse(input.month);
  const client=await requireObligationClient(member,input.clientId,true),view=await readObligations(member,input.month),source=view.clients.find(c=>c.id===input.clientId)?.items.find(row=>row.kind===input.kind);
  if(!source)throw new ObligationError('Obrigação não encontrada.',404);
  return prisma.$transaction(async tx=>{
@@ -42,7 +44,7 @@ export async function changeObligation(member:ObligationMember,input:ObligationC
   const current=saved||source;if(!source.template.active&&!saved)throw new ObligationError('A recorrência está inativa.',409);if((saved?.revision||0)!==input.revision)throw new ObligationError('Esta obrigação mudou. Atualize a tela.',409);
   if(!saved)await tx.$executeRaw`INSERT INTO "HubObligation" (id,"organizationId","clientId",month,kind,"dueDate","responsibleId",revision) VALUES (${source.id},${member.organizationId},${input.clientId},${input.month},${input.kind},${source.dueDate},${source.responsibleId},0)`;
   const next={...current,documents:[...current.documents]};
-  const decision=['approve','reject'].includes(input.action),manager=['MASTER','ADMIN','MANAGER'].includes(member.role);
+  const decision=['approve','reject'].includes(input.action),manager=member.canManage!==false&&['MASTER','ADMIN','MANAGER'].includes(member.role);
   if(decision){
    if(!manager||!await tx.organizationMember.findFirst({where:{...operationApprovalAudience(member.organizationId),userId:member.userId},select:{id:true}}))throw new ObligationError('Somente o gestor operacional pode decidir.',403);
    if(current.status!=='REVIEW')throw new ObligationError('A solicitação já foi decidida.',409);

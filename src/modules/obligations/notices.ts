@@ -1,11 +1,12 @@
 import 'server-only';
 import {prisma} from '@/lib/prisma';
 import {operationApprovalAudience} from '@/modules/operations/approval-audience';
-import {obligationDue} from './model';
+import {OBLIGATION_START_MONTH,obligationDue} from './model';
 import {readObligations} from './server';
 /** Called by the existing support-maintenance gate, never by message delivery. */
 export async function processObligationNotices(now=new Date()){
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo'}).format(now),month=today.slice(0,7);
+ if(month<OBLIGATION_START_MONTH)return;
  if(today<obligationDue(month,{mode:'PAYROLL',day:3,adjust:'NONE'})!)return;
  const authors=await prisma.organizationMember.findMany({where:{active:true,role:'MASTER'},select:{id:true,organizationId:true,userId:true,role:true,user:{select:{name:true,email:true}}},orderBy:{createdAt:'asc'}}),seen=new Set<string>();
  for(const author of authors){if(seen.has(author.organizationId))continue;seen.add(author.organizationId);

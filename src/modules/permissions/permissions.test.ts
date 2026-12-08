@@ -160,3 +160,11 @@ describe("Atividades Daily por perfil",()=>{
   const permissions=await getRolePermissions("tenant","OPERATOR");expect(permissions.DAILY_ACTIVITIES.canView).toBe(true);expect(permissions.MEETINGS.canView).toBe(false);
  });
 });
+
+describe('telas novas com permissões independentes',()=>{
+ beforeEach(()=>{findMany.mockReset();findMany.mockResolvedValue([]);});
+ it('preserves existing task permissions until a separate panel grant is saved',async()=>{findMany.mockResolvedValue([{moduleCode:'OPERATIONS',canView:true,canEdit:false}]);const p=await getRolePermissions('org','OPERATOR');expect(p.COLLABORATORS.canView).toBe(true);expect(p.OBLIGATIONS.canView).toBe(true);expect(p.OBLIGATIONS.canEdit).toBe(false);});
+ it('honors explicit revocation of a new screen without changing task access',async()=>{findMany.mockResolvedValue([{moduleCode:'OPERATIONS',canView:true,canEdit:true},{moduleCode:'OBLIGATIONS',canView:false,canEdit:false},{moduleCode:'COLLABORATORS',canView:false}]);const p=await getRolePermissions('org','OPERATOR');expect(p.OPERATIONS.canView).toBe(true);expect(p.OBLIGATIONS.canView).toBe(false);expect(p.COLLABORATORS.canView).toBe(false);});
+ it('does not silently grant campaign editing to a manager or operator with settings access',async()=>{findMany.mockResolvedValue([{moduleCode:'SETTINGS',canView:true,canEdit:true,canManage:true}]);for(const role of ['MANAGER','OPERATOR','CLIENT'])expect((await getRolePermissions('org',role)).CAMPAIGNS.canView).toBe(false);expect((await getRolePermissions('org','ADMIN')).CAMPAIGNS.canView).toBe(true);});
+ it('accepts an explicit campaign grant without releasing settings',async()=>{findMany.mockResolvedValue([{moduleCode:'SETTINGS',canView:false},{moduleCode:'CAMPAIGNS',canView:true,canEdit:false,canManage:false}]);const p=await getRolePermissions('org','MANAGER');expect(p.CAMPAIGNS.canView).toBe(true);expect(p.CAMPAIGNS.canEdit).toBe(false);expect(p.SETTINGS.canView).toBe(false);});
+});

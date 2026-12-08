@@ -6,7 +6,7 @@ import {adHocEntries} from '@/modules/operations/ad-hoc-server';
 import {buildCollaboratorPanel} from '@/modules/collaborators/model';
 import {effortReferences} from '@/modules/collaborators/effort-server';
 export async function GET(request:Request){try{
- const member=await getOperationMember();if(!member)return NextResponse.json({error:'Sem acesso ao painel.'},{status:403});
+ const member=await getOperationMember("COLLABORATORS");if(!member)return NextResponse.json({error:'Sem acesso ao painel.'},{status:403});
  const params=new URL(request.url).searchParams,today=brazilDay(),period=analyticsPeriod(params.get('from')||today.slice(0,7)+'-01',params.get('to')||today);
  const people=await prisma.organizationMember.findMany({where:{organizationId:member.organizationId,active:true,role:{not:'CLIENT'},...(['MASTER','ADMIN'].includes(member.role)?{}:member.role==='MANAGER'?{OR:[{userId:member.userId},{teamLeader:{userId:member.userId}}]}:{userId:member.userId})},select:{role:true,user:{select:{id:true,name:true,email:true,avatar:true}}}}),ids=people.map(row=>row.user.id);
  const now=new Date();

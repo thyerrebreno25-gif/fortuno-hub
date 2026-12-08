@@ -13,6 +13,7 @@ import type { Route } from "next";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {ChristmasGreeting,SantaHat} from "@/modules/appearance/christmas-decorations";
 import {ThemePicker} from "@/modules/appearance/theme";
 import { Avatar, Button, Tooltip } from "@mantine/core";
 import styles from "@/app/dashboard.module.css";
@@ -220,6 +221,7 @@ export function DashboardTopbar() {
         <span>Ctrl K</span>
       </div>
 
+      <ChristmasGreeting/>
       <div className={styles.topbarActions}>
         <GlobalOperationTimer/>
         {profile?.user.role!=="CLIENT"&&<AdHocLauncher/>}
@@ -312,7 +314,7 @@ export function DashboardTopbar() {
             aria-expanded={profileOpen}
             aria-haspopup="menu"
           >
-            <Avatar size={36} radius="xl" src={profile?.user.avatar}>{initials || "U"}</Avatar>
+            <span className="fortuno-avatar-festive"><Avatar size={36} radius="xl" src={profile?.user.avatar}>{initials || "U"}</Avatar><SantaHat/></span>
             <span className={styles.profileText}>
               <strong>{profileName}</strong>
               <small>{profileRole}</small>

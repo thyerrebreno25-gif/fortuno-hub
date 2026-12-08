@@ -1,0 +1,13 @@
+import {beforeEach,expect,it,vi} from 'vitest';
+const m=vi.hoisted(()=>({actor:vi.fn(),permissions:vi.fn(),upsert:vi.fn(),transaction:vi.fn()}));
+vi.mock('@/lib/prisma',()=>({prisma:{roleModulePermission:{upsert:m.upsert},$transaction:m.transaction}}));
+vi.mock('@/modules/permissions/permissions',async()=>{const {MODULE_CODES}=await import('@/modules/permissions/catalog');return {MODULE_CODES,getCurrentMember:m.actor,getRolePermissions:m.permissions};});
+import {MODULE_CODES} from '@/modules/permissions/catalog';
+import {PUT} from './route';
+const yes={canView:true,canCreate:true,canEdit:true,canDelete:false,canImport:false,canExport:true,canManage:true};
+beforeEach(()=>{vi.clearAllMocks();m.actor.mockResolvedValue({organizationId:'org',role:'ADMIN'});m.permissions.mockResolvedValue(Object.fromEntries(MODULE_CODES.map(code=>[code,yes])));m.upsert.mockResolvedValue({});m.transaction.mockResolvedValue([]);});
+const request=(body:unknown)=>new Request('https://example.invalid/api/permissions/roles',{method:'PUT',body:JSON.stringify(body),headers:{'Content-Type':'application/json'}});
+it('preserves new-module permissions omitted by an editor opened before the update',async()=>{expect((await PUT(request({role:'OPERATOR',permissions:{OPERATIONS:{canView:false}}}))).status).toBe(200);const write=m.upsert.mock.calls.find(([arg])=>arg.where.organizationId_role_moduleCode.moduleCode==='COLLABORATORS')![0];expect(write.update).toEqual(yes);expect(write.where.organizationId_role_moduleCode.organizationId).toBe('org');});
+it('saves independent view revocations for all three new screens',async()=>{expect((await PUT(request({role:'MANAGER',permissions:{COLLABORATORS:{canView:false},OBLIGATIONS:{canView:false},CAMPAIGNS:{canView:false}}}))).status).toBe(200);for(const code of ['COLLABORATORS','OBLIGATIONS','CAMPAIGNS'])expect(m.upsert.mock.calls.find(([arg])=>arg.create.moduleCode===code)![0].update.canView).toBe(false);});
+it('rejects string booleans without modifying permissions',async()=>{expect((await PUT(request({role:'OPERATOR',permissions:{OBLIGATIONS:{canView:'false'}}}))).status).toBe(400);expect(m.upsert).not.toHaveBeenCalled();});
+it('does not allow a non-admin to edit profiles',async()=>{m.actor.mockResolvedValue({organizationId:'org',role:'MANAGER'});expect((await PUT(request({role:'OPERATOR',permissions:{}}))).status).toBe(403);expect(m.upsert).not.toHaveBeenCalled();});

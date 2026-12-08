@@ -603,3 +603,28 @@
 :global(html[data-mantine-color-scheme="dark"]) .welcome h1{color:#eef3fa}
 :global(html[data-mantine-color-scheme="dark"]) .profileChoice{background:#18283d;color:#eef3fa;border-color:#355247}
 :global(html[data-mantine-color-scheme="dark"]) .convertNowHeader strong{color:#eef3fa}
+
+/* Both halves follow the displayed campaign. Theme and authentication are independent. */
+.page.campaignSkin{--login-surface:#fffefa;--login-ink:#252c26;--login-muted:#626c64;--login-border:color-mix(in srgb,var(--login-light) 20%,#e7e8df);--login-soft:color-mix(in srgb,var(--login-accent) 7%,#fffefa);--login-link:color-mix(in srgb,var(--login-light) 80%,#1b251d)}
+:global(html[data-mantine-color-scheme="dark"]) .page.campaignSkin{--login-surface:color-mix(in srgb,var(--login-ground) 88%,#fff7df);--login-ink:#fbf5e8;--login-muted:color-mix(in srgb,var(--login-accent) 24%,#d5d8cd);--login-border:color-mix(in srgb,var(--login-light) 70%,#e1d9c4);--login-soft:color-mix(in srgb,var(--login-light) 55%,var(--login-ground));--login-link:color-mix(in srgb,var(--login-accent) 65%,#fff3d9)}
+.page.campaignSkin .loginSide{background:color-mix(in srgb,var(--login-accent) 7%,#f3f2eb);transition:background-color .4s ease}
+:global(html[data-mantine-color-scheme="dark"]) .page.campaignSkin .loginSide{background:var(--login-ground)}
+.page.campaignSkin .loginCard{background:var(--login-surface);color:var(--login-ink);border-color:var(--login-border);box-shadow:0 18px 55px #00000018;transition:background-color .4s ease,border-color .4s ease}
+.page.campaignSkin .convertNowHeader strong,.page.campaignSkin .welcome h1,.page.campaignSkin .field label{color:var(--login-ink)}
+.page.campaignSkin .convertNowHeader span,.page.campaignSkin .welcome p,.page.campaignSkin .profileChoice span,.page.campaignSkin .footer,.page.campaignSkin .footerDot{color:var(--login-muted)}
+.page.campaignSkin .welcome>span,.page.campaignSkin .otherAccount,.page.campaignSkin .forgotPassword{color:var(--login-link)}
+.page.campaignSkin .profileChoice{background:var(--login-soft);color:var(--login-ink);border-color:var(--login-border);transition:background-color .4s ease,border-color .4s ease}
+.page.campaignSkin .profileChoice:hover{border-color:var(--login-link)}
+.page.campaignSkin .profileChoice:focus-visible,.page.campaignSkin .otherAccount:focus-visible{outline:2px solid var(--login-link);outline-offset:4px}
+.page.campaignSkin .inputContainer input{color:var(--login-ink);background:var(--login-soft);border-color:var(--login-border)}
+.page.campaignSkin .inputContainer input::placeholder{color:var(--login-muted)}
+.page.campaignSkin .inputContainer input:focus{border-color:var(--login-link);box-shadow:0 0 0 3px color-mix(in srgb,var(--login-accent) 22%,transparent)}
+.page.campaignSkin .inputContainer>svg,.page.campaignSkin .eyeButton,.page.campaignSkin .checkbox{color:var(--login-muted)}
+.page.campaignSkin .checkbox input:checked+.customCheckbox{background:var(--login-light);border-color:var(--login-link);box-shadow:none}
+.page.campaignSkin .submitButton{background:var(--login-light);box-shadow:0 6px 18px #0002;color:#fff7e9}
+.page.campaignSkin .submitButton:hover:not(:disabled){box-shadow:0 8px 20px #0003}
+.page.campaignSkin .footer{border-color:var(--login-border)}
+.page.campaignSkin .convertNowLogo{position:relative;background:var(--login-soft);border:1px solid var(--login-border)}
+.page.campaignSkin .convertNowLogo img{opacity:0}
+.page.campaignSkin .convertNowLogo:after{content:'';position:absolute;inset:11px;background:var(--login-link);mask:url('/brand/fortuno-icon-blue.png') center/contain no-repeat}
+@media(prefers-reduced-motion:reduce){.page.campaignSkin .loginSide,.page.campaignSkin .loginCard,.page.campaignSkin .profileChoice{transition:none}}

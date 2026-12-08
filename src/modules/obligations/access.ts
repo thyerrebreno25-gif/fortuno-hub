@@ -3,7 +3,7 @@ import {prisma} from '@/lib/prisma';
 import {getOperationMember} from '@/modules/operations/auth';
 import type {Prisma} from '@/generated/prisma/client';
 export class ObligationError extends Error{constructor(message:string,public status=400){super(message);}}
-export type ObligationMember=NonNullable<Awaited<ReturnType<typeof getOperationMember>>>;
+export type ObligationMember=Omit<NonNullable<Awaited<ReturnType<typeof getOperationMember>>>,"canManage">&{canManage?:boolean};
 export async function obligationClientScope(member:ObligationMember):Promise<Prisma.ClientWhereInput>{
  if(['MASTER','ADMIN'].includes(member.role))return {organizationId:member.organizationId};
  const members=member.role==='MANAGER'?await prisma.organizationMember.findMany({where:{organizationId:member.organizationId,active:true,OR:[{userId:member.userId},{teamLeader:{userId:member.userId}}]},select:{userId:true}}):[{userId:member.userId}];
