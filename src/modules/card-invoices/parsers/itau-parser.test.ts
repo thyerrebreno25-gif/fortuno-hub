@@ -7,6 +7,60 @@ function lines(values: string[]): PdfTextLine[] {
 }
 
 describe("leitor de fatura do Itaú", () => {
+  it("lê a prévia Business aberta com vencimento em quadro separado e rótulos intercalados", () => {
+    const source: PdfTextLine[] = [
+      {page:1,y:646,text:"ITAU EMPRESAS VISA vencimento",parts:[{x:29,text:"ITAU EMPRESAS VISA"},{x:367,text:"vencimento"}]},
+      {page:1,y:645,text:"pagamento R$"},
+      {page:1,y:641,text:"pagamento mínimo R$"},
+      {page:1,y:637,text:"total"},
+      {page:1,y:629,text:"fatura do cartão: limite total:"},
+      {page:1,y:624,text:"09/12/2026 20/12/2026 300.00",parts:[{x:29,text:"09/12/2026"},{x:394,text:"20/12/2026"},{x:466,text:"300.00"}]},
+      {page:1,y:618,text:"Aberta R$150.000,00"},
+      {page:1,y:428,text:"Total da fatura R$300,00"},
+      {page:1,y:287,text:"Lançamentos"},
+      {page:1,y:267,text:"PORTADOR EXEMPLO - FINAL 1234"},
+      {page:1,y:248,text:"Lançamentos nacionais"},
+      {page:1,y:213,text:"15/01 SERVIÇO MENSAL 11/12 R$100,00"},
+      {page:1,y:193,text:"Total de lançamentos nacionais R$100,00"},
+      {page:1,y:180,text:"Lançamentos internacionais"},
+      {page:2,y:775,text:"08/11 USD40,00 US$40,00 R$5,00 R$200,00",parts:[{x:34,text:"08/11"},{x:305,text:"USD40,00"},{x:375,text:"US$40,00"},{x:452,text:"R$5,00"},{x:531,text:"R$200,00"}]},
+      {page:2,y:773,text:"FORNECEDOR EXTERIOR",parts:[{x:79,text:"FORNECEDOR EXTERIOR"}]},
+      {page:2,y:749,text:"Total de lançamentos internacionais R$200,00"},
+    ];
+    const result = parseItauInvoice(source);
+    expect(result.dueDate).toBe("2026-12-20");
+    expect(result.items).toHaveLength(2);
+    expect(result.items[0]).toMatchObject({date:"2026-01-15",installment:"11/12",amount:100,cardLastDigits:"1234"});
+    expect(result.items[1]).toMatchObject({description:"FORNECEDOR EXTERIOR",amount:200});
+    expect(result.items.reduce((sum,item)=>sum+item.amount,0)).toBe(result.invoiceTotal);
+    expect(result.warnings).toEqual([expect.stringContaining("fatura aberta")]);
+  });
+
+  it("não usa uma data de outra coluna como vencimento nem afirma que falta a seção existente", () => {
+    const result = parseItauInvoice([
+      {page:1,y:646,text:"vencimento",parts:[{x:367,text:"vencimento"}]},
+      {page:1,y:624,text:"08/12/2026",parts:[{x:29,text:"08/12/2026"}]},
+      {page:1,y:287,text:"Lançamentos"},
+      {page:1,y:267,text:"08/12 COMPRA R$100,00"},
+    ]);
+    expect(result.dueDate).toBeNull();
+    expect(result.items).toEqual([]);
+    expect(result.warnings[0]).toContain("vencimento");
+    expect(result.warnings.some(warning=>warning.includes('seção "Lançamentos"'))).toBe(false);
+  });
+
+  it("preserva o cabeçalho compacto que reúne vários rótulos na mesma parte do PDF", () => {
+    const result = parseItauInvoice([
+      {page:1,y:680,text:"fatura do cartão: vencimento: data de fechamento:",parts:[{x:29,text:"fatura do cartão: vencimento: data de fechamento:"}]},
+      {page:1,y:660,text:"Fechada 10/01/2027 30 dezembro",parts:[{x:29,text:"Fechada"},{x:237,text:"10/01/2027"},{x:400,text:"30 dezembro"}]},
+      {page:1,y:640,text:"Total da fatura R$100,00"},
+      {page:1,y:620,text:"Lançamentos"},
+      {page:1,y:600,text:"20/12 COMPRA DO ANO ANTERIOR R$100,00"},
+    ]);
+    expect(result.dueDate).toBe("2027-01-10");
+    expect(result.items[0].date).toBe("2026-12-20");
+  });
+
   it("concilia créditos, remove um estorno integral e fecha o total líquido", () => {
     const source = lines([
       "ITAU EMPRESAS MASTERCARD BLACK - 0005.XXXX.XXXX.5801",

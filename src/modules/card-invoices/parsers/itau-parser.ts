@@ -62,15 +62,39 @@ function toIsoDate(day: number, month: number, year: number): string {
 
 function parseFullDate(value: string): string | null {
   const match = value.match(FULL_DATE);
-  return match ? toIsoDate(Number(match[1]), Number(match[2]), Number(match[3])) : null;
+  if (!match) return null;
+  const iso = toIsoDate(Number(match[1]), Number(match[2]), Number(match[3]));
+  const date = new Date(iso + "T12:00:00Z");
+  return Number.isFinite(+date) && date.toISOString().slice(0, 10) === iso ? iso : null;
 }
 
-function extractDueDate(lines: string[]): string | null {
-  for (let index = 0; index < lines.length; index += 1) {
-    if (!/\bvencimento\s*:/i.test(normalize(lines[index]))) continue;
-
-    for (let nearby = index; nearby <= Math.min(index + 2, lines.length - 1); nearby += 1) {
-      const date = parseFullDate(lines[nearby]);
+function extractDueDate(source: PdfTextLine[]): string | null {
+  for (let index = 0; index < source.length; index += 1) {
+    const header = source[index];
+    if (!/\bvencimento\b/i.test(normalize(header.text))) continue;
+    const label = header.parts?.find(part => /^(?:com\s+)?vencimento(?:\s+em)?\s*:?\s*(?:\d{1,2}\/\d{1,2}\/\d{4})?$/i.test(normalize(part.text)));
+    const nearbyLines: PdfTextLine[] = [];
+    // Business previews render the due date in a separate box, interleaved with
+    // payment/limit labels. Read its column, not an arbitrary adjacent date.
+    for (let nearby = index; nearby <= Math.min(index + 12, source.length - 1); nearby += 1) {
+      const line = source[nearby];
+      if (line.page !== header.page || header.y - line.y > 80) break;
+      if (nearby > index && /^(?:Resumo da fatura|Lancamentos|Saldo da fatura)\b/i.test(normalize(line.text))) break;
+      nearbyLines.push(line);
+    }
+    if (label) {
+      for (const line of nearbyLines) {
+        for (const part of line.parts ?? []) {
+          if (part.x < label.x - 25 || part.x > label.x + 110) continue;
+          const date = parseFullDate(part.text);
+          if (date) return date;
+        }
+      }
+      // Never fall across columns when the PDF provides positioning.
+      continue;
+    }
+    for (const line of nearbyLines) {
+      const date = parseFullDate(line.text);
       if (date) return date;
     }
   }
@@ -90,7 +114,10 @@ function extractClosingDate(lines: string[], dueDate: string | null): string | n
 
       const textDate = normalize(lines[nearby]).toLowerCase().match(/\b(\d{1,2})\s+(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/);
       if (textDate) {
-        return toIsoDate(Number(textDate[1]), MONTHS[textDate[2]], dueYear);
+        const day = Number(textDate[1]), month = MONTHS[textDate[2]];
+        // A January due date may refer to a December closing in the previous year.
+        const year = dueDate && (month > Number(dueDate.slice(5, 7)) || month === Number(dueDate.slice(5, 7)) && day > Number(dueDate.slice(8, 10))) ? dueYear - 1 : dueYear;
+        return toIsoDate(day, month, year);
       }
     }
   }
@@ -304,7 +331,7 @@ export function parseItauInvoice(source: PdfTextLine[]): ParsedInvoice {
 
   const lines = source.map((line) => line.text.replace(/\s+/g, " ").trim()).filter(Boolean);
   const warnings: string[] = [];
-  const dueDate = extractDueDate(lines);
+  const dueDate = extractDueDate(source);
   const closingDate = extractClosingDate(lines, dueDate);
   const invoiceTotal = extractInvoiceTotal(source);
   const movements: RawMovement[] = [];
@@ -378,7 +405,10 @@ export function parseItauInvoice(source: PdfTextLine[]): ParsedInvoice {
   }));
   const identifiedTotal = Number(items.reduce((sum, item) => sum + item.amount, 0).toFixed(2));
 
-  if (!foundMovements) {
+  if (!dueDate) {
+    warnings.push("O vencimento não foi identificado no cabeçalho da fatura do Itaú. Confira o PDF selecionado.");
+  }
+  if (!foundMovements && !lines.some(line => /^Lancamentos$/i.test(normalize(line)))) {
     warnings.push('A seção "Lançamentos" não foi localizada no PDF do Itaú.');
   }
   if (!closingDate) {
@@ -386,6 +416,9 @@ export function parseItauInvoice(source: PdfTextLine[]): ParsedInvoice {
   }
   if (!items.length) {
     warnings.push("Nenhum lançamento exportável foi identificado no layout do Itaú.");
+  }
+  if (items.length && lines.some(line => /^Aberta\b/i.test(normalize(line)))) {
+    warnings.push("Este PDF é uma prévia de fatura aberta. Os valores podem mudar até o fechamento; confira a fatura antes de enviar os lançamentos.");
   }
   if (invoiceTotal === null) {
     warnings.push("O valor total não foi identificado automaticamente na fatura do Itaú.");

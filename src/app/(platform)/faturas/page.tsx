@@ -149,6 +149,13 @@ export default function FaturasPage() {
 
   const [view, setView] = useState<"upload" | "review">("upload");
   const [processing, setProcessing] = useState(false);
+  const [readError, setReadError] = useState("");
+  const readErrorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!readError) return;
+    readErrorRef.current?.scrollIntoView({block:"nearest",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
+    readErrorRef.current?.focus({preventScroll:true});
+  }, [readError]);
   const [clientId, setClientId] = useState<string | null>(null);
   useUsageClient(clientId);
   const [clients, setClients] = useState<ClientOption[]>([]);
@@ -563,8 +570,12 @@ export default function FaturasPage() {
   }, [items, search, showOnlyUncategorized, useLineAccounts]);
 
   async function processInvoice() {
-    if (!clientId || !files.length || !bank) return;
+    if (!clientId || !files.length || !bank) {
+      setReadError("Selecione o cliente, o banco e o arquivo da fatura para iniciar a leitura.");
+      return;
+    }
     setProcessing(true);
+    setReadError("");
     setParseWarnings([]);
     try {
       const parsed = await parseCardInvoiceFiles(files, bank, password);
@@ -620,7 +631,9 @@ export default function FaturasPage() {
       setView("review");
       notifications.show({ color: "green", title: "Fatura lida", message: `${exportableItems.length} lançamentos reais identificados.` });
     } catch (error) {
-      notifications.show({ color: "red", title: "Não foi possível ler a fatura", message: error instanceof Error ? error.message : "Erro desconhecido." });
+      const message = error instanceof Error ? error.message : "Não foi possível concluir a leitura. Tente novamente.";
+      setReadError(message);
+      notifications.show({ color: "red", title: "Não foi possível ler a fatura", message });
     } finally {
       setProcessing(false);
     }
@@ -629,6 +642,7 @@ export default function FaturasPage() {
   function resetPage() {
     setView("upload");
     setProcessing(false);
+    setReadError("");
     setClientId(null);
     setBank("Banco Inter");
     setParseWarnings([]);
@@ -1292,9 +1306,10 @@ export default function FaturasPage() {
                 onClick={processInvoice}
                 rightSection={<IconChevronRight size={18} />}
               >
-                Ler e diagnosticar fatura
+                {processing ? "Lendo e diagnosticando fatura…" : "Ler e diagnosticar fatura"}
               </Button>
             </Group>
+
 
             <Stack gap="sm">
               <Text fw={700}>Cobertura dos leitores de fatura</Text>

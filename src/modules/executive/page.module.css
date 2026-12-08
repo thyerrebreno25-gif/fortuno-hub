@@ -31,6 +31,3 @@
 :global(html[data-appearance="christmas"]) .footer{border-color:#3a5140}
 :global(html[data-appearance="christmas"]) .tv,:global(html[data-appearance="christmas"]) .root:fullscreen{background:radial-gradient(ellipse at 90% 0,#42634540,transparent 60%),#101e18}
 @media(max-width:1500px){.root :global(.fortuno-christmas-greeting-tv)>span,.root :global(.fortuno-christmas-greeting-tv)>.fortuno-holly{display:none}.root :global(.fortuno-christmas-greeting-tv) .fortuno-santa{width:48px;height:54px}}
-
-/* The TV surface has its own lights: fullscreen sits above the global decoration. */
-:global(html[data-appearance="christmas"]) .root:before{content:'';position:absolute;inset:0 0 auto;height:15px;pointer-events:none;border-top:1px solid #6b7850;border-radius:inherit;background-image:radial-gradient(ellipse 4px 6px at 12px 5px,#dfc484 90%,transparent),radial-gradient(ellipse 4px 6px at 50px 5px,#bb6660 90%,transparent),radial-gradient(ellipse 4px 6px at 88px 5px,#86b58e 90%,transparent);background-size:114px 15px;background-repeat:repeat-x;opacity:.85}

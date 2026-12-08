@@ -11,7 +11,7 @@ export function HubAppearanceProvider({children}:{children:ReactNode}){
  const appearance=useSyncExternalStore(subscribe,read,()=> 'light' as HubAppearance);
  const {setColorScheme}=useMantineColorScheme();
  useEffect(()=>{if(appearance!==read())return;document.documentElement.dataset.appearance=appearance;document.documentElement.dataset.theme=appearance==='light'?'light':'dark';setColorScheme(appearance==='light'?'light':'dark');},[appearance,setColorScheme]);
- return <Appearance.Provider value={appearance}>{appearance==='christmas'&&<div className="fortuno-christmas-lights" aria-hidden="true">{Array.from({length:32},(_,i)=><span key={i} style={{animationDelay:`${i%4}s`}}/>)}</div>}{children}</Appearance.Provider>;
+ return <Appearance.Provider value={appearance}>{children}</Appearance.Provider>;
 }
 export function ThemePicker(){
  const current=useContext(Appearance),{setColorScheme}=useMantineColorScheme();
