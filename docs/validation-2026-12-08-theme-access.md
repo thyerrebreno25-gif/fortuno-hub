@@ -19,4 +19,4 @@ Prévia local: http://127.0.0.1:3012/validation-08-12 (dados demonstrativos; sem
 - [x] Visão da TV em 1920×1080: cabeçalho decorativo e indicadores legíveis; viewport de teste restaurado.
 - [x] 75 testes distintos aprovados entre os relatórios visual-tests e access-tests (perfis, APIs, carteira, competência, avisos, estimativas e painel).
 
-Publicação deste novo lote: pendente da validação visual. A migração de avisos está preparada, mas não foi executada na produção durante a prévia.
+Publicação deste lote autorizada pelo usuário em 08/12/2026, após a validação visual. A migração de avisos é aplicada pelo bootstrap da implantação; não foi executada na produção durante a prévia.
