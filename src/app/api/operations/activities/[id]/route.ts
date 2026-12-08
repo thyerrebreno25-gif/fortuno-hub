@@ -1,3 +1,4 @@
+import {blockOperationActivities} from "@/modules/operations/block-server";
 import {reconciliation} from "@/modules/operations/routine-policy";
 import {cancelDisregardNotices} from "@/modules/operations/disregard-cancel";
 import {editOperationActivity} from "@/modules/operations/activity-edit-server";
@@ -154,8 +155,9 @@ export async function PATCH(request: Request, context: Context) {
       catch(error){return NextResponse.json({error:error instanceof OperationTimerError?error.message:"Não foi possível solicitar aprovação."},{status:error instanceof OperationTimerError?error.status:500});}
     }
     if(!["OPEN","BLOCKED"].includes(status))return NextResponse.json({error:"Use os controles de cronômetro ou conclusão para alterar essa situação."},{status:400});
-    if (status === "BLOCKED" && !reason) {
-      return NextResponse.json({ error: "Informe a justificativa." }, { status: 400 });
+    if(status==='BLOCKED'){
+      try{await blockOperationActivities(member,[{id,updatedAt:current.updatedAt.toISOString()}],reason);return NextResponse.json({activity:await prisma.operationActivity.findUnique({where:{id},include:activityInclude})});}
+      catch(error){return NextResponse.json({error:error instanceof OperationTimerError?error.message:'Não foi possível salvar o impedimento e seu histórico.'},{status:error instanceof OperationTimerError?error.status:500});}
     }
     await prisma.operationActivity.update({
       where: { id },

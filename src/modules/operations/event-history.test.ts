@@ -1,0 +1,5 @@
+import {expect,it} from 'vitest';
+import {activityEventReason,blockedActivityMessage} from './event-history';
+it('shows the reason stored in older impediment metadata without changing the record',()=>{const event={type:'BLOCKED',message:'Operador alterou o status para BLOCKED.',metadata:{reason:'Aguardando retorno do cliente'}};expect(activityEventReason(event)).toBe('Aguardando retorno do cliente');expect(event.message).toBe('Operador alterou o status para BLOCKED.');});
+it('records a readable reason for individual and batch impediments and avoids displaying it twice',()=>{for(const batch of [false,true]){const message=blockedActivityMessage('Operador','  Falta de acesso  ',batch);expect(message).toContain('Justificativa: Falta de acesso');expect(activityEventReason({type:'BLOCKED',message,metadata:{reason:'Falta de acesso'}})).toBeNull();}});
+it('does not attribute an unrelated or malformed reason to an impediment',()=>{for(const event of [{type:'BLOCKED',metadata:null},{type:'BLOCKED',metadata:{reason:42}},{type:'COMPLETED',metadata:{reason:'outro'}}])expect(activityEventReason(event)).toBeNull();});

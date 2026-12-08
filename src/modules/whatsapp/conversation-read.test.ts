@@ -21,3 +21,7 @@ it("includes previous resolved calls only for the same exact contact or group an
  const result=await readWhatsAppConversation("current","org");expect(result?.messages.map(message=>message.id)).toEqual(["old","new"]);expect(result?.messages[0]).toMatchObject({sourceTicketId:"closed",attachments:[{id:"file"}]});expect(result?.previousTicketCount).toBe(1);
  const sql=m.query.mock.calls[0][0].sql;expect(sql).toContain('h."senderEmail"=t."senderEmail"');expect(sql).toContain("h.status::text='RESOLVED'");expect(sql).not.toContain('h."createdAt"<=t."createdAt"');expect(sql).toContain('h."isSpam"=false');expect(sql).toContain('JOIN thread_tickets t ON t.id=m."ticketId"');expect(sql).not.toContain('h."clientId"=t."clientId"');
 });
+
+it('opens an anchored history page including the search result through the same account-scoped cursor',async()=>{
+ await readWhatsAppConversation('t','org','found-message',undefined,true);const query=m.query.mock.calls[0][0];expect(query.sql).toContain('AND m.id=');expect(query.values).toContain('found-message');expect(query.values).toContain(true);expect(query.sql).toContain('JOIN thread_tickets');expect(query.sql).toContain('LIMIT 51');
+});

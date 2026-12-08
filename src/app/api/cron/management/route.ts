@@ -1,3 +1,5 @@
+import {processObligationDiscovery} from "@/modules/obligations/history";
+import {processObligationNotices} from "@/modules/obligations/notices";
 import {prisma} from "@/lib/prisma";
 import {processScheduledBroadcasts} from "@/modules/whatsapp/broadcast-schedule-worker";
 import {processDailyOperatorReports} from "@/modules/management/operator-report-delivery";
@@ -37,11 +39,12 @@ export async function POST(request: Request) {
     runBackgroundMaintenance(async () => {
       const results = await Promise.allSettled([
         processDailyActivities(),
+        processObligationNotices(),
         syncConnectedFathom(),
         runNotionClientSync(),
         scheduleConnectedHistory(),
         (async () => { await scheduleConnectedDirectories(); await processDirectorySync(); })(),
-        runScheduledManagementSync(),
+        (async()=>{await runScheduledManagementSync();await processObligationDiscovery();})(),
         syncCalendarEvents(),
       ]);
       if (results.some(result => result.status === "rejected")) {

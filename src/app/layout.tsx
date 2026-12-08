@@ -54,7 +54,7 @@ export default function RootLayout({
 
       <body>
         <RecoveryLanding/>
-        <Providers>{children}</Providers>
+        <Providers preview={process.env.NODE_ENV === 'development' && process.env.FORTUNO_PREVIEW === '1'}>{children}</Providers>
       </body>
     </html>
   );

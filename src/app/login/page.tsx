@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { FortunoWordmark } from "@/components/fortuno-brand";
+import {LoginCampaignCarousel} from "@/modules/campaigns/login-campaign";
+import {ThemePicker} from "@/modules/appearance/theme";
 import Link from "next/link";
 /* eslint-disable react-hooks/set-state-in-effect */
 import {PROFILE_HINT_KEY,REMEMBER_HINT_KEY,parseLoginHint,loginDay,type LoginProfileHint} from "@/modules/profile/remembered-login";
@@ -57,41 +58,11 @@ export default function LoginPage() {
   return (
     <main className={styles.page}>
       <section className={styles.brandPanel}>
-        <div className={styles.backgroundGrid} />
-        <div className={styles.backgroundGlow} />
-        <div className={styles.decorativeCircles} />
-
-        <div className={styles.brandContent}>
-          <div className={styles.fortunoBrand}><FortunoWordmark className={styles.brandWordmark}/></div>
-
-
-          <div className={styles.securityStatus}>
-            <div className={styles.shieldIcon}>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M12 2.5 20 5.8v5.4c0 5.1-3.2 8.7-8 10.3-4.8-1.6-8-5.2-8-10.3V5.8L12 2.5Z"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                />
-
-                <path
-                  d="m8.5 12 2.2 2.2 4.8-5"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </div>
-
-            <span>Ambiente seguro e monitorado</span>
-          </div>
-        </div>
+        <LoginCampaignCarousel/>
       </section>
 
       <section className={styles.loginSide}>
+        <div style={{position:"absolute",right:24,top:24,zIndex:5}}><ThemePicker/></div>
         <div className={styles.loginCard}>
           <header className={styles.convertNowHeader}>
             <div className={styles.convertNowLogo}>

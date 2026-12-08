@@ -1547,3 +1547,5 @@
  .whatsappShell .topbar { flex: 0 0 48px; min-height: 48px; padding: 0 16px; }
  .content.whatsappContent { padding: 0; flex: 1; min-height: 0; display: flex; overflow: hidden; }
 }
+
+:global(html[data-appearance="christmas"]) .app{--sidebar-background:#0d251e;--primary:#bb414a;--primary-dark:#a12c38;--background:#10241f;--card:#18352d;--text:#f3ecdf;--muted:#b1c8ba;--border:#355247}

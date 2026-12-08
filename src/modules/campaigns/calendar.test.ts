@@ -1,0 +1,4 @@
+import {expect,it} from 'vitest';
+import {campaignsForDate,monthlyCampaigns} from './calendar';
+it('has twelve monthly campaigns and changes on the first day in Brasília',()=>{expect(monthlyCampaigns).toHaveLength(12);expect(campaignsForDate(new Date('2027-02-01T02:59:00Z'))[0].label).toBe('Janeiro Branco');expect(campaignsForDate(new Date('2027-02-01T03:00:00Z'))[0].label).toBe('Fevereiro Roxo');});
+it('keeps December awareness available alongside Christmas and New Year messages from Fortuno',()=>{const natal=campaignsForDate(new Date('2026-12-24T15:00Z')),ano=campaignsForDate(new Date('2026-12-28T15:00Z'));expect(natal[0].festive).toBe('CHRISTMAS');expect(ano[0].festive).toBe('NEW_YEAR');expect(natal.some(row=>row.id==='DEC')).toBe(true);for(const row of [...natal,...ano])expect(row.subtitle).toContain('Fortuno');});

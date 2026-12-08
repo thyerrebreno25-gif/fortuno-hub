@@ -175,6 +175,9 @@ const icons = {
 };
 
 const menuItems: MenuItem[] = [
+  {label:"Painel do colaborador",href:"/colaboradores",moduleCode:"OPERATIONS",icon:icons.users,group:"Visão geral"},
+  {label:"Impostos, folha e benefícios",href:"/obrigacoes",moduleCode:"OPERATIONS",icon:icons.document,group:"Operações"},
+  {label:"Campanhas e comunicados",href:"/campanhas",moduleCode:"SETTINGS",icon:icons.document,group:"Administração"},
   { label: "Painel gerencial", href: "/painel-gerencial", moduleCode: "MANAGEMENT", icon: icons.report, group: "Visão geral" },
   { label: "Gestão", href: "/gestao", moduleCode: "MANAGEMENT", icon: icons.dashboard, group: "Visão geral" },
   { label: "Gestão de tarefas", href: "/operacoes", moduleCode: "OPERATIONS", icon: icons.operations, group: "Operações" },

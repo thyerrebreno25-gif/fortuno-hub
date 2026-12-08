@@ -151,3 +151,20 @@ it("denies a fresh manual Daily postponement after the automatic extension",asyn
  await expect(saveAction(member,"m",{title:action.title,responsibleId:"b",dueAt:"2026-12-01T18:00:00Z",revision:1},"task")).rejects.toThrow("única prorrogação");
  expect(mocks.tx.meetingActionItem.updateMany).not.toHaveBeenCalled();
 });
+
+it('updates the selected and following scheduled occurrences atomically while preserving their notes and individual participants',async()=>{
+ const current={...meeting,creationKey:'32e14280-3ca3-4fa0-9570-d1ea374f914e',recurrenceData:{frequency:'DAILY'},responsibleId:'a',notes:'Notas da reunião atual',externalEmails:[],generateMeet:false,fathomEnabled:false};
+ const next={...current,id:'future',startsAt:new Date(+current.startsAt+86400000),endsAt:new Date(+current.endsAt+86400000),notes:'Notas próprias da próxima reunião',participants:[{userId:'a'},{userId:'b'},{userId:'c'}]};
+ const state=new Map([[current.id,current],[next.id,next]]);mocks.find.mockResolvedValue(current);mocks.members.mockResolvedValue(3);mocks.tx.teamMeeting.findMany.mockResolvedValue([current,next]);
+ mocks.tx.teamMeeting.findUniqueOrThrow.mockImplementation(async({where})=>state.get(where.id));
+ mocks.tx.teamMeeting.updateMany.mockImplementation(async({where,data})=>{const row=state.get(where.id)!;state.set(where.id,{...row,...data,revision:row.revision+1});return {count:1};});
+ const result=await saveMeeting({...member,role:'MASTER'},{...current,title:'Daily atualizada',startsAt:current.startsAt.toISOString(),endsAt:current.endsAt.toISOString(),participantIds:['a','b','d'],revision:1,editScope:'following'},current.id);
+ expect(result).toMatchObject({updatedCount:2});expect(state.get('future')).toMatchObject({title:'Daily atualizada',notes:'Notas próprias da próxima reunião',startsAt:next.startsAt});
+ expect(mocks.tx.meetingParticipant.createMany.mock.calls.flatMap(call=>call[0].data)).toEqual(expect.arrayContaining([{meetingId:'future',userId:'c'},{meetingId:'future',userId:'d'}]));
+ expect(mocks.tx.teamMeeting.updateMany.mock.calls.map(call=>call[0].where.id).sort()).toEqual(['future','m']);
+});
+it('does not apply a series edit when the current revision changed',async()=>{
+ const current={...meeting,creationKey:'32e14280-3ca3-4fa0-9570-d1ea374f914e',recurrenceData:{frequency:'DAILY'},notes:''};mocks.find.mockResolvedValue(current);mocks.tx.teamMeeting.findMany.mockResolvedValue([{...current,revision:2}]);
+ await expect(saveMeeting(member,{...current,startsAt:current.startsAt.toISOString(),endsAt:current.endsAt.toISOString(),participantIds:['a','b'],revision:1,editScope:'following'},current.id)).rejects.toMatchObject({status:409});
+ expect(mocks.tx.teamMeeting.updateMany).not.toHaveBeenCalled();
+});

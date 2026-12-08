@@ -46,10 +46,10 @@ export async function GET(_request: Request, context: Context) {
 
   const [permission,account]=await Promise.all([getWhatsAppPermission(member.organizationId,member.role),currentWhatsAppAccount(member.organizationId)]);
   if(!permission.canView||member.role==="CLIENT")return NextResponse.json({error:"Sem permissão."},{status:403});
-  const {id}=await context.params,beforeId=new URL(_request.url).searchParams.get("before")||undefined;
+  const {id}=await context.params,params=new URL(_request.url).searchParams,aroundId=params.get("around")||undefined,beforeId=params.get("before")||aroundId;
   if(id.length>100||(beforeId?.length||0)>100)return NextResponse.json({error:"Conversa inválida."},{status:400});
   try{
-    const ticket=await readWhatsAppConversation(id,member.organizationId,beforeId,account);
+    const ticket=await readWhatsAppConversation(id,member.organizationId,beforeId,account,Boolean(aroundId));
     if(ticket && !beforeId && account.connection){
       const needsName=!isContactName(ticket.senderName||ticket.subject);
       const needsCallRepair=ticket.messages.some(message=>message.textBody==="[Mensagem sem texto]");

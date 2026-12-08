@@ -18,7 +18,7 @@ import {ForwardMessage} from "./forward-message";
 import type {MessageMutation} from "./message-edit";
 import {MessageActions} from "./message-actions";
 import {ImageZoomViewer} from "./image-zoom-viewer";
-import {ConversationSearch,type ConversationSearchResult} from "./conversation-search";
+import {ConversationSearch,type ConversationSearchResult,type ConversationSearchLoader} from "./conversation-search";
 import { mediaKind } from "./media";
 import styles from "@/app/(platform)/whatsapp/whatsapp.module.css";
 type Attachment = { id: string; name: string; mimeType: string | null };
@@ -40,9 +40,22 @@ function AttachmentPreview({ conversationId, attachment, message, transcript }: 
     <Button component="a" href={src} target="_blank" rel="noreferrer" size="compact-xs" variant="subtle" color="gray" leftSection={<IconDownload size={13} />}>{kind === "file" ? attachment.name : kind === "audio" ? "Baixar áudio" : kind === "video" ? "Baixar vídeo" : "Baixar imagem"}</Button>
   </div>;
 }
-export const ChatMessages = memo(function ChatMessages({ group=false,conversationId, messages, senderName, hasOlder, loadingOlder, onLoadOlder, onRead, onUnread, canReact, onReaction, canReply, onReply, onChanged, clientId, clientName,searchOpened=false,onCloseSearch=()=>{} }: { searchOpened?:boolean;onCloseSearch?:()=>void;group?:boolean;conversationId: string; messages: Message[]; senderName: string;clientId?:string|null;clientName?:string|null; hasOlder?: boolean; loadingOlder?: boolean; onLoadOlder?: () => void; onUnread?:(conversationId:string,messageId:string)=>void; onRead?: (id: string, messageId: string, sourceTicketId?:string) => void; canReact?:boolean;onReaction?:(conversationId:string,messageId:string,reaction:MessageReaction)=>void;onChanged?:(update?:MessageMutation)=>void;canReply?:boolean;onReply?:(conversationId:string,quote:QuotedMessage)=>void }) {
+export const ChatMessages = memo(function ChatMessages({ group=false,conversationId, messages:liveMessages, senderName, hasOlder, loadingOlder, onLoadOlder, onRead, onUnread, canReact, onReaction, canReply, onReply, onChanged, clientId, clientName,searchOpened=false,onCloseSearch=()=>{},searchMessages,loadHistoryPage }: { searchMessages?:ConversationSearchLoader;loadHistoryPage?:(cursor:{around?:string;before?:string},signal:AbortSignal)=>Promise<{messages:Message[];hasOlderMessages:boolean}>;searchOpened?:boolean;onCloseSearch?:()=>void;group?:boolean;conversationId: string; messages: Message[]; senderName: string;clientId?:string|null;clientName?:string|null; hasOlder?: boolean; loadingOlder?: boolean; onLoadOlder?: () => void; onUnread?:(conversationId:string,messageId:string)=>void; onRead?: (id: string, messageId: string, sourceTicketId?:string) => void; canReact?:boolean;onReaction?:(conversationId:string,messageId:string,reaction:MessageReaction)=>void;onChanged?:(update?:MessageMutation)=>void;canReply?:boolean;onReply?:(conversationId:string,quote:QuotedMessage)=>void }) {
   const viewport = useRef<HTMLDivElement>(null), content = useRef<HTMLDivElement>(null);
   const sticky = useRef(true), previous = useRef({ conversationId: "", lastId: "" });
+  const [anchor,setAnchor]=useState<{conversationId:string;messages:Message[];hasOlder:boolean;targetId:string}|null>(null),[jumpBusy,setJumpBusy]=useState(false),[jumpError,setJumpError]=useState('');
+  const anchored=anchor?.conversationId===conversationId?anchor:null,messages=anchored?.messages||liveMessages;
+  const jumpRequest=useRef<AbortController|null>(null);
+  useEffect(()=>()=>jumpRequest.current?.abort(),[conversationId]);
+  useLayoutEffect(()=>{if(!anchored)return;const node=viewport.current?.querySelector<HTMLElement>('[data-message-id="'+CSS.escape(anchored.targetId)+'"]');if(node){sticky.current=false;node.scrollIntoView({block:'center'});}},[anchored]);
+  async function jumpToMessage(result:ConversationSearchResult){
+   jumpRequest.current?.abort();const controller=new AbortController();jumpRequest.current=controller;setJumpBusy(true);setJumpError('');sticky.current=false;
+   try{const body=loadHistoryPage?{ticket:await loadHistoryPage({around:result.id},controller.signal)}:await fetch('/api/whatsapp/'+conversationId+'?around='+encodeURIComponent(result.id),{cache:'no-store',signal:controller.signal}).then(async response=>{const body=await response.json();if(!response.ok)throw Error(body.error);return body;});if(!body.ticket.messages.some((row:Message)=>row.id===result.id))throw Error('A mensagem não está mais disponível.');if(!controller.signal.aborted){setAnchor({conversationId,messages:body.ticket.messages,hasOlder:body.ticket.hasOlderMessages,targetId:result.id});setHighlightId(result.id);}}
+   catch(error){if(!controller.signal.aborted)setJumpError(error instanceof Error?error.message:'Não foi possível ir até a mensagem.');}finally{if(!controller.signal.aborted)setJumpBusy(false);}
+  }
+  async function loadAnchorOlder(){if(!anchored||jumpBusy)return;setJumpBusy(true);setJumpError('');const controller=new AbortController();jumpRequest.current?.abort();jumpRequest.current=controller;try{const body=loadHistoryPage?{ticket:await loadHistoryPage({before:anchored.messages[0].id},controller.signal)}:await fetch('/api/whatsapp/'+conversationId+'?before='+encodeURIComponent(anchored.messages[0].id),{cache:'no-store',signal:controller.signal}).then(async response=>{const body=await response.json();if(!response.ok)throw Error(body.error);return body;});if(!controller.signal.aborted)setAnchor({...anchored,messages:[...body.ticket.messages,...anchored.messages],hasOlder:body.ticket.hasOlderMessages});}catch(error){if(!controller.signal.aborted)setJumpError(error instanceof Error?error.message:'Falha ao carregar histórico.');}finally{if(!controller.signal.aborted)setJumpBusy(false);}}
+
+
   const [mentionNames,setMentionNames]=useState<{id:string;targets:DisplayMentionTarget[]}>({id:"",targets:[]});
   const numericMentions=group&&messages.some(message=>hasNumericMention(displayMentions(message.textBody||"",message.mentionTargets)));
   useEffect(()=>{if(!numericMentions)return;const controller=new AbortController();void fetch('/api/whatsapp/'+encodeURIComponent(conversationId)+'/info?members=1',{cache:'no-store',signal:controller.signal}).then(response=>response.ok?response.json():null).then(body=>{if(!controller.signal.aborted)setMentionNames({id:conversationId,targets:displayMentionTargets(body?.profile?.participants)});}).catch(()=>{});return()=>controller.abort();},[conversationId,numericMentions]);
@@ -72,34 +85,34 @@ export const ChatMessages = memo(function ChatMessages({ group=false,conversatio
     previous.current = { conversationId, lastId: last?.id || "" };
     if (!switched && !changed) return;
     const frame = requestAnimationFrame(() => {
-      if (switched || sticky.current || last?.direction === "OUTBOUND" && last.id.startsWith("pending:")) {
+      if (!anchored && (switched || sticky.current || last?.direction === "OUTBOUND" && last.id.startsWith("pending:"))) {
         sticky.current = true; if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight; setHasNew(false);
       } else setHasNew(true);
     });
     return () => cancelAnimationFrame(frame);
-  }, [conversationId, last?.id, last?.direction]);
+  }, [conversationId, last?.id, last?.direction, anchored]);
   useEffect(() => {
-    const observer = new ResizeObserver(() => { if (sticky.current && viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight; });
+    const observer = new ResizeObserver(() => { if (!anchored && sticky.current && viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight; });
     if (content.current) observer.observe(content.current);
     return () => observer.disconnect();
-  }, []);
+  }, [anchored]);
   useEffect(() => {
-    const visibleRead = () => { const el = viewport.current; if (lastConfirmed?.id && el && document.visibilityState === "visible" && el.scrollHeight - el.scrollTop - el.clientHeight < 90) onRead?.(conversationId, lastConfirmed.id, lastConfirmed.sourceTicketId); };
+    const visibleRead = () => { if(anchored)return;const el = viewport.current; if (lastConfirmed?.id && el && document.visibilityState === "visible" && el.scrollHeight - el.scrollTop - el.clientHeight < 90) onRead?.(conversationId, lastConfirmed.id, lastConfirmed.sourceTicketId); };
     const timer = setTimeout(visibleRead, 700);
     const el = viewport.current;
     el?.addEventListener("scroll", visibleRead, { passive: true });
     document.addEventListener("visibilitychange", visibleRead);
     window.addEventListener("focus", visibleRead);
     return () => { clearTimeout(timer); el?.removeEventListener("scroll", visibleRead); document.removeEventListener("visibilitychange", visibleRead); window.removeEventListener("focus", visibleRead); };
-  }, [conversationId, lastConfirmed?.id, lastConfirmed?.sourceTicketId, onRead]);
-  return <div className={styles.messagesFrame}>
+  }, [conversationId, lastConfirmed?.id, lastConfirmed?.sourceTicketId, onRead, anchored]);
+  return <div className={styles.messagesFrame}>{(anchored||jumpBusy)&&<Group justify="space-between" p="xs"><Text size="sm">{jumpBusy?"Localizando mensagem…":"Histórico na data pesquisada"}</Text><Button size="xs" variant="light" onClick={()=>{jumpRequest.current?.abort();setAnchor(null);setJumpBusy(false);setJumpError('');sticky.current=true;}}>Voltar às mensagens recentes</Button></Group>}{jumpError&&<Alert color="red" withCloseButton onClose={()=>setJumpError('')}>{jumpError}</Alert>}
     <div ref={viewport} className={styles.messages} role="log" aria-label="Mensagens da conversa" data-conversation-id={conversationId} onScroll={() => { const el = viewport.current; if (!el) return; sticky.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90; if (sticky.current) setHasNew(false); }}>
-      <div ref={content}>{hasOlder && <Group justify="center" py="sm"><Button variant="light" size="xs" loading={loadingOlder} onClick={() => { sticky.current = false; if (viewport.current) prepend.current = {id:conversationId,top:viewport.current.scrollTop,height:viewport.current.scrollHeight}; onLoadOlder?.(); }}>Carregar mensagens anteriores</Button></Group>}{messages.map((message,index)=><Fragment key={message.id}>{message.sourceTicketId&&message.sourceTicketId!==messages[index-1]?.sourceTicketId&&message.sourceTicketId!==conversationId&&<Group justify="center" py="sm"><Text size="xs" c="dimmed">Histórico de atendimento anterior</Text></Group>}<MessageBubble mentionAliases={mentionAliases} message={message} conversationId={conversationId} senderName={senderName} onUnread={onUnread} canReact={canReact} onReaction={onReaction} canReply={canReply} onReply={onReply} onOpenOriginal={openOriginal} clientId={clientId} clientName={clientName} onChanged={onChanged} highlighted={message.id===highlightId}/></Fragment>)}</div>
+      <div ref={content}>{(anchored?anchored.hasOlder:hasOlder) && <Group justify="center" py="sm"><Button variant="light" size="xs" loading={anchored?jumpBusy:loadingOlder} onClick={() => { sticky.current = false; if (viewport.current) prepend.current = {id:conversationId,top:viewport.current.scrollTop,height:viewport.current.scrollHeight}; if(anchored)void loadAnchorOlder();else onLoadOlder?.(); }}>Carregar mensagens anteriores</Button></Group>}{messages.map((message,index)=><Fragment key={message.id}>{message.sourceTicketId&&message.sourceTicketId!==messages[index-1]?.sourceTicketId&&message.sourceTicketId!==conversationId&&<Group justify="center" py="sm"><Text size="xs" c="dimmed">Histórico de atendimento anterior</Text></Group>}<MessageBubble mentionAliases={mentionAliases} message={message} conversationId={conversationId} senderName={senderName} onUnread={onUnread} canReact={canReact} onReaction={onReaction} canReply={canReply} onReply={onReply} onOpenOriginal={openOriginal} clientId={clientId} clientName={clientName} onChanged={onChanged} highlighted={message.id===highlightId}/></Fragment>)}</div>
     </div>
-    <ConversationSearch key={conversationId} conversationId={conversationId} opened={searchOpened} onClose={onCloseSearch} onSelect={(result:ConversationSearchResult)=>{
+    <ConversationSearch searchMessages={searchMessages} key={conversationId} conversationId={conversationId} opened={searchOpened} onClose={onCloseSearch} onSelect={(result:ConversationSearchResult)=>{
       const node=viewport.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(result.id)}"]`);
       if(node){sticky.current=false;node.scrollIntoView({block:"center",behavior:"smooth"});setHighlightId(result.id);}
-      else {reviewRequest.current?.abort();setReview({loading:false,quote:{id:result.id,sourceTicketId:result.sourceTicketId,fromName:result.fromName,textBody:result.textBody,receivedAt:result.receivedAt,attachmentName:result.attachments[0]?.name||null},message:result});}
+      else {void jumpToMessage(result);}
     }}/>
     <Modal opened={Boolean(review)} onClose={()=>{reviewRequest.current?.abort();setReview(null);}} title="Mensagem original" size="lg" centered><Stack>{review?.loading?<FortunoLoading withinPanel variant="panel" label="Carregando"/>:<>{review?.error&&<Alert color="orange">{review.error}</Alert>}{review?.message?<><Group justify="space-between"><Text fw={750}>{review.message.fromName||"Mensagem original"}</Text><Text size="xs" c="dimmed">{messageTime.format(new Date(review.message.receivedAt))}</Text></Group><Text style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{displayMentions(review.message.textBody||"",mentionAliases)}</Text>{review.message.attachments.map(attachment=><AttachmentPreview key={attachment.id} conversationId={review.message!.sourceTicketId} attachment={attachment} message={review.message!.textBody||""}/>)}</>:review&&<QuotedMessagePreview quote={review.quote}/>}</>}</Stack></Modal>
     {hasNew && <Button className={styles.newMessages} size="xs" radius="xl" leftSection={<IconArrowDown size={14} />} onClick={() => { sticky.current = true; if (viewport.current) viewport.current.scrollTo({ top: viewport.current.scrollHeight, behavior: "smooth" }); setHasNew(false); }}>Novas mensagens</Button>}

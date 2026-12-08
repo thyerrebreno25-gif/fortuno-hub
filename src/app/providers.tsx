@@ -1,5 +1,7 @@
 "use client";
 
+import {HubAppearanceProvider} from "@/modules/appearance/theme";
+import "@/modules/appearance/christmas.css";
 import { useState, type ReactNode } from "react";
 import {
   MantineProvider,
@@ -62,8 +64,10 @@ const colorSchemeManager = localStorageColorSchemeManager({
 
 export default function Providers({
   children,
+  preview = false,
 }: {
   children: ReactNode;
+  preview?: boolean;
 }) {
   const [queryClient] = useState(
     () =>
@@ -89,11 +93,11 @@ export default function Providers({
         defaultColorScheme="light"
         colorSchemeManager={colorSchemeManager}
       >
-        <ModalsProvider>
-          <NotificationPreferencesProvider><NotificationToasts/>
+        <HubAppearanceProvider><ModalsProvider>
+          {preview ? children : <NotificationPreferencesProvider><NotificationToasts/>
           {children}
-          </NotificationPreferencesProvider>
-        </ModalsProvider>
+          </NotificationPreferencesProvider>}
+        </ModalsProvider></HubAppearanceProvider>
       </MantineProvider>
     </QueryClientProvider>
   );

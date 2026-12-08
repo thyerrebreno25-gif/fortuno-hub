@@ -16,7 +16,7 @@ export type ConversationSnapshot={
 };
 export class ConversationCursorError extends Error {}
 type Account=Awaited<ReturnType<typeof currentWhatsAppAccount>>;
-export async function readWhatsAppConversation(id:string,organizationId:string,beforeId?:string,knownAccount?:Account){
+export async function readWhatsAppConversation(id:string,organizationId:string,beforeId?:string,knownAccount?:Account,includeCursor=false){
   const account=knownAccount||await currentWhatsAppAccount(organizationId);
   if(!account.recipient||!account.connection?.phone)return null;
   const phone=account.connection.phone,recipient=account.recipient;
@@ -45,7 +45,7 @@ export async function readWhatsAppConversation(id:string,organizationId:string,b
     ), message_page AS (
       SELECT m.* FROM "ServiceMessage" m JOIN thread_tickets t ON t.id=m."ticketId"
       WHERE (m."providerMetadata"->>'accountPhone'=${phone} OR m."externalMessageId" LIKE ${`uazapi:${phone}:%`})
-        AND (${beforeId||null}::text IS NULL OR (m."receivedAt",m.id)<(SELECT "receivedAt",id FROM cursor_row))
+        AND (${beforeId||null}::text IS NULL OR (m."receivedAt",m.id)<(SELECT "receivedAt",id FROM cursor_row) OR (${includeCursor} AND m.id=${beforeId||null}))
       ORDER BY m."receivedAt" DESC,m.id DESC LIMIT 51
     )
     SELECT (${beforeId||null}::text IS NULL OR EXISTS(SELECT 1 FROM cursor_row)) AS "cursorValid",

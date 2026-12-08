@@ -46,3 +46,8 @@ it('uses the Fortuno signature externally while retaining the original user in i
 it('cannot manually bypass the scheduled time or a cancellation guard',async()=>{
  m.guard.mockResolvedValueOnce({blocked:'Agendamento'});expect((await deliverBatchMessage('d',actor)).status).toBe(409);expect(m.send).not.toHaveBeenCalled();expect(m.claim).not.toHaveBeenCalled();
 });
+
+it('keeps a closed conversation closed when a standard broadcast is delivered',async()=>{
+ m.ticket.mockResolvedValue({id:'t',clientId:'client',status:'RESOLVED',resolvedAt:new Date(),assignedToId:'other',senderEmail:'wa-group:group@g.us',recipientEmail:'wa-account:c:5511',messages:[]});
+ expect((await(await deliverBatchMessage('d',actor)).json()).status).toBe('SENT');const data=m.ticketUpdate.mock.calls[0][0].data;expect(data).not.toHaveProperty('status');expect(data).not.toHaveProperty('assignedToId');expect(data).not.toHaveProperty('firstResponseAt');expect(data).not.toHaveProperty('resolvedAt');
+});

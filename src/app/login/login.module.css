@@ -585,3 +585,21 @@
 .brandWordmark { display:block; width:min(480px,100%); height:auto; object-fit:contain; }
 .convertNowLogo { padding:10px; background:#eef4ff; box-shadow:none; flex-shrink:0; }
 .convertNowLogo img { object-fit:contain; }
+
+/* Login retains authentication on the right; mobile keeps authentication first. */
+.page{grid-template-columns:minmax(520px,1.18fr) minmax(440px,.82fr)}
+.brandPanel{grid-column:1;grid-row:1;min-height:100vh;background:#102b35}
+.loginSide{grid-column:2;grid-row:1;position:relative}
+:global(html[data-mantine-color-scheme="dark"]) .loginSide{background:#10241f}
+:global(html[data-mantine-color-scheme="dark"]) .loginCard{background:#18352d;color:#f3ecdf;border-color:#355247}
+@media(max-width:1000px){.page{grid-template-columns:minmax(360px,1fr) minmax(400px,1fr)}}
+@media(max-width:800px){.page{display:flex;flex-direction:column}.loginSide{order:1;min-height:100vh}.brandPanel{order:2;min-height:520px;display:block}}
+
+.brandPanel{display:block}
+:global(html[data-mantine-color-scheme="dark"]) .loginSide{background:#091423}
+:global(html[data-mantine-color-scheme="dark"]) .loginCard{background:#0f1d30;color:#eef3fa;border-color:#29394f}
+:global(html[data-appearance="christmas"]) .loginSide{background:#10241f}
+:global(html[data-appearance="christmas"]) .loginCard{background:#18352d;color:#f3ecdf;border-color:#355247}
+:global(html[data-mantine-color-scheme="dark"]) .welcome h1{color:#eef3fa}
+:global(html[data-mantine-color-scheme="dark"]) .profileChoice{background:#18283d;color:#eef3fa;border-color:#355247}
+:global(html[data-mantine-color-scheme="dark"]) .convertNowHeader strong{color:#eef3fa}

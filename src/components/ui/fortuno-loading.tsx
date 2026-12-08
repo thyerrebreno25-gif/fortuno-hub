@@ -31,7 +31,7 @@ export function FortunoLoading({variant = "panel", label = "Carregando", classNa
     return () => observer.disconnect();
   }, [local]);
   const fullscreen = typeof document !== "undefined" && document.fullscreenElement instanceof HTMLElement ? document.fullscreenElement : null;
-  const mark = <span className={styles.mark} aria-hidden="true"><span className={styles.fill}/></span>;
+  const mark = <span data-loading-mark data-loading-variant={variant} className={styles.mark} aria-hidden="true"><span className={styles.fill}/></span>;
   return <div ref={owner} className={`${styles.loading} ${styles[variant]} ${className}`} role="status" aria-label={label} aria-live="polite" aria-busy="true" data-loading-placement={local ? "panel" : "viewport"}>
     {local ? mark : visible && <Portal target={fullscreen || (inHub ? "#fortuno-loading-viewport" : undefined)}><div className={fullscreen || !inHub ? styles.standalone : styles.indicator}>{mark}</div></Portal>}
   </div>;

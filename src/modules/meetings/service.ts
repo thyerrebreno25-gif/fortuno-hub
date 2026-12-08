@@ -44,7 +44,8 @@ export async function saveMeeting(member: MeetingMember, body: unknown, id?: str
       return { ...meetings[0], createdCount: meetings.length };
     }, { timeout: 30000, maxWait: 10000 });
   }
-  return prisma.$transaction(async (tx) => {
+  const initialData=data;
+  const apply=async(tx:Prisma.TransactionClient,current:NonNullable<Awaited<ReturnType<typeof findMeeting>>>,id:string,revision:number,data:typeof initialData,participantIds:string[])=>{
     let meeting;
     if (id) {
       await tx.$queryRaw`SELECT "id" FROM "TeamMeeting" WHERE "id" = ${id} FOR UPDATE`;
@@ -73,7 +74,36 @@ export async function saveMeeting(member: MeetingMember, body: unknown, id?: str
     await tx.meetingDelivery.updateMany({ where: { meetingId: meeting.id, actionItemId: null, emailStatus: "PENDING" }, data: { emailStatus: "SKIPPED" } });
     await tx.meetingDelivery.createMany({ data: participantIds.map((userId) => ({ organizationId: member.organizationId, userId, meetingId: meeting.id, dedupeKey: `${meeting.status === "CANCELLED" ? "meeting-cancelled" : "meeting"}:${meeting.id}:${meeting.revision}:${userId}`, title: `${meeting.status === "CANCELLED" ? "Reunião cancelada" : id ? "Reunião atualizada" : "Convite de reunião"} · ${meeting.title}`, body: `${meeting.type} · ${meeting.startsAt.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}${meeting.location ? ` · ${meeting.location}` : ""}` })), skipDuplicates: true });
     return { ...meeting, createdCount: 1 };
-  }, { timeout: 30000, maxWait: 10000 });
+  };
+  const editScope=z.object({editScope:z.enum(['single','following']).default('single')}).parse(body).editScope;
+  if(!current||!id)throw new MeetingError('Informe a reunião.');
+  if(editScope==='following'&&(!current.creationKey||!current.recurrenceData))throw new MeetingError('Esta reunião não pertence a uma série identificada. Edite apenas esta ocorrência.');
+  if(editScope==='single')return prisma.$transaction(tx=>apply(tx,current,id,revision,initialData,participantIds),{timeout:30000,maxWait:10000});
+  return prisma.$transaction(async tx=>{
+   const candidates=editScope==='following'?await tx.teamMeeting.findMany({where:{organizationId:member.organizationId,creationKey:current.creationKey,deletedAt:null,OR:[{id},{startsAt:{gt:current.startsAt},status:'SCHEDULED'}]},orderBy:[{startsAt:'asc'},{id:'asc'}],take:501}):[current];
+   if(candidates.length>500)throw new MeetingError('A série tem mais de 500 ocorrências. Reduza o período para editar.');
+   const ids=candidates.map(row=>row.id).sort();
+   await tx.$queryRaw(Prisma.sql`SELECT id FROM "TeamMeeting" WHERE "organizationId"=${member.organizationId} AND id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`);
+   const fresh=await tx.teamMeeting.findMany({where:{id:{in:ids},organizationId:member.organizationId,deletedAt:null},include:{participants:{select:{userId:true}}}});
+   if(fresh.length!==ids.length||fresh.some(row=>!editableMeeting(member,row))||fresh.find(row=>row.id===id)?.revision!==revision)throw new MeetingError('A série foi alterada. Reabra a reunião antes de salvar.',409);
+   const shared=['title','type','location','agenda','responsibleId','generateMeet','fathomEnabled','externalEmails'] as const;
+   const added=participantIds.filter(userId=>!current.participants.some(row=>row.userId===userId)),removed=current.participants.filter(row=>!participantIds.includes(row.userId)).map(row=>row.userId);
+   let selected:Awaited<ReturnType<typeof apply>>|undefined;
+   for(const row of fresh){
+    if(row.id===id){selected=await apply(tx,{...current,...row},row.id,revision,initialData,participantIds);continue;}
+    if(row.status!=='SCHEDULED'||row.startsAt<=current.startsAt)throw new MeetingError('Uma ocorrência deixou de estar disponível. Reabra a reunião.',409);
+    const changes:Partial<typeof initialData>={};
+    for(const key of shared)if(JSON.stringify(initialData[key])!==JSON.stringify(current[key]))Object.assign(changes,{[key]:initialData[key]});
+    const next={...row,...changes,startsAt:new Date(+row.startsAt+(+input.startsAt-+current.startsAt)),endsAt:new Date(+row.endsAt+(+input.endsAt-+current.endsAt))};
+    if(input.status==='CANCELLED')next.status='CANCELLED';
+    if(next.endsAt<=next.startsAt)throw new MeetingError('A alteração produziria um horário inválido em outra ocorrência.');
+    const people=[...new Set([...row.participants.map(p=>p.userId).filter(userId=>!removed.includes(userId)),...added,next.responsibleId||next.createdById])];
+    await apply(tx,{...current,...row},row.id,row.revision,{title:next.title,type:next.type,startsAt:next.startsAt,endsAt:next.endsAt,location:next.location,agenda:next.agenda,notes:next.notes,responsibleId:next.responsibleId!,externalEmails:next.externalEmails,generateMeet:next.generateMeet,fathomEnabled:next.fathomEnabled,status:next.status as typeof input.status},people);
+   }
+   if(!selected)throw new MeetingError('Reunião não encontrada.',404);
+   return {...selected,updatedCount:fresh.length};
+  },{timeout:60000,maxWait:10000});
+
 }
 
 export async function saveAction(member: MeetingMember, meetingId: string, body: unknown, id?: string) {

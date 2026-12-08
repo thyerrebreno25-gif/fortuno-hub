@@ -3,7 +3,7 @@ export const normalizeIdentity = (value: string) => value.normalize("NFD").repla
 const key = (value: string) => normalizeIdentity(value).replaceAll(" ", "");
 const digits = (value: string | null) => (value || "").replace(/\D/g, "");
 export type SyncPerson = { id: string; name: string | null; email: string };
-export type NotionClientRow = { id: string; name: string; alias: string; document: string; payable: string; receivable: string; supervisor: string; squad: string; cluster: string; emails: string[] };
+export type NotionClientRow = { id: string; name: string; alias: string; document: string; payable: string; receivable: string; supervisor: string; squad: string; cluster: string; taxRegime?:string; emails: string[] };
 export function clientRow(raw: unknown): NotionClientRow {
   const page = object(raw), properties = object(page.properties);
   const read = (...names: string[]) => {
@@ -12,7 +12,7 @@ export function clientRow(raw: unknown): NotionClientRow {
   };
   const name = Object.values(properties).filter((value) => object(value).type === "title").map((value) => propertyText(value)).join("");
   const emails = Object.entries(properties).filter(([name]) => ["email", "emails", "emailoperacional", "emaildocliente", "emailfinanceiro", "emaildecontato", "emailsfinanceiros"].includes(key(name))).flatMap(([, value]) => propertyText(value).match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || []).map((email) => email.toLowerCase());
-  return { id: string(page.id), name, alias: read("Nome Fantasia"), document: digits(read("CNPJ", "CPF/CNPJ", "CNPJ/CPF", "Documento")), payable: read("Contas a Pagar"), receivable: read("Contas a Receber"), supervisor: read("Supervisão", "Supervisor", "Líder da operação"), squad: read("Squad"), cluster: read("Cluster").toUpperCase(), emails: [...new Set(emails)] };
+  return { id: string(page.id), name, alias: read("Nome Fantasia"), document: digits(read("CNPJ", "CPF/CNPJ", "CNPJ/CPF", "Documento")), payable: read("Contas a Pagar"), receivable: read("Contas a Receber"), supervisor: read("Supervisão", "Supervisor", "Líder da operação"), squad: read("Squad"), cluster: read("Cluster").toUpperCase(), taxRegime:read("Regime tributário","Regime de tributação","Regime fiscal","Tributação"), emails: [...new Set(emails)] };
 }
 export function resolvePerson(label: string, people: SyncPerson[], aliases: Record<string, string> = {}) {
   if (!label.trim()) return { id: null, issue: "não informado no Notion" };

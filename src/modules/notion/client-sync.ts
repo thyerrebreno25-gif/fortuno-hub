@@ -73,7 +73,7 @@ export async function syncNotionClients(organizationId: string, force = false) {
         updated = Object.keys(changes).length > 0;
         await tx.clientManagement.upsert({ where: { clientId: client.id }, create: { clientId: client.id, organizationId, notionPageId: row.id }, update: client.management?.notionPageId ? {} : { notionPageId: row.id } });
         for (const email of row.emails) await tx.clientEmailIdentity.upsert({ where: { clientId_normalizedEmail: { clientId: client.id, normalizedEmail: email } }, create: { clientId: client.id, email, normalizedEmail: email, label: "Notion", active: true }, update: {} });
-        next[client.id] = { pageId: row.id, applied: managed };
+        next[client.id] = { ...old, pageId: row.id, applied: managed, taxRegime:row.taxRegime||old.taxRegime||"", ...(row.taxRegime?{taxRegimeCheckedAt:now.toISOString()}:{}) };
         await tx.notionConnection.update({ where: { organizationId }, data: { clientSyncState: json(next) } });
         if (updated) await tx.auditLog.create({ data: { userId: connection.connectedById, entity: "Client", entityId: client.id, action: "NOTION_CLIENT_SYNC", beforeData: json(Object.fromEntries(Object.keys(changes).map((field) => [field, client[field as keyof typeof client]]))), afterData: json({ ...changes, notionPageId: row.id }) } });
       });

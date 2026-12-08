@@ -169,3 +169,6 @@ button.quotedMessage:focus-visible { outline: 2px solid var(--mantine-color-teal
 :global([data-mantine-color-scheme="dark"]) .internal .bubble { --bubble-color:var(--fortuno-surface); }
 
 .reactionGroup{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;margin-top:6px}.reactionGroup .messageReaction{position:static;transform:none;margin:0;inset:auto;display:inline-flex;align-items:center;justify-content:center}
+
+/* Larger outgoing screenshots retain their aspect ratio within the bubble. */
+.outbound .chatImage { width:auto; max-width:min(440px, 100%); max-height:400px; }

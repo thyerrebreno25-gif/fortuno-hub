@@ -13,7 +13,8 @@ import type { Route } from "next";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Avatar, Button, Tooltip, useMantineColorScheme } from "@mantine/core";
+import {ThemePicker} from "@/modules/appearance/theme";
+import { Avatar, Button, Tooltip } from "@mantine/core";
 import styles from "@/app/dashboard.module.css";
 
 type ProfileData = {
@@ -57,7 +58,6 @@ function timeAgo(value: string) {
 export function DashboardTopbar() {
   const router = useRouter();
   const pathname = usePathname();
-  const { colorScheme, setColorScheme } = useMantineColorScheme();
   const notificationPreference=useNotificationPreferences();
   const profileRef = useRef<HTMLDivElement>(null);
   const notificationRef = useRef<HTMLDivElement>(null);
@@ -75,7 +75,7 @@ export function DashboardTopbar() {
   const soundCursor=useRef("initial");
   const whatsappMuted=useRef(false);
   const quietBaseline=useRef(true);
-  const darkMode = colorScheme === "dark";
+
 
   const loadNotifications = useCallback(async () => {
     if(notificationBusy.current || document.visibilityState !== "visible" && !messageSoundReady()) return;
@@ -130,9 +130,7 @@ export function DashboardTopbar() {
     loadProfile();window.addEventListener("fortuno:profile-updated",loadProfile);return()=>window.removeEventListener("fortuno:profile-updated",loadProfile);
   }, []);
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = colorScheme;
-  }, [colorScheme]);
+
 
   useEffect(() => {
     if(!notificationStartedAt.current)notificationStartedAt.current=Date.now();
@@ -194,11 +192,7 @@ export function DashboardTopbar() {
     router.push(item.href as Route);
   }
 
-  function toggleTheme() {
-    const next = !darkMode;
-    document.documentElement.dataset.theme = next ? "dark" : "light";
-    setColorScheme(next ? "dark" : "light");
-  }
+
 
   const profileName = profile?.user.name || "Usuário";
   const profileRole =
@@ -305,23 +299,7 @@ export function DashboardTopbar() {
           )}
         </div>
 
-        <button
-          type="button"
-          className={styles.iconButton}
-          aria-label={darkMode ? "Usar tema claro" : "Usar tema escuro"}
-          onClick={toggleTheme}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            {darkMode ? (
-              <>
-                <circle cx="12" cy="12" r="4" />
-                <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41" />
-              </>
-            ) : (
-              <path d="M20 15.5A8.5 8.5 0 1 1 8.5 4 7 7 0 0 0 20 15.5Z" />
-            )}
-          </svg>
-        </button>
+        <ThemePicker/>
 
         <div className={styles.profileWrapper} ref={profileRef}>
           <button

@@ -37,6 +37,9 @@ function redirectTo(request: NextRequest, pathname: string, source?: NextRespons
 }
 
 export async function proxy(request: NextRequest) {
+  if(process.env.NODE_ENV==="development"&&process.env.FORTUNO_PREVIEW==="1"&&["localhost","127.0.0.1"].includes(request.nextUrl.hostname)&&request.nextUrl.pathname==="/validation-08-12")return NextResponse.next({request});
+  // Public campaigns contain only approved login artwork copy; management stays authenticated.
+  if((request.method==="GET"||request.method==="HEAD")&&request.nextUrl.pathname==="/api/login-campaigns")return NextResponse.next({request});
   // The isolated document validates its own read-only report link. No Hub/API path is made public.
   if(request.method==="GET"||request.method==="HEAD")if(/^\/relatorios\/d\/[A-Za-z0-9_-]{43}$/.test(request.nextUrl.pathname))return NextResponse.next({request});
   const recoveryPath=recoveryReturnPath(request.url,request.cookies.get(RECOVERY_INTENT_COOKIE)?.value==="1");
