@@ -32,3 +32,4 @@ it('blocks read-only access, foreign sections and built-in columns',async()=>{
  m.process.mockResolvedValueOnce(null);await expect(previewRoutineSectionDeletion(member,'foreign')).rejects.toMatchObject({status:404});expect(m.process.mock.calls[0][0].where).toEqual({id:'foreign',organizationId:'org',active:true});
  m.process.mockResolvedValueOnce({...process,name:'Conciliação de Pagamentos',department:'Operação'});await expect(previewRoutineSectionDeletion(member,'section')).rejects.toMatchObject({status:400});expect(m.transaction).not.toHaveBeenCalled();
 });
+it.each(['Envio Info. Contabilidade','Lançamento de Recebimento','Importar Meios de Recebimento'])('keeps the built-in automatic section %s out of global deletion',async name=>{m.process.mockResolvedValue({...process,name,department:'Operação'});await expect(previewRoutineSectionDeletion(member,'section')).rejects.toMatchObject({status:400});expect(m.transaction).not.toHaveBeenCalled();});

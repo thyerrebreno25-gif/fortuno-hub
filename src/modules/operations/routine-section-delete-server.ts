@@ -14,7 +14,7 @@ function authorize(member:Member){if(!canManageOperations(member.role)||member.c
 async function snapshot(db:Database,member:Member,id:string){
  const process=await db.operationProcess.findFirst({where:{id,organizationId:member.organizationId,active:true}});
  if(!process)throw new OperationTimerError('Seção não encontrada ou já excluída.',404);
- if(!routineColumns([process]).some(column=>column.kind==='process'&&column.processId===id))throw new OperationTimerError('Esta é uma seção padrão. Desmarque a rotina nos clientes para interrompê-la.',400);
+ if(!routineColumns([process]).some(column=>column.id===`process-${id}`&&column.processId===id))throw new OperationTimerError('Esta é uma seção padrão. Desmarque a rotina nos clientes para interrompê-la.',400);
  const today=operationToday(),tomorrow=new Date(+new Date(today+'T00:00:00Z')+86400000);
  const [configurations,activities,total]=await Promise.all([
   db.operationClientProcess.findMany({where:{processId:id,active:true,client:{organizationId:member.organizationId}},select:{id:true,clientId:true,updatedAt:true},orderBy:{id:'asc'},take:20001}),
