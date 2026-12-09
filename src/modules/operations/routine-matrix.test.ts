@@ -3,7 +3,17 @@ vi.mock("@/lib/prisma",()=>({prisma:{}}));
 import {columnsForRoutine,routineColumns,routineCellIndex,routineCellKey,routinePreset,routineColumnNeedsFrequency} from "./routine-matrix";
 import type {ConfiguredRoutine} from "./routine-filters";
 import {matchesRecurrence} from "./recurrence";
+import {routineDates} from './routine-edit-plan';
+import type {RoutineEdit} from './edit-model';
 const agenda={id:"agenda",name:"Agenda de Pagamentos"},columns=routineColumns([agenda]);
+it('creates a monthly routine on multiple selected month days and anticipates non-business dates',()=>{
+ const column=routineColumns([{id:'extra',name:'Conferência extra',department:'Rotinas configuradas'}]).find(c=>c.processId==='extra')!;
+ const schedule=routinePreset(column,'2027-01-01','MONTHLY','C',[20,3,10,3]);expect(schedule.recurrenceData.monthDays).toEqual([3,10,20]);
+ const input={...schedule} as RoutineEdit;
+ expect(matchesRecurrence(schedule.recurrenceType,schedule.recurrenceData,new Date('2027-02-10T12:00Z'))).toBe(true);expect(matchesRecurrence(schedule.recurrenceType,schedule.recurrenceData,new Date('2027-02-11T12:00Z'))).toBe(false);
+ const dates=routineDates(input,'2026-12-30','2027-01-31',new Set(['2027-01-01']));
+ expect([...dates.keys()]).toEqual(['2026-12-31','2027-01-08','2027-01-20']);
+});
 function routine(patch:Partial<ConfiguredRoutine>={}):ConfiguredRoutine{return {id:"r",clientId:"client",processId:agenda.id,process:agenda,client:{id:"client",name:"Cliente",cluster:"A"},responsible:null,responsibleId:null,team:null,priority:"MEDIUM",createdAt:"2026-11-25T12:00:00Z",updatedAt:"2026-11-25T12:00:00Z",recurrenceType:"WEEKLY",recurrenceData:{weekdays:[1]},...patch};}
 it("has all requested columns even without any configured routine or matching process",()=>{const cols=routineColumns([]);expect(cols.map(c=>c.id)).toEqual(["receipts","payments","agenda-1","agenda-2","agenda-3","agenda-4","agenda-5","fortnight-audit","custom-agenda","accounting-info","receipt-posting","acquirer-import","report"]);});
 it("keeps weekday agendas independent and exposes one multi-day routine in each covered cell",()=>{const monday=routine(),tuesday=routine({id:"tue",recurrenceData:{weekdays:[2]}}),both=routine({id:"both",recurrenceData:{weekdays:[1,3]}});const index=routineCellIndex([monday,tuesday,both],columns);expect(index.get(routineCellKey("client","agenda-1"))?.map(r=>r.id)).toEqual(["r","both"]);expect(index.get(routineCellKey("client","agenda-2"))?.map(r=>r.id)).toEqual(["tue"]);expect(index.get(routineCellKey("other","agenda-1"))).toBeUndefined();expect(index.get(routineCellKey("client","agenda-3"))?.[0]).toBe(both);});

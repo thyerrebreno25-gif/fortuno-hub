@@ -35,7 +35,7 @@ export async function editRoutine(member: Member, id: string, input: RoutineEdit
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"operations-reset-" + member.organizationId}))`;
     await tx.$queryRaw`SELECT cp.id FROM "OperationClientProcess" cp JOIN "Client" c ON c.id=cp."clientId" WHERE cp.id=${id} AND c."organizationId"=${member.organizationId} FOR UPDATE OF cp`;
     const configuration = await tx.operationClientProcess.findFirst({ where: { id, active: true, client: { organizationId: member.organizationId } }, include: { client: true, process: { include: { checklistTemplates: { orderBy: { position: "asc" } } } } } });
-    if (!configuration) throw new OperationTimerError("Rotina não encontrada.", 404);
+    if (!configuration||configuration.active===false||configuration.process.active===false) throw new OperationTimerError("Rotina não encontrada ou desativada.", 404);
     if (configuration.updatedAt.toISOString() !== input.expectedUpdatedAt) throw new OperationTimerError("A rotina mudou. Reabra a edição para conferir os dados atuais.", 409);
     if(await routineClientSuspended(tx,member.organizationId,configuration.clientId))throw new OperationTimerError("Reative as rotinas deste cliente antes de alterar a programação.",409);
     const auto=await automaticRoutineSchedule(tx,member.organizationId,configuration.clientId,configuration.process.name,(configuration.recurrenceData as {startDate?:string})?.startDate||operationToday(),input.recurrenceData.dueTime,true,input.responsibleId);

@@ -51,11 +51,11 @@ export function routineFixedFrequency(column:RoutineColumn):RoutineFrequency|nul
  return null;
 }
 export function routineColumnNeedsFrequency(column:RoutineColumn){return !automaticRoutine(column.processName)&&!reportRoutine(column.processName)&&(column.kind==="report"||column.kind==="process"&&!routineFixedFrequency(column));}
-export function routinePreset(column:RoutineColumn,day:string,frequency?:RoutineFrequency|null,cluster:ReportCluster="C"):Pick<RoutineEdit,"recurrenceType"|"recurrenceData"> {
+export function routinePreset(column:RoutineColumn,day:string,frequency?:RoutineFrequency|null,cluster:ReportCluster="C",monthDays:number[]=[]):Pick<RoutineEdit,"recurrenceType"|"recurrenceData"> {
  const auto=automaticRoutine(column.processName);if(auto)return automaticSchedule(auto,day);
  if(reportRoutine(column.processName))return reportRoutineSchedule(cluster,day);
  const cadence=routineFixedFrequency(column)||frequency;
  const fortnight=cadence==="FORTNIGHTLY",monthly=cadence==="MONTHLY"||column.kind==="customAgenda",weekday=new Date(day+"T12:00Z").getUTCDay();
  const recurrenceType=column.kind==="agenda"?"WEEKLY":monthly?"MONTHLY":cadence==="WEEKLY"?"WEEKLY":"DAILY",interval=fortnight?15:1;
- return {recurrenceType,recurrenceData:{startDate:day,endDate:null,dueTime:"18:00",interval,dailyMode:fortnight?"ALL_DAYS":"BUSINESS_DAYS",weekdays:column.weekday?[column.weekday]:[weekday],monthDays:monthly?[Number(day.slice(-2))]:[],holidayBehavior:routineHolidayBehavior(recurrenceType,{interval})}};
+ return {recurrenceType,recurrenceData:{startDate:day,endDate:null,dueTime:"18:00",interval,dailyMode:fortnight?"ALL_DAYS":"BUSINESS_DAYS",weekdays:column.weekday?[column.weekday]:[weekday],monthDays:monthly?(monthDays.length?[...new Set(monthDays)].sort((a,b)=>a-b):[Number(day.slice(-2))]):[],holidayBehavior:routineHolidayBehavior(recurrenceType,{interval})}};
 }

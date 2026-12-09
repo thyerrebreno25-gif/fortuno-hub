@@ -42,7 +42,7 @@ export async function POST(request: Request) {
 
     const [client, process] = await Promise.all([
       prisma.client.findFirst({ where: { id: clientId, organizationId: member.organizationId } }),
-      prisma.operationProcess.findFirst({ where: { id: processId, organizationId: member.organizationId } }),
+      prisma.operationProcess.findFirst({ where: { id: processId, organizationId: member.organizationId, active: true } }),
     ]);
     if (!client || !process) return NextResponse.json({ error: "Cliente ou processo não encontrado." }, { status: 404 });
     const standard=await automaticRoutineSchedule(prisma,member.organizationId,clientId,process.name,brazilDay(),"18:00",body.confirmWithoutPaymentWindow===true,typeof body.responsibleId==="string"?body.responsibleId:null);
@@ -77,6 +77,7 @@ export async function POST(request: Request) {
     const saved = await prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"operations-reset-" + member.organizationId}))`;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${member.organizationId + ":" + clientId + ":" + processId}))`;
+      if(!await tx.operationProcess.findFirst({where:{id:processId,organizationId:member.organizationId,active:true},select:{id:true}}))throw new OperationTimerError("Esta seção foi excluída. Atualize a tabela antes de configurar uma rotina.",409);
       if(await routineClientSuspended(tx,member.organizationId,clientId))throw new OperationTimerError("Reative as rotinas deste cliente antes de marcar atividades.",409);
       const chosen=typeof body.responsibleId === "string" && body.responsibleId ? body.responsibleId : null;
       const auto=standard?await automaticRoutineSchedule(tx,member.organizationId,clientId,process.name,brazilDay(),"18:00",body.confirmWithoutPaymentWindow===true):null;
