@@ -6,6 +6,7 @@ const types: Record<string, string> = {
   jpg:"image/jpeg", jpeg:"image/jpeg", png:"image/png", webp:"image/webp", gif:"image/gif",
   pdf:"application/pdf", doc:"application/msword", docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xls:"application/vnd.ms-excel", xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  xlsm:"application/vnd.ms-excel.sheet.macroEnabled.12", xlsb:"application/vnd.ms-excel.sheet.binary.macroEnabled.12",
   ppt:"application/vnd.ms-powerpoint", pptx:"application/vnd.openxmlformats-officedocument.presentationml.presentation",
   txt:"text/plain", csv:"text/csv", xml:"application/xml", zip:"application/zip", rar:"application/vnd.rar",
   mp3:"audio/mpeg", ogg:"audio/ogg", wav:"audio/wav", m4a:"audio/mp4", mp4:"video/mp4",
@@ -27,7 +28,7 @@ export function validFileContent(name: string, bytes: Uint8Array) {
   if(ext==="png")return bytes[0]===137&&ascii(1,4)==="PNG";
   if(ext==="gif")return ascii(0,4)==="GIF8";
   if(ext==="webp")return ascii(0,4)==="RIFF"&&ascii(8,12)==="WEBP";
-  if(["docx","xlsx","pptx","zip"].includes(ext||""))return ascii(0,2)==="PK";
+  if(["docx","xlsx","xlsm","xlsb","pptx","zip"].includes(ext||""))return ascii(0,2)==="PK";
   if(["doc","xls","ppt"].includes(ext||""))return bytes[0]===208&&bytes[1]===207&&bytes[2]===17&&bytes[3]===224;
   if(ext==="rar")return ascii(0,4)==="Rar!";
   if(ext==="mp4"||ext==="m4a")return ascii(4,8)==="ftyp";

@@ -4,7 +4,8 @@ import {z} from "zod";
 import {prisma} from "@/lib/prisma";
 import {createAdminClient} from "@/lib/supabase/admin";
 import {whatsappSendAccess,WhatsAppSendError} from "@/modules/whatsapp/outbound-access";
-import {WhatsAppFileError,WHATSAPP_FILES_BUCKET,WHATSAPP_FILE_LIMIT,whatsappFileInfo,validFileContent} from "@/modules/whatsapp/outbound-files";
+import {WhatsAppFileError,WHATSAPP_FILES_BUCKET,WHATSAPP_FILE_LIMIT,whatsappFileInfo} from "@/modules/whatsapp/outbound-files";
+import {checkedWhatsAppFileInfo} from "@/modules/whatsapp/spreadsheet-file";
 import {sendUazapiMedia,whatsappConnection} from "@/modules/whatsapp/uazapi-server";
 import {parseWhatsappChannelAddress} from "@/modules/whatsapp/core";
 import {signedWhatsappText} from "@/modules/whatsapp/operator-signature";
@@ -60,11 +61,11 @@ export async function POST(request:Request,context:{params:Promise<{id:string}>}
       try{const mentions=namedMentions(input.caption,input.mentionTargets,new Set(profile.participants.flatMap(person=>person.phone?[person.phone]:[])));wireCaption=mentions.wireBody;mentionTargets=mentions.targets.map(target=>({...target,lid:profile.participants.find(person=>person.phone===target.phone)?.lid||null}));}
       catch(error){throw new WhatsAppSendError(error instanceof Error?error.message:"Revise as menções na legenda.");}
     }
-    const info=whatsappFileInfo(String(meta.name),Number(meta.size)),path=String(meta.path);
+    const path=String(meta.path);
     if(!path.startsWith(`${member.organizationId}/${ticket.id}/`))throw new WhatsAppSendError("Anexo inválido.");
     const file=await storage.download(path);
     if(file.error||!file.data||file.data.size!==Number(meta.size)||file.data.size>WHATSAPP_FILE_LIMIT)throw new WhatsAppSendError("O upload está incompleto. Selecione o arquivo novamente.");
-    if(!validFileContent(info.name,new Uint8Array(await file.data.arrayBuffer())))throw new WhatsAppSendError("O conteúdo do arquivo não corresponde ao formato informado.");
+    const info=checkedWhatsAppFileInfo(String(meta.name),new Uint8Array(await file.data.arrayBuffer()));
     const signed=await storage.createSignedUrl(path,300);
     if(signed.error||!signed.data)throw new WhatsAppSendError("Não foi possível liberar o arquivo para envio.",503);
     // Claim once before contacting the provider. A lost response must never duplicate a media message.

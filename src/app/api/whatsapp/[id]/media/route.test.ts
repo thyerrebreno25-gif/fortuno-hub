@@ -1,4 +1,5 @@
 import {beforeEach,expect,it,vi} from "vitest";
+import * as XLSX from 'xlsx';
 vi.mock("server-only",()=>({}));
 const m=vi.hoisted(()=>({access:vi.fn(),send:vi.fn(),draft:vi.fn(),claim:vi.fn(),update:vi.fn(),create:vi.fn(),count:vi.fn(),upload:vi.fn(),download:vi.fn(),signed:vi.fn(),getBucket:vi.fn(),message:vi.fn(),attachment:vi.fn(),ticket:vi.fn(),target:vi.fn(),profile:vi.fn()}));
 vi.mock("@/modules/whatsapp/contact-profile",()=>({resolvedChatProfile:m.profile}));
@@ -14,6 +15,15 @@ const meta={state:"READY",path:"org/ticket/upload/arquivo.pdf",name:"arquivo.pdf
 const post=(body:unknown)=>POST(new Request("https://hub/api/whatsapp/ticket/media",{method:"POST",body:JSON.stringify(body)}),context);
 beforeEach(()=>{vi.clearAllMocks();m.access.mockResolvedValue({member:{organizationId:"org",userId:"me",user:{name:"Ana",email:"ana@example.com"}},ticket:{id:"ticket",senderEmail:"wa-contact:5522"},account:{recipient:meta.accountRecipient}});m.count.mockResolvedValue(0);m.getBucket.mockResolvedValue({data:{public:false}});m.upload.mockResolvedValue({data:{token:"scoped-upload-token"}});m.create.mockResolvedValue({id:"upload"});m.draft.mockResolvedValue({id:"upload",createdAt:new Date(),metadata:{...meta}});m.download.mockResolvedValue({data:new Blob(["%PDF-1.7\n"])});m.signed.mockResolvedValue({data:{signedUrl:"https://storage.example/signed-private-file"}});m.claim.mockResolvedValue({count:1});m.send.mockResolvedValue({messageId:"uazapi:5511:sent",providerMessageId:"sent",instanceId:"instance",connectionId:"conn",accountPhone:"5511"});m.message.mockResolvedValue({id:"message"});});
 it("prepares a private scoped direct upload, without sending to WhatsApp",async()=>{const response=await post({action:"prepare",name:"arquivo.pdf",size:9});expect(response.status).toBe(200);expect((await response.json()).token).toBe("scoped-upload-token");expect(m.create.mock.calls[0][0].data).toMatchObject({ticketId:"ticket",userId:"me",metadata:{accountRecipient:meta.accountRecipient,state:"READY"}});expect(m.send).not.toHaveBeenCalled();});
+it('rechecks an XLSX uploaded under an XLS name and sends correct document metadata without converting its contents',async()=>{
+ const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['Teste',42]]),'Dados');
+ const file=new Blob([new Uint8Array(XLSX.write(book,{type:'buffer',bookType:'xlsx'}))]);
+ m.draft.mockResolvedValueOnce({id:'upload',createdAt:new Date(),metadata:{...meta,name:'Planilha.xls',size:file.size,mimeType:'application/vnd.ms-excel'}});m.download.mockResolvedValueOnce({data:file});
+ expect((await post({action:'send',uploadId:'upload'})).status).toBe(200);
+ expect(m.send.mock.calls[0][0]).toMatchObject({type:'document',name:'Planilha.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+ expect(m.attachment.mock.calls[0][0].create).toMatchObject({name:'Planilha.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',size:file.size});
+ expect(XLSX.read(await file.arrayBuffer()).Sheets.Dados.B1.v).toBe(42);
+});
 it("sends a verified uploaded document once and stores its authorized attachment",async()=>{expect((await post({action:"send",uploadId:"upload",caption:"Segue"})).status).toBe(200);expect(m.send.mock.calls[0][0]).toMatchObject({organizationId:"org",accountRecipient:meta.accountRecipient,to:"5522",type:"document",file:"https://storage.example/signed-private-file",caption:"*Ana*\nSegue"});expect(m.attachment.mock.calls[0][0].create).toMatchObject({messageId:"message",storagePath:meta.path,mimeType:"application/pdf"});expect(m.update.mock.calls[0][0].data.metadata.state).toBe("SENT");});
 it("prepares and sends a fiscal XML as the original document, preserving its bytes, name and download metadata",async()=>{
  const name="nota-fiscal.XML",xml='<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe/></nfeProc>',file=new Blob([xml],{type:"application/xml"});
