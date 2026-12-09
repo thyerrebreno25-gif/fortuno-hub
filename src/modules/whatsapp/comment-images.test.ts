@@ -1,0 +1,4 @@
+import {expect,it} from 'vitest';
+import {checkedCommentImage,whatsappCommentImageInfo,WHATSAPP_COMMENT_IMAGE_ACCEPT} from './comment-images';
+it('accepts only supported image extensions with canonical image MIME',()=>{for(const ext of ['jpg','jpeg','png','webp','gif']){expect(WHATSAPP_COMMENT_IMAGE_ACCEPT).toContain('.'+ext);expect(whatsappCommentImageInfo('Print.'+ext.toUpperCase(),8).type).toBe('image');}for(const name of ['nota.pdf','video.mp4','arquivo.xlsx','imagem.svg','../print.png'])expect(()=>whatsappCommentImageInfo(name,8)).toThrow();});
+it('checks image bytes and preserves the original content',()=>{const image=new Uint8Array([137,80,78,71,13,10,26,10]),copy=image.slice();expect(checkedCommentImage('print.png',image).mimeType).toBe('image/png');expect(image).toEqual(copy);expect(()=>checkedCommentImage('print.png',new TextEncoder().encode('not an image'))).toThrow('conteúdo');});

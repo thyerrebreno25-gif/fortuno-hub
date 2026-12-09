@@ -31,6 +31,11 @@ it("downloads sent private attachments through the same authenticated route",asy
  m.find.mockResolvedValueOnce({name:"arquivo.pdf",mimeType:"application/pdf",externalAttachmentId:null,storagePath:"org/ticket/upload/file.pdf"});m.stored.mockResolvedValueOnce({data:new Blob(["%PDF-1.7"])});
  const response=await GET(new Request("https://hub/file"),context);expect(response.status).toBe(200);expect(await response.text()).toBe("%PDF-1.7");expect(m.download).not.toHaveBeenCalled();
 });
+it('opens an internal-comment image privately without consulting the WhatsApp provider',async()=>{
+ const bytes=new Uint8Array([137,80,78,71,13,10,26,10]);
+ m.find.mockResolvedValueOnce({name:'print.png',mimeType:'image/png',externalAttachmentId:null,storagePath:'org/ticket/comments/upload/print.png',message:{providerMetadata:{type:'WHATSAPP_COMMENT',accountPhone:'5511888888888'}}});m.stored.mockResolvedValueOnce({data:new Blob([bytes])});
+ const response=await GET(new Request('https://hub/file?preview=1'),context);expect(response.status).toBe(200);expect(response.headers.get('content-type')).toBe('image/png');expect(response.headers.get('cache-control')).toContain('private');expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);expect(m.download).not.toHaveBeenCalled();
+});
 it("rejects a private storage path outside the authenticated organization",async()=>{
  m.find.mockResolvedValueOnce({name:"arquivo.pdf",mimeType:"application/pdf",externalAttachmentId:null,storagePath:"other/ticket/file.pdf"});
  expect((await GET(new Request("https://hub/file"),context)).status).toBe(502);expect(m.stored).not.toHaveBeenCalled();
