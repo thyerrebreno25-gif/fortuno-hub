@@ -24,7 +24,7 @@ export function TransitionCreateDialog({members,clients,initialKind,onClose,onCr
     const response=await fetch("/api/onboarding/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...form,clientId:form.clientId||null,expectedEndDate:end,workflowType:kind,assignments:roles,itemOwners,registration,handoverReceived})});
     const result=await response.json();if(!response.ok)throw new Error(result.error||"Não foi possível criar o processo.");onCreated(result.project);
   }catch(cause){setError(cause instanceof Error?cause.message:"Não foi possível criar o processo.");}finally{setBusy(false);}}
-  const missing=!form.companyName.trim()||!form.cnpj.trim()||!form.contactName.trim()||!form.contactPhone.trim()||!form.contactEmail.trim()||!form.team||!form.startDate||!roles.financial||!roles.supervisor||!roles.operator||!roles.manager||(kind==="ONBOARDING"?!roles.commercial:!form.expectedEndDate||!augusto);
+  const missing=!form.companyName.trim()||!form.cnpj.trim()||!form.team||!form.startDate||!roles.financial||!roles.supervisor||!roles.operator||!roles.manager||(kind==="ONBOARDING"?!roles.commercial:!form.expectedEndDate||!augusto);
   return <Modal opened onClose={()=>!busy&&onClose()} title={kind==="ONBOARDING"?"Novo onboarding":"Novo offboarding"} size="xl" closeOnClickOutside={!busy} closeOnEscape={!busy} withCloseButton={!busy}>
     <Stack gap="lg">
       <Select label="Tipo de processo" data={[{value:"ONBOARDING",label:"Entrada do cliente · Onboarding"},{value:"OFFBOARDING",label:"Saída do cliente · Offboarding"}]} value={kind} onChange={value=>{setKind(value as TransitionKind);setItemOwners({});}} disabled={busy}/>
@@ -35,9 +35,9 @@ export function TransitionCreateDialog({members,clients,initialKind,onClose,onCr
         <TextInput required label="Razão social / empresa" value={form.companyName} onChange={event=>set("companyName",event.currentTarget.value)} disabled={busy}/>
         <TextInput label="Nome fantasia" value={form.tradeName} onChange={event=>set("tradeName",event.currentTarget.value)} disabled={busy}/>
         <TextInput required label="CNPJ" value={form.cnpj} onChange={event=>set("cnpj",event.currentTarget.value)} maxLength={18} disabled={busy}/>
-        <TextInput required label="Contato do cliente" value={form.contactName} onChange={event=>set("contactName",event.currentTarget.value)} disabled={busy}/>
-        <TextInput required label="Telefone" value={form.contactPhone} onChange={event=>set("contactPhone",event.currentTarget.value)} disabled={busy}/>
-        <TextInput required type="email" label="E-mail" value={form.contactEmail} onChange={event=>set("contactEmail",event.currentTarget.value)} disabled={busy}/>
+        <TextInput label="Contato do cliente (opcional)" value={form.contactName} onChange={event=>set("contactName",event.currentTarget.value)} disabled={busy}/>
+        <TextInput label="Telefone / celular (opcional)" value={form.contactPhone} onChange={event=>set("contactPhone",event.currentTarget.value)} disabled={busy}/>
+        <TextInput type="email" label="E-mail (opcional)" value={form.contactEmail} onChange={event=>set("contactEmail",event.currentTarget.value)} disabled={busy}/>
         <TextInput label="Segmento / atividade" value={registration.segment} onChange={event=>setRegistration({...registration,segment:event.currentTarget.value})} disabled={busy}/>
         <TextInput label="Regime tributário" value={registration.taxRegime} onChange={event=>setRegistration({...registration,taxRegime:event.currentTarget.value})} disabled={busy}/>
       </SimpleGrid>

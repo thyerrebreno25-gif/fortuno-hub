@@ -24,13 +24,21 @@ beforeEach(()=>{
  mocks.buckets.mockResolvedValue({data:[{id:"onboarding-attachments",public:false}],error:null});mocks.createBucket.mockResolvedValue({error:null});mocks.upload.mockResolvedValue({error:null});mocks.remove.mockResolvedValue({error:null});mocks.sign.mockResolvedValue({data:{signedUrl:"https://storage.fixture.test/private"},error:null});mocks.from.mockReturnValue({upload:mocks.upload,remove:mocks.remove,createSignedUrl:mocks.sign});mocks.admin.mockReturnValue({storage:{listBuckets:mocks.buckets,createBucket:mocks.createBucket,from:mocks.from}});
 });
 it("validates the CNPJ on the server",()=>{expect(validTransitionCnpj("01.027.058/0001-91")).toBe(true);for(const invalid of ["01027058000190","11111111111111","123"])expect(validTransitionCnpj(invalid)).toBe(false);});
+it.each(['ONBOARDING','OFFBOARDING'])('creates %s without customer contact details while preserving internal assignments',async workflowType=>{
+ const {contactName,contactPhone,contactEmail,...body}=payload();void contactName;void contactPhone;void contactEmail;
+ const result=await createTransition('org','sales',{...body,workflowType});expect(result).toMatchObject({contactName:null,contactPhone:null,contactEmail:null});expect((result.projectData as Project).assignments).toEqual(assignments);
+});
+it('creates a client without an operational email and accepts blank contacts, but still validates a supplied email',async()=>{
+ mocks.clientList.mockResolvedValue([]);await createTransition('org','sales',{...payload(),contactName:'',contactPhone:'',contactEmail:' '});expect(mocks.clientCreate.mock.calls[0][0].data.operationalEmail).toBeNull();
+ await expect(createTransition('org','sales',{...payload(),contactEmail:'invalid'})).rejects.toThrow('Preencha');
+});
 it("builds a fresh authoritative template, ignoring forged stages, owners, status and documents",async()=>{
  const result=await createTransition("org","sales",{...payload(),workflowVersion:1,status:"COMPLETED",stages:[{completedAt:"forged",tasks:[]}],attachments:[{storagePath:"foreign/secret"}]});
  const data=mocks.create.mock.calls[0][0].data;expect(data.projectData.workflowVersion).toBe(2);expect(data.projectData.stages).toHaveLength(12);expect(data.projectData.stages.flatMap((stage:Project["stages"][number])=>stage.tasks).every((task:Project["stages"][number]["tasks"][number])=>task.status==="NOT_STARTED")).toBe(true);expect(data.projectData.attachments).toEqual([]);expect(result.status).toBe("OPEN");expect(mocks.update).not.toHaveBeenCalled();
 });
 it("records an already received handover without skipping Finance",async()=>{await createTransition("org","sales",{...payload(),handoverReceived:true});const stages=mocks.create.mock.calls[0][0].data.projectData.stages;expect(stages[0].completedBy).toBe("sales");expect(stages[0].tasks.every((task:{status:string})=>task.status==="NOT_APPLICABLE")).toBe(true);expect(stages[1].completedAt).toBeNull();expect(stages[1].tasks[0].responsibleId).toBe("augusto");});
 it.each([
- {contactEmail:"invalid"},{contactPhone:""},{expectedEndDate:"2026-11-01"},{expectedEndDate:"2026-02-31"},{cnpj:"01027058000190"},{assignments:{...assignments,financial:"foreign"}},
+ {contactEmail:"invalid"},{contactPhone:"x".repeat(501)},{expectedEndDate:"2026-11-01"},{expectedEndDate:"2026-02-31"},{cnpj:"01027058000190"},{assignments:{...assignments,financial:"foreign"}},
 ])("rejects invalid creation data before persisting: %j",async invalid=>{await expect(createTransition("org","sales",{...payload(),...invalid})).rejects.toThrow();expect(mocks.create).not.toHaveBeenCalled();expect(mocks.update).not.toHaveBeenCalled();});
 it("selects active internal assignees from the same organization",async()=>{await createTransition("org","sales",payload());expect(mocks.members).toHaveBeenCalledWith(expect.objectContaining({where:{organizationId:"org",active:true,role:{not:"CLIENT"}}}));});
 it("protects client linking from cross-organization references",async()=>{mocks.client.mockResolvedValue(null);await expect(createTransition("org","sales",{...payload(),clientId:"foreign-client"})).rejects.toThrow("Cliente não encontrado");expect(mocks.client).toHaveBeenCalledWith({where:{id:"foreign-client",organizationId:"org"},select:{id:true,document:true}});expect(mocks.create).not.toHaveBeenCalled();});

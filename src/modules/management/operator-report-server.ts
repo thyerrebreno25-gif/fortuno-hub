@@ -14,6 +14,7 @@ import {reportPeriod,type OperatorDayReport,type OperatorDayRow,type ReportKind,
 import {buildServiceSnapshot} from "./service-report-snapshot";
 import {operatorServiceAttention} from "./operator-service-attention-server";
 import {activityAtDayClose} from "./operator-day-close";
+import {middayCounts,middayCutoff} from './midday-goal';
 export async function buildOperatorDayReport(member:Pick<AssistantMember,"id"|"organizationId"|"userId"|"role">,day?:string,now=new Date(),kind:ReportKind="GENERAL"):Promise<OperatorDayReport>{
  if(!["MASTER","ADMIN","MANAGER"].includes(member.role))throw new Error("Sem permissão para relatórios da equipe.");
  const period=kind==="SERVICE"?analyticsPeriod(day||brazilDay(now),day||brazilDay(now)):reportPeriod(day,now),org=member.organizationId,permissions=await getRolePermissions(org,member.role);
@@ -27,6 +28,8 @@ export async function buildOperatorDayReport(member:Pick<AssistantMember,"id"|"o
  const index=new Map(rows.map(row=>[row.userId,row])),ids=rows.map(row=>row.userId);
  const available={whatsapp:permissions.WHATSAPP.canView,operations:permissions.OPERATIONS.canView,daily:permissions.DAILY_ACTIVITIES.canView},warnings:string[]=[];
  const workEnd=kind==="SERVICE"&&now<period.end?now:period.end;
+ const middayCutoffAt=kind==='SERVICE'?middayCutoff(period.from):null;
+ const middayEnd=middayCutoffAt?new Date(Math.min(+now,+middayCutoffAt)+(+now>=+middayCutoffAt?1:0)):null;
  const pendingWork:PendingReportWork[]=[];
  let serviceSnapshot:OperatorDayReport["serviceSnapshot"];
  let serviceAttention:OperatorDayReport["serviceAttention"];
@@ -53,9 +56,10 @@ export async function buildOperatorDayReport(member:Pick<AssistantMember,"id"|"o
    if(service.attention.truncated)warnings.push("A análise de atendimento atingiu o limite de consulta; tempos e alertas podem estar parciais.");
   })(),
   (async()=>{if(!available.operations)return;
-   const cohort=await prisma.operationActivity.findMany({where:{organizationId:org,createdAt:{lt:workEnd},AND:[{OR:[{scheduledDate:{gte:new Date(period.from+"T00:00Z"),lt:new Date(+new Date(period.from+"T00:00Z")+86400000)}},{scheduledDate:null,dueAt:{gte:period.start,lt:period.end}}]},{OR:[{deletedAt:null},{deletedAt:{gte:workEnd}}]}]},select:{responsibleId:true,status:true,completedAt:true,deletedAt:true,updatedAt:true,events:{where:{type:{in:["CREATED","ASSIGNED","STARTED","RESUMED","PAUSED","BLOCKED","DISREGARDED","COMPLETED","ACTIVITY_DELETED","STATUS_CHANGED"]}},select:{type:true,message:true,metadata:true,createdAt:true},orderBy:{createdAt:"desc"}}},take:20001});
+   const cohort=await prisma.operationActivity.findMany({where:{organizationId:org,createdAt:{lt:workEnd},AND:[{OR:[{scheduledDate:{gte:new Date(period.from+"T00:00Z"),lt:new Date(+new Date(period.from+"T00:00Z")+86400000)}},{scheduledDate:null,dueAt:{gte:period.start,lt:period.end}}]},{OR:[{deletedAt:null},{deletedAt:{gte:middayEnd||workEnd}}]}]},select:{createdAt:true,responsibleId:true,status:true,completedAt:true,deletedAt:true,updatedAt:true,events:{where:{type:{in:["CREATED","ASSIGNED","STARTED","RESUMED","PAUSED","BLOCKED","DISREGARDED","COMPLETED","ACTIVITY_DELETED","STATUS_CHANGED"]}},select:{type:true,message:true,metadata:true,createdAt:true},orderBy:{createdAt:"desc"}}},take:20001});
    if(cohort.length>20000)warnings.push("A programação do dia ultrapassou o limite de consulta; o percentual de execução não foi calculado.");
    else{for(const row of rows)Object.assign(row,{scheduled:0,deliveredScheduled:0,pendingAtClose:0,ignoredScheduled:0,unknownAtClose:0,blockedAtClose:0,notStartedScheduled:0});for(const activity of cohort){const state=activityAtDayClose(activity,workEnd),row=index.get(state.responsibleId||"");if(!row||state.status==="REMOVED")continue;row.scheduled!++;if(state.status==="COMPLETED")row.deliveredScheduled!++;else if(state.status==="DISREGARDED")row.ignoredScheduled!++;else if(state.status==="UNKNOWN")row.unknownAtClose!++;else{row.pendingAtClose!++;if(state.status==="OPEN")row.notStartedScheduled!++;if(state.status==="BLOCKED")row.blockedAtClose!++;}}}
+   if(middayEnd&&cohort.length<=20000){const counts=middayCounts(cohort,ids,middayEnd);for(const row of rows)row.midday=counts.get(row.userId);}
    const today=brazilDay(now),dayStart=new Date(today+"T00:00:00-03:00");
    const currentPending={organizationId:org,deletedAt:null,responsibleId:{in:ids},status:{notIn:["COMPLETED","DISREGARDED"] as Array<"COMPLETED"|"DISREGARDED">},createdAt:{lt:now}};
    const [completions,pending,entries,dueToday,overdue]=await Promise.all([
@@ -94,5 +98,5 @@ export async function buildOperatorDayReport(member:Pick<AssistantMember,"id"|"o
    for(const row of pending){const target=index.get(row.responsibleId);if(target)target.dailyPending=row._count._all;}
   })(),
  ]);
- return {presentationVersion:2,kind,pendingWork,serviceSnapshot,meetings,feedback,feedbackDay:feedbackPeriod.from,day:period.from,generatedAt:now.toISOString(),scope:member.role==="MANAGER"?"Minha equipe":"Toda a equipe",available:{...available,...(kind!=="SERVICE"&&permissions.MEETINGS?.canView?{meetings:true}:{})},warnings,rows:rows.sort((a,b)=>b.messages-a.messages||b.tasksCompleted-a.tasksCompleted||a.name.localeCompare(b.name,"pt-BR")),...(serviceAttention?{serviceAttention}:{})};
+ return {presentationVersion:2,kind,...(middayCutoffAt?{middayCutoffAt:middayCutoffAt.toISOString()}:{}),pendingWork,serviceSnapshot,meetings,feedback,feedbackDay:feedbackPeriod.from,day:period.from,generatedAt:now.toISOString(),scope:member.role==="MANAGER"?"Minha equipe":"Toda a equipe",available:{...available,...(kind!=="SERVICE"&&permissions.MEETINGS?.canView?{meetings:true}:{})},warnings,rows:rows.sort((a,b)=>b.messages-a.messages||b.tasksCompleted-a.tasksCompleted||a.name.localeCompare(b.name,"pt-BR")),...(serviceAttention?{serviceAttention}:{})};
 }

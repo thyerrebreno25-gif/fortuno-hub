@@ -11,7 +11,7 @@ const text=z.string().trim().max(500);
 const creation=z.object({
   workflowType:z.enum(["ONBOARDING","OFFBOARDING"]),
   companyName:text.min(2),tradeName:text.default(""),cnpj:text.min(14),
-  contactName:text.min(2),contactPhone:text.min(8),contactEmail:z.email().max(254),
+  contactName:text.default(""),contactPhone:text.default(""),contactEmail:z.string().trim().max(254).refine(value=>!value||z.email().safeParse(value).success).default(""),
   startDate:z.iso.date(),expectedEndDate:z.iso.date(),team:text.min(2),
   notes:z.string().trim().max(10000).default(""),clientId:z.string().trim().max(128).nullish(),
   assignments:z.object({commercial:text,financial:text.min(1),supervisor:text.min(1),operator:text.min(1),manager:text.min(1)}),
@@ -59,12 +59,12 @@ export async function createTransition(organizationId:string,userId:string,input
     if(selected&&candidates.some(client=>client.id!==selected.id))throw new TransitionError("Este CNPJ pertence a outro cadastro de cliente.",409);
     if(!clientId&&body.workflowType==="OFFBOARDING")throw new TransitionError("Selecione o cliente cadastrado para registrar sua saída.");
     if(!clientId){
-      const client=await tx.client.create({data:{organizationId,name:body.companyName,normalizedName:normalizeText(body.companyName),document:digits,active:true,operationalEmail:body.contactEmail,operationLeaderId:body.assignments.supervisor,generalResponsibleId:body.assignments.operator,serviceSquad:body.team==="Força Tática Financeira"?"SQUAD_1":body.team==="Elite do Fluxo"?"SQUAD_2":null,notionSquad:body.team}});
+      const client=await tx.client.create({data:{organizationId,name:body.companyName,normalizedName:normalizeText(body.companyName),document:digits,active:true,operationalEmail:body.contactEmail||null,operationLeaderId:body.assignments.supervisor,generalResponsibleId:body.assignments.operator,serviceSquad:body.team==="Força Tática Financeira"?"SQUAD_1":body.team==="Elite do Fluxo"?"SQUAD_2":null,notionSquad:body.team}});
       clientId=client.id;
       await tx.auditLog.create({data:{userId,action:"CLIENT_CREATED_FROM_ONBOARDING",entity:"Client",entityId:client.id,afterData:jsonData({name:body.companyName,document:digits})}});
     }
     const project={...body,clientId,cnpj,workflowVersion:TRANSITION_VERSION,...(body.workflowType==="OFFBOARDING"?{offboardingRulesVersion:2}:{}),stages,supervisor:name(body.assignments.supervisor),analystLead:name(body.assignments.operator),responsible:name(body.assignments.supervisor),attachments:[]};
-    return tx.onboarding.create({data:{organizationId,createdById:userId,clientId,companyName:body.companyName,tradeName:body.tradeName||null,cnpj,contactName:body.contactName,contactPhone:body.contactPhone,contactEmail:body.contactEmail,supervisor:project.supervisor,analystLead:project.analystLead,team:body.team,responsibleName:project.responsible,responsibleId:body.assignments.supervisor,status:body.handoverReceived&&body.workflowType==="ONBOARDING"?"IN_PROGRESS":"OPEN",startDate:new Date(body.startDate+"T12:00:00Z"),expectedEndDate:new Date(body.expectedEndDate+"T12:00:00Z"),notes:body.notes||null,projectData:jsonData(project),history:{create:{userId,action:"TRANSITION_CREATED",entity:"ONBOARDING_PROJECT",afterData:jsonData({workflowType:body.workflowType,workflowVersion:TRANSITION_VERSION,assignments:body.assignments,handoverReceived:body.handoverReceived})}}}});
+    return tx.onboarding.create({data:{organizationId,createdById:userId,clientId,companyName:body.companyName,tradeName:body.tradeName||null,cnpj,contactName:body.contactName||null,contactPhone:body.contactPhone||null,contactEmail:body.contactEmail||null,supervisor:project.supervisor,analystLead:project.analystLead,team:body.team,responsibleName:project.responsible,responsibleId:body.assignments.supervisor,status:body.handoverReceived&&body.workflowType==="ONBOARDING"?"IN_PROGRESS":"OPEN",startDate:new Date(body.startDate+"T12:00:00Z"),expectedEndDate:new Date(body.expectedEndDate+"T12:00:00Z"),notes:body.notes||null,projectData:jsonData(project),history:{create:{userId,action:"TRANSITION_CREATED",entity:"ONBOARDING_PROJECT",afterData:jsonData({workflowType:body.workflowType,workflowVersion:TRANSITION_VERSION,assignments:body.assignments,handoverReceived:body.handoverReceived})}}}});
   });
 }
 export function transitionParticipant(project:Project,userId:string) {

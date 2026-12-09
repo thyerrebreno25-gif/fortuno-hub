@@ -1,0 +1,7 @@
+# Meta das 13h e contatos opcionais — 09/12/2026
+
+- Meta de 50% nas imagens SERVICE, por colaborador, squad e visão geral. A base contém as atividades programadas para o dia, sem desconsideradas; backlog concluído não infla o percentual. Sem base, sem tarefas ou com estado histórico desconhecido não há alerta indevido. A comparação usa a fração exata; o percentual exibido não arredonda uma falha para 50%.
+- Reutilizada a consulta de atividades: estado e responsável reconstruídos até 13h de Brasília, sem considerar conclusões posteriores. Equipes agregam contagens e não médias de percentuais. Gerações antes do corte mostram acompanhamento parcial sem alerta de meta vencida. Relatório GENERAL/08h preservado.
+- PNG real renderizado em 1600 × 1366 com dados fictícios e inspecionado visualmente; nomes, percentuais, alertas, barras e rodapé cabem. Fixture com 40% sinaliza equipe e pessoa; 60% mostra meta atingida. Prévia privada em tmp/dec09-midday-report/meta-13h.png.
+- Criação ONBOARDING/OFFBOARDING aceita contatos vazios ou ausentes. Campo de e-mail preenchido continua validado; cliente novo sem e-mail recebe null. CNPJ, responsáveis, escopo da organização, datas internas e sequência do processo continuam validados. Nenhum processo existente convertido ou alterado para teste.
+- 70 testes aprovados em seis arquivos; TypeScript e lint aprovados na preparação. Nenhum relatório, e-mail ou mensagem real enviado durante a validação.
