@@ -97,10 +97,10 @@ describe("classificação e roteamento do Atendimento", () => {
     const result = await classifyAndRouteEmail({ organizationId: "org-1", senderEmail: "financeiro@cliente.com", subject: "Abismo Anhumas: boleto emitido para cobrar cliente", textBody: "Segue nota fiscal emitida e boleto para recebimento." });
     expect(result.clientId).toBe(abismoClient.id); expect(result.area).toBe("ACCOUNTS_RECEIVABLE"); expect(result.assignedToId).toBe("user-ar");
   });
-  it("keeps ambiguous payable/receivable matters unassigned for review", async () => {
+  it("routes ambiguous payable/receivable matters to client supervision for review", async () => {
     database.findClients.mockResolvedValue([abismoClient]);
     const result = await classifyAndRouteEmail({ organizationId: "org-1", senderEmail: "contato@test.com", subject: "Abismo Anhumas", textBody: "Contas a pagar e contas a receber." });
-    expect(result.area).toBe("UNKNOWN"); expect(result.assignedToId).toBeNull(); expect(result.isSpam).toBe(false);
+    expect(result.area).toBe("UNKNOWN"); expect(result.assignedToId).toBe("user-leader"); expect(result.isSpam).toBe(false);
   });
   it("does not concatenate unrelated numbers into a client's CNPJ", async () => {
     database.findClients.mockResolvedValue([abismoClient]);
@@ -122,7 +122,7 @@ describe("classificação e roteamento do Atendimento", () => {
     database.findClients.mockResolvedValue([abismoClient]);
     const result = await classifyAndRouteEmail({ organizationId: "org-1", senderEmail: "contato@test.com", subject: "Abismo Anhumas: documentos", textBody: "Por favor, confirmar o recebimento deste e-mail. Preciso receber a documentação." });
     expect(result.area).toBe("GENERAL");
-    expect(result.assignedToId).toBe("user-general");
+    expect(result.assignedToId).toBe("user-leader");
   });
   it("ignores a quoted old client conversation", async () => {
     database.findClients.mockResolvedValue([abismoClient]);
@@ -167,3 +167,5 @@ describe("identificação automática do cliente do e-mail", () => {
 });
 
 it("automatic triage does not assign inactive collaborators",async()=>{vi.clearAllMocks();triageStore.read.mockResolvedValue({policy:{version:1,mode:"AUTOMATIC",assignAutomatically:true,rules:[]}});database.findClients.mockResolvedValue([abismoClient]);database.findIdentities.mockResolvedValue([]);database.findMember.mockResolvedValue(null);const result=await classifyAndRouteEmail({organizationId:"org-1",senderEmail:"x@test.com",subject:"Abismo Anhumas: boleto",textBody:"Segue fatura"});expect(result.clientId).toBe(abismoClient.id);expect(result.assignedToId).toBeNull();expect(database.findMember.mock.calls[0][0].where).toMatchObject({organizationId:"org-1",active:true,role:{not:"CLIENT"}});});
+
+it('derives owners for new identified tickets even when the old policy only identified clients',async()=>{triageStore.read.mockResolvedValue({policy:{version:1,mode:'AUTOMATIC',assignAutomatically:false,rules:[]}});database.findClients.mockResolvedValue([abismoClient]);database.findIdentities.mockResolvedValue([]);database.findMember.mockResolvedValue({userId:'user-ap'});const result=await classifyAndRouteEmail({organizationId:'org-1',senderEmail:'x@test.com',subject:'Abismo Anhumas: boleto',textBody:'Segue fatura'});expect(result).toMatchObject({clientId:abismoClient.id,assignedToId:'user-ap',area:'ACCOUNTS_PAYABLE',identificationOnly:false});});

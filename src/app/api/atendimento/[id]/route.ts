@@ -1,3 +1,7 @@
+import {emailBoxes,emailBox} from "@/modules/atendimento/email-boxes";
+import {emailBoxAssignee,emailRoutingClientSelect} from "@/modules/atendimento/email-box-routing";
+import {evaluateEmailTriage} from "@/modules/atendimento/routing/triage-engine";
+import {emptyTriagePolicy} from "@/modules/atendimento/routing/triage-policy";
 import {routingFromStoredMessage,isRelaySender} from "@/modules/atendimento/email-routing-context";
 import {learnEmailSpam,forgetEmailSpam} from "@/modules/atendimento/spam";
 import { emailChannel } from "@/modules/atendimento/email-channel";
@@ -155,12 +159,23 @@ export async function PATCH(request: Request, context: Context) {
         },
       }),
     ]);
+  } else if (action === "box") {
+    if(!current.clientId||!emailBoxes.some(box=>box.value===body.box))return NextResponse.json({error:"Selecione uma caixa válida de um cliente identificado."},{status:400});
+    const client=await prisma.client.findFirst({where:{id:current.clientId,organizationId:member.organizationId,active:true},select:emailRoutingClientSelect});
+    if(!client)return NextResponse.json({error:"Cliente indisponível."},{status:400});
+    const box=emailBoxes.find(box=>box.value===body.box)!.value;
+    const area=box==="SUPERVISION"?"GENERAL":box;
+    const assignedToId=await emailBoxAssignee(member.organizationId,client,area);
+    await prisma.$transaction([prisma.serviceTicket.update({where:{id},data:{routingArea:area,assignedToId,assignedAt:assignedToId?new Date():null}}),prisma.serviceTicketHistory.create({data:{ticketId:id,userId:member.userId,type:"EMAIL_BOX_CHANGED",message:"Ticket direcionado para a caixa do cliente.",metadata:{previousArea:current.routingArea,area:box,assignedToId}}})]);
   } else if (action === "client") {
     if(!canManage)return NextResponse.json({error:"Apenas gestão pode alterar o cliente."},{status:403});
     const clientId=typeof body.clientId==="string"&&body.clientId?body.clientId:null;
-    const client=clientId?await prisma.client.findFirst({where:{id:clientId,organizationId:member.organizationId,active:true},select:{id:true,serviceSquad:true}}):null;
+    const client=clientId?await prisma.client.findFirst({where:{id:clientId,organizationId:member.organizationId,active:true},select:emailRoutingClientSelect}):null;
     if(clientId&&!client)return NextResponse.json({error:"Cliente inválido."},{status:400});
-    await prisma.$transaction([prisma.serviceTicket.update({where:{id},data:{clientId,routingSquad:client?.serviceSquad||null}}),prisma.serviceTicketHistory.create({data:{ticketId:id,userId:member.userId,type:"CLIENT_CHANGED",message:"Cliente do e-mail atualizado; responsável preservado.",metadata:{clientId,identificationOnly:true}}})]);
+    const original=await prisma.serviceMessage.findFirst({where:{ticketId:id,direction:"INBOUND"},orderBy:{receivedAt:"desc"}});
+    const area=evaluateEmailTriage({senderEmail:current.senderEmail,subject:current.subject,textBody:original?.textBody||current.snippet||"",htmlBody:original?.htmlBody||""},[],[],emptyTriagePolicy).area;
+    const assignedToId=client?await emailBoxAssignee(member.organizationId,client,area):null;
+    await prisma.$transaction([prisma.serviceTicket.update({where:{id},data:{clientId,routingSquad:client?.serviceSquad||null,routingArea:area,assignedToId,assignedAt:assignedToId?new Date():null}}),prisma.serviceTicketHistory.create({data:{ticketId:id,userId:member.userId,type:"CLIENT_CHANGED",message:"Cliente identificado e ticket direcionado à caixa financeira.",metadata:{clientId,box:emailBox(area),assignedToId}}})]);
   } else if (action === "status") {
     const status = String(body.status || "");
     const valid = [

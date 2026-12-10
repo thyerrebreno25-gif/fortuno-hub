@@ -1,4 +1,5 @@
 "use client";
+import {emailBoxes,emailBox} from "../email-boxes";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import { EmailMessageHtml } from "./email-message-html";
@@ -239,6 +240,7 @@ export function EmailTicketDrawer({
   const detailsPanel=ticket?<Stack gap="lg">
     <Text size="sm" c="dimmed">Organize o vínculo e o andamento deste e-mail.</Text>
     <Select label="Cliente vinculado" searchable clearable disabled={!canManage||saving} data={clientOptions} value={ticket.client?.id||null} onChange={clientId=>void updateTicket("client",{clientId})}/>
+    <Select label="Caixa do cliente" description="O responsável é definido pelo cadastro financeiro do cliente." disabled={!ticket.client?.id||!canEditTicket||saving} data={[...emailBoxes]} value={emailBox(ticket.routingArea)} onChange={box=>box&&void updateTicket("box",{box})}/>
     <Select label="Responsável" searchable clearable disabled={!canManage||saving} data={memberOptions} value={ticket.assignedTo?.id||null} onChange={assignedToId=>void updateTicket("assign",{assignedToId})}/>
     <SimpleGrid cols={{base:1,sm:2}}><Select label="Situação" disabled={!canEditTicket||saving} data={Object.entries(statusLabels).map(([value,label])=>({value,label:String(label)}))} value={ticket.status} onChange={status=>status&&void updateTicket("status",{status})}/>
     <Select label="Prioridade" disabled={!canEditTicket||saving} data={[{value:"LOW",label:"Baixa"},{value:"MEDIUM",label:"Média"},{value:"HIGH",label:"Alta"},{value:"CRITICAL",label:"Crítica"}]} value={ticket.priority} onChange={priority=>priority&&void updateTicket("priority",{priority})}/></SimpleGrid>
@@ -272,7 +274,7 @@ export function EmailTicketDrawer({
                   fw={700}
                   tt="uppercase"
                 >
-                  Conversa por e-mail
+                  Ticket de e-mail
                 </Text>
 
                 <Text fw={700} size="sm" lineClamp={1}>

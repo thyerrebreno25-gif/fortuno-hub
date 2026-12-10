@@ -1,0 +1,8 @@
+import {expect,it} from 'vitest';
+import {stageDeadline,planStageDeadlines,releaseNextStage} from './stage-deadlines';
+import {transitionStages} from './transition-workflow';
+it('excludes weekends, national holidays and organization closures',()=>{expect(stageDeadline('2026-12-23',2,new Set(['2026-12-24']))).toBe('2026-12-29');expect(stageDeadline('2026-12-31',1)).toBe('2027-01-04');});
+it('requires a positive whole duration for every canonical stage',()=>{const stages=transitionStages('OFFBOARDING');expect(()=>planStageDeadlines(stages,{},'2026-12-10',new Set())).toThrow('todas');expect(()=>stageDeadline('2026-12-10',0)).toThrow();expect(()=>stageDeadline('2026-12-10',1.5)).toThrow();});
+it('projects the complete process and starts only the first stage',()=>{const stages=transitionStages('OFFBOARDING'),days=Object.fromEntries(stages.map(s=>[s.id,2])),result=planStageDeadlines(stages,days,'2026-12-11',new Set());expect(result[0].dueOn).toBe('2026-12-15');expect(result[1].dueOn).toBeUndefined();expect(result[1].plannedDue).toBe('2026-12-17');expect(result.every(s=>s.durationBusinessDays===2)).toBe(true);});
+it('counts the next stage from actual release, not the original projection',()=>{const stages=transitionStages('OFFBOARDING'),days=Object.fromEntries(stages.map(s=>[s.id,2])),result=planStageDeadlines(stages,days,'2026-12-01',new Set());releaseNextStage(result,0,new Date('2026-12-11T15:00:00Z'),new Set());expect(result[1].dueOn).toBe('2026-12-15');expect(result[2].dueOn).toBeUndefined();});
+it('does not introduce deadlines into old processes',()=>{const stages=transitionStages('ONBOARDING');releaseNextStage(stages,0,new Date(),new Set());expect(stages[1].dueOn).toBeUndefined();});

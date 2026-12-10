@@ -1,3 +1,7 @@
+import {emailBoxOwner} from "@/modules/atendimento/email-boxes";
+import {emailRoutingClientSelect} from "@/modules/atendimento/email-box-routing";
+import {evaluateEmailTriage} from "@/modules/atendimento/routing/triage-engine";
+import {emptyTriagePolicy} from "@/modules/atendimento/routing/triage-policy";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -33,7 +37,7 @@ export async function POST(request: Request) {
     const tickets = await prisma.$transaction(async tx => {
       const client = action === "client" ? await tx.client.findFirst({
         where: { id: clientId, organizationId: member.organizationId, active: true },
-        select: { id: true, serviceSquad: true },
+        select: emailRoutingClientSelect,
       }) : null;
       if (action === "client" && !client) throw new BatchError("Cliente não encontrado ou inativo nesta organização.", 400);
       const where = { id: { in: [...ids].sort() }, organizationId: member.organizationId, ...emailChannel, ...(!canManage ? { assignedToId: member.userId } : {}) };
@@ -42,7 +46,8 @@ export async function POST(request: Request) {
       const locked = await tx.serviceTicket.updateMany({ where, data: { updatedAt: new Date() } });
       if (locked.count !== ids.length) throw new BatchError("Algum e-mail não está mais disponível ou não pertence à sua caixa. Atualize a lista e revise a seleção.", 409);
       const rows = await tx.serviceTicket.findMany({ where, select: {
-        id: true, status: true, clientId: true, senderEmail: true, senderName: true,
+        id: true, status: true, clientId: true, senderEmail: true, senderName: true,subject:true,snippet:true,routingArea:true,
+        messages:{where:{direction:"INBOUND"},orderBy:{receivedAt:"desc"},take:1,select:{textBody:true,htmlBody:true}},
         history: { where: { type: { in: [MAILBOX_ARCHIVE, MAILBOX_TRASH] } }, select: { type: true } },
       } });
       if (rows.length !== ids.length) throw new BatchError("A seleção mudou. Atualize a lista e tente novamente.", 409);
@@ -70,9 +75,12 @@ export async function POST(request: Request) {
         const changed = rows.filter(row => row.status !== "SPAM");
         if (changed.length) await tx.serviceTicketHistory.createMany({ data: changed.map(row => ({ ticketId: row.id, userId: member.userId, type: "STATUS_CHANGED", message: "E-mail marcado como Spam.", metadata: { previousStatus: row.status, status: "SPAM" } })) });
       } else if (client) {
-        await tx.serviceTicket.updateMany({ where, data: { clientId: client.id, routingSquad: client.serviceSquad } });
-        const changed = rows.filter(row => row.clientId !== client.id);
-        if (changed.length) await tx.serviceTicketHistory.createMany({ data: changed.map(row => ({ ticketId: row.id, userId: member.userId, type: "CLIENT_CHANGED", message: "Cliente do e-mail atualizado; responsável preservado.", metadata: { clientId: client.id, previousClientId: row.clientId, identificationOnly: true } })) });
+        const owners=[client.payableResponsibleId,client.receivableResponsibleId,client.operationLeaderId,client.generalResponsibleId].filter((id):id is string=>Boolean(id));
+        const members=await tx.organizationMember.findMany({where:{organizationId:member.organizationId,userId:{in:owners},active:true,role:{not:"CLIENT"}},select:{userId:true}});
+        const active=new Set(members.map(row=>row.userId));
+        const routed=rows.map(row=>{const message=row.messages?.[0],area=evaluateEmailTriage({senderEmail:row.senderEmail,subject:row.subject||"",textBody:message?.textBody||row.snippet||"",htmlBody:message?.htmlBody||""},[],[],emptyTriagePolicy).area,owner=emailBoxOwner(client,area);return {row,area,assignedToId:owner&&active.has(owner)?owner:null};});
+        for(const area of [...new Set(routed.map(item=>item.area))]){const group=routed.filter(item=>item.area===area),assignedToId=group[0].assignedToId;await tx.serviceTicket.updateMany({where:{...where,id:{in:group.map(item=>item.row.id)}},data:{clientId:client.id,routingSquad:client.serviceSquad,routingArea:area,assignedToId,assignedAt:assignedToId?new Date():null}});}
+        await tx.serviceTicketHistory.createMany({data:routed.map(({row,area,assignedToId})=>({ticketId:row.id,userId:member.userId,type:"CLIENT_CHANGED",message:"Cliente identificado e ticket direcionado à caixa financeira.",metadata:{clientId:client.id,previousClientId:row.clientId,area,assignedToId}}))});
       }
       return rows;
     }, { maxWait: 5000, timeout: 20000 });

@@ -1,3 +1,4 @@
+import {emailBoxAssignee} from "../email-box-routing";
 import {emailSenderIsSpam} from "../spam";
 import { readEmailTriagePolicy } from "./triage-store";
 import { evaluateEmailTriage } from "./triage-engine";
@@ -214,7 +215,8 @@ export async function classifyAndRouteEmail(
   if(spamBlocked)return {clientId:null,assignedToId:null,area:"UNKNOWN",squad:null,confidence:100,reason:"Remetente marcado como spam pela gestão.",isSpam:true,spamScore:100,identificationOnly:true};
   if(triage.policy.mode==="AUTOMATIC"){
     const decision=evaluateEmailTriage(input,clients,identities,triage.policy);
-    if(decision.assignedToId&&!await prisma.organizationMember.findFirst({where:{organizationId:input.organizationId,userId:decision.assignedToId,active:true,role:{not:"CLIENT"}},select:{userId:true}})){decision.assignedToId=null;decision.reviewRequired=true;}
+    const identified=clients.find(client=>client.id===decision.clientId);
+    if(identified&&!decision.isSpam){decision.assignedToId=await emailBoxAssignee(input.organizationId,identified,decision.area);decision.identificationOnly=false;decision.reviewRequired=!decision.assignedToId;}
     return decision;
   }
 
@@ -382,35 +384,7 @@ export async function classifyAndRouteEmail(
     };
   }
 
-  let assignedToId =
-    client.generalResponsibleId ||
-    client.operationLeaderId ||
-    null;
-
-  if (area === "ACCOUNTS_PAYABLE") {
-    assignedToId =
-      client.payableResponsibleId ||
-      client.generalResponsibleId ||
-      client.operationLeaderId ||
-      null;
-  }
-
-  if (area === "ACCOUNTS_RECEIVABLE") {
-    assignedToId =
-      client.receivableResponsibleId ||
-      client.generalResponsibleId ||
-      client.operationLeaderId ||
-      null;
-  }
-
-  if (area === "UNKNOWN") {
-    assignedToId =
-      client.generalResponsibleId ||
-      client.operationLeaderId ||
-      null;
-  }
-
-  if (assignedToId && !await prisma.organizationMember.findFirst({ where: { organizationId: input.organizationId, userId: assignedToId, role: { not: "CLIENT" } }, select: { userId: true } })) assignedToId = null;
+  const assignedToId=await emailBoxAssignee(input.organizationId,client,area);
   const clientConfidence = Math.min(98, 55 + best.score);
 
   const areaConfidence =
@@ -427,7 +401,7 @@ export async function classifyAndRouteEmail(
 
   return {
     clientId: client.id,
-    assignedToId: confidence >= 70 && area !== "UNKNOWN" ? assignedToId : null,
+    assignedToId,
     area,
     squad: client.serviceSquad,
     confidence,

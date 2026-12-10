@@ -36,10 +36,11 @@ export async function syncOnboardingNotices(organizationId:string,now=new Date()
           const id=`onboarding-open:${project.id}:${stage.id}:${ownerId}`;desired.add(id);
           const title=`${project.workflowType==="OFFBOARDING"?"Offboarding":"Onboarding"} · etapa pendente`;
           const body=`Cliente: ${project.companyName}\nEtapa: ${stage.name}\n${pending.length?`${pending.length} item(ns) em aberto:\n${pending.map(task=>"• "+task.title).join("\n")}`:"Checklist concluído. Finalize a etapa para liberar a próxima."}`;
+          const dueAt=stage.dueOn?new Date(stage.dueOn+"T23:59:59-03:00"):row.expectedEndDate;
           const old=existing.find(notice=>notice.id===id);
-          if(!old){await tx.notice.create({data:{id,organizationId,authorMemberId:members.find(member=>member.userId===row.createdById)?.id||recipient.id,scope:"MEMBERS",kind:"REMINDER",priority:"NORMAL",title,body,dueAt:row.expectedEndDate,recipients:{create:[{memberId:recipient.id}]}}});}
-          else if(old.closedAt||old.title!==title||old.body!==body||old.dueAt?.toISOString()!==row.expectedEndDate.toISOString()){
-            await tx.notice.update({where:{id},data:{title,body,dueAt:row.expectedEndDate,closedAt:null}});
+          if(!old){await tx.notice.create({data:{id,organizationId,authorMemberId:members.find(member=>member.userId===row.createdById)?.id||recipient.id,scope:"MEMBERS",kind:"REMINDER",priority:"NORMAL",title,body,dueAt,recipients:{create:[{memberId:recipient.id}]}}});}
+          else if(old.closedAt||old.title!==title||old.body!==body||old.dueAt?.toISOString()!==dueAt.toISOString()){
+            await tx.notice.update({where:{id},data:{title,body,dueAt,closedAt:null}});
             if(old.closedAt)await tx.noticeRecipient.updateMany({where:{noticeId:id},data:{completedAt:null,viewedAt:null}});
           }
         }

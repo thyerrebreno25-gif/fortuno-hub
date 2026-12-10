@@ -21,6 +21,11 @@ export type Stage = {
   department: string;
   weight: number;
   tasks: Task[];
+  durationBusinessDays?: number;
+  plannedStart?: string;
+  plannedDue?: string;
+  releasedOn?: string;
+  dueOn?: string;
   completedAt?: string | null;
   completedBy?: string | null;
 };

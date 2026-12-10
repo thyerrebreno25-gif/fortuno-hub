@@ -1,4 +1,5 @@
 "use client";
+import {emailBoxes,type EmailBox} from "@/modules/atendimento/email-boxes";
 import {EmailListItem,type EmailListTicket} from "@/modules/atendimento/components/email-list-item";
 import {EMAIL_DRAG_TYPE,draggedEmailIds,parseDraggedEmails,pruneEmailSelection,type MailboxAction} from "@/modules/atendimento/email-selection";
 import {emailNavigation,emailQueryKey,type EmailNavigationTarget} from "@/modules/atendimento/email-navigation";
@@ -90,6 +91,8 @@ export default function AtendimentoPage() {
   const [loadedQueryKey,setLoadedQueryKey]=useState("");
   const [stats, setStats] = useState<Any>({});
   const [view, setView] = useState("GENERAL");
+  const [emailArea,setEmailArea]=useState<EmailBox|null>(null);
+  const [boxCounts,setBoxCounts]=useState<Record<string,Record<string,number>>>({});
   const [clientId, setClientId] = useState<string | null>(null);
   const [clientCounts, setClientCounts] = useState<Record<string, number>>({});
   const [page, setPage] = useState(1), [total, setTotal] = useState(0);
@@ -151,6 +154,7 @@ export default function AtendimentoPage() {
     const request = ++listSequence.current;
     const query = new URLSearchParams({ view, page: String(page) });
     if(clientId) query.set("clientId", clientId);
+    if(emailArea)query.set("box",emailArea);
     if (search.trim()) query.set("search", search.trim());
 
     const response = await fetch(
@@ -160,21 +164,21 @@ export default function AtendimentoPage() {
     const body = await readMailboxResponse<Any>(response,"Não foi possível concluir a operação na Central de e-mails.");
     if (!response.ok) throw new Error(body.error || "Erro ao carregar chamados.");
     if(request !== listSequence.current) return;
-    setLoadedQueryKey(emailQueryKey({view,clientId,search,page}));
-    setTotal(body.total || 0); setClientCounts(body.clientCounts || {});
+    setLoadedQueryKey(emailQueryKey({view,clientId,search,page,box:emailArea}));
+    setBoxCounts(body.boxCounts||{});setTotal(body.total || 0); setClientCounts(body.clientCounts || {});
     const lastPage = Math.max(1, Math.ceil((body.total || 0) / 100)); if(page > lastPage) setPage(lastPage);
     setTickets(body.tickets || []);
     setCheckedIds(current=>pruneEmailSelection(current,body.tickets||[]));
     setStats(body.stats || {});
     const pending=pendingNavigation.current;
-    if(pending&&pending.key===emailQueryKey({view,clientId,search,page})&&pending.sequence===detailSequence.current){
+    if(pending&&pending.key===emailQueryKey({view,clientId,search,page,box:emailArea})&&pending.sequence===detailSequence.current){
       pendingNavigation.current=null;
       const destination=pending.edge==="first"?body.tickets?.[0]:body.tickets?.at(-1);
       if(destination&&ticketOpener.current)await ticketOpener.current(destination.id);
       else setError("A lista de e-mails mudou. Volte à lista para escolher outra mensagem.");
       setNavigationBusy(false);
     }
-  }, [view, search, clientId, page]);
+  }, [view, search, clientId, page,emailArea]);
 
   async function archiveMailbox(action: "archive" | "restore" | "delete") {
     if(archiveBusy.current)return;
@@ -366,16 +370,16 @@ export default function AtendimentoPage() {
     return (bootstrap?.clients||[]).filter((client:Any)=>!needle||fold(client.name).includes(needle));
   },[bootstrap,clientSearch]);
   const closeReading=()=>{detailSequence.current++;pendingNavigation.current=null;setNavigationBusy(false);setDetailLoading(false);setSelected(null);setSelectedId(null);setNote("");};
-  const listReady=loadedQueryKey===emailQueryKey({view,clientId,search,page});
+  const listReady=loadedQueryKey===emailQueryKey({view,clientId,search,page,box:emailArea});
   const navigation=emailNavigation({tickets:listReady?tickets:[],selectedId,page,total});
   const navigateEmail=(target:EmailNavigationTarget|null)=>{
     if(!target||detailLoading||navigationBusy||saving||markingUnread)return;
     if("id" in target){void openTicket(target.id);return;}
-    pendingNavigation.current={key:emailQueryKey({view,clientId,search,page:target.page}),edge:target.edge,sequence:detailSequence.current};
+    pendingNavigation.current={key:emailQueryKey({view,clientId,search,page:target.page,box:emailArea}),edge:target.edge,sequence:detailSequence.current};
     setCheckedIds([]);setNavigationBusy(true);invalidateList();setPage(target.page);
   };
   const chooseFolder=(value:string)=>{setCheckedIds([]);invalidateList();setView(value);setPage(1);closeReading();};
-  const chooseClient=(value:string|null)=>{setCheckedIds([]);invalidateList();setClientId(value);setPage(1);closeReading();};
+  const chooseClient=(value:string|null)=>{setCheckedIds([]);invalidateList();setClientId(value);setEmailArea(null);setPage(1);closeReading();};
   const canEditSelected=Boolean(bootstrap?.permission?.canEdit&&(bootstrap?.currentUser?.canManage||selected?.assignedTo?.id===bootstrap?.currentUser?.id));
   const canManageMail=Boolean(bootstrap?.currentUser?.canManage);
   const canSelectTicket=(ticket:Any)=>Boolean((bootstrap?.permission?.canEdit||bootstrap?.permission?.canDelete)&&(canManageMail||ticket.assignedTo?.id===bootstrap?.currentUser?.id));
@@ -413,6 +417,7 @@ export default function AtendimentoPage() {
     void runMailboxAction("client",ids,targetClientId);
   }
   const folderLabel=views.find(row=>row[0]===view)?.[1]||"Caixa de entrada";
+  const chooseArea=(value:EmailBox)=>{setCheckedIds([]);invalidateList();setEmailArea(value);setPage(1);closeReading();};
   const selectedClientName=clientId==="UNIDENTIFIED"?"Cliente não identificado":bootstrap?.clients?.find((client:Any)=>client.id===clientId)?.name;
   async function identifyClients(){if(classifying)return;setClassifying(true);setError("");try{const response=await fetch("/api/atendimento/routing/reprocess",{method:"POST"});const result=await readMailboxResponse<Any>(response,"Não foi possível identificar os clientes.");if(!response.ok)throw new Error(result.error||"Não foi possível identificar os clientes.");setClassificationNotice(`${result.changed} e-mail(s) reclassificado(s) entre ${result.checked} verificado(s). Vínculos revisados pela equipe foram preservados.`);await loadTickets();}catch(e){setError(e instanceof Error?e.message:"Não foi possível identificar os clientes.");}finally{setClassifying(false);}}
   async function refreshMailbox(){
@@ -507,11 +512,11 @@ export default function AtendimentoPage() {
           <Text className={styles.folderHeading}>Pastas</Text>
           <div className={styles.folderList}>{views.map(([value,label,stat,Icon])=><button type="button" key={value} className={`${styles.folderButton} ${view===value?styles.folderActive:""}`} aria-pressed={view===value} onClick={()=>chooseFolder(value)}><Icon size={17}/><span>{label}</span><span className={styles.folderCount}>{stats[stat]??0}</span></button>)}</div>
           <button type="button" className={styles.clientSectionTitle} aria-expanded={clientsExpanded} onClick={()=>setClientsExpanded(v=>!v)}><IconChevronDown size={15} style={{transform:clientsExpanded?undefined:"rotate(-90deg)"}}/><span>Clientes</span><Text size="xs" c="dimmed">{bootstrap.clients?.length||0}</Text></button>
-          {clientsExpanded&&<div className={styles.clientNavigation}><TextInput aria-label="Buscar cliente na caixa de e-mails" placeholder="Buscar cliente" leftSection={<IconSearch size={14}/>} size="xs" value={clientSearch} onChange={e=>setClientSearch(e.currentTarget.value)} maxLength={150}/><ScrollArea className={styles.clientScroll} type="auto" scrollbarSize={6}><button type="button" className={`${styles.clientButton} ${!clientId?styles.clientActive:""}`} aria-pressed={!clientId} onClick={()=>chooseClient(null)}><IconBuilding size={15}/><span>Todos os clientes</span></button><button type="button" className={`${styles.clientButton} ${clientId==="UNIDENTIFIED"?styles.clientActive:""}`} aria-pressed={clientId==="UNIDENTIFIED"} onClick={()=>chooseClient("UNIDENTIFIED")}><IconUsers size={15}/><span>Não identificado</span><small>{clientCounts.UNIDENTIFIED||0}</small></button>{visibleClients.map((client:Any)=><button type="button" key={client.id} title={client.name} aria-pressed={clientId===client.id} className={`${styles.clientButton} ${clientId===client.id?styles.clientActive:""}`} onDragOver={event=>{if(canManageMail&&bootstrap.permission?.canEdit&&!saving&&event.dataTransfer.types.includes(EMAIL_DRAG_TYPE)){event.preventDefault();event.dataTransfer.dropEffect="move";setDropClientId(client.id);}}} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setDropClientId(null);}} onDrop={event=>dropOnClient(event,client.id)} data-drop-target={dropClientId===client.id} onClick={()=>chooseClient(client.id)}><IconBuilding size={15}/><span>{client.name}</span><small>{clientCounts[client.id]||0}</small></button>)}{!visibleClients.length&&<Text size="xs" c="dimmed" p="sm">Nenhum cliente encontrado.</Text>}</ScrollArea></div>}
+          {clientsExpanded&&<div className={styles.clientNavigation}><TextInput aria-label="Buscar cliente na caixa de e-mails" placeholder="Buscar cliente" leftSection={<IconSearch size={14}/>} size="xs" value={clientSearch} onChange={e=>setClientSearch(e.currentTarget.value)} maxLength={150}/><ScrollArea className={styles.clientScroll} type="auto" scrollbarSize={6}><button type="button" className={`${styles.clientButton} ${!clientId?styles.clientActive:""}`} aria-pressed={!clientId} onClick={()=>chooseClient(null)}><IconBuilding size={15}/><span>Todos os clientes</span></button><button type="button" className={`${styles.clientButton} ${clientId==="UNIDENTIFIED"?styles.clientActive:""}`} aria-pressed={clientId==="UNIDENTIFIED"} onClick={()=>chooseClient("UNIDENTIFIED")}><IconUsers size={15}/><span>Não identificado</span><small>{clientCounts.UNIDENTIFIED||0}</small></button>{visibleClients.map((client:Any)=><div key={client.id}><button type="button" key={client.id} title={client.name} aria-pressed={clientId===client.id} className={`${styles.clientButton} ${clientId===client.id?styles.clientActive:""}`} onDragOver={event=>{if(canManageMail&&bootstrap.permission?.canEdit&&!saving&&event.dataTransfer.types.includes(EMAIL_DRAG_TYPE)){event.preventDefault();event.dataTransfer.dropEffect="move";setDropClientId(client.id);}}} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setDropClientId(null);}} onDrop={event=>dropOnClient(event,client.id)} data-drop-target={dropClientId===client.id} onClick={()=>chooseClient(client.id)}><IconBuilding size={15}/><span>{client.name}</span><small>{clientCounts[client.id]||0}</small><IconChevronDown size={12} style={{transform:clientId===client.id?undefined:"rotate(-90deg)"}}/></button>{clientId===client.id&&<div aria-label={`Caixas de ${client.name}`} style={{paddingLeft:16}}>{emailBoxes.map(box=><button key={box.value} type="button" className={`${styles.clientButton} ${emailArea===box.value?styles.clientActive:""}`} aria-pressed={emailArea===box.value} onClick={()=>chooseArea(box.value)}><IconInbox size={13}/><span>{box.label}</span><small>{boxCounts[client.id]?.[box.value]||0}</small></button>)}</div>}</div>)}{!visibleClients.length&&<Text size="xs" c="dimmed" p="sm">Nenhum cliente encontrado.</Text>}</ScrollArea></div>}
         </aside>}
         <div className={styles.mailContent} data-reading={Boolean(selectedId)}>
         <section className={styles.mailList} aria-label="Lista de e-mails" aria-busy={!listReady}>
-          <div className={styles.mailListHeading}><Group gap="sm" wrap="nowrap"><Checkbox aria-label="Selecionar e-mails desta página" checked={eligibleIds.length>0&&eligibleIds.every(id=>checkedIds.includes(id))} indeterminate={checkedIds.length>0&&!eligibleIds.every(id=>checkedIds.includes(id))} disabled={!listReady||saving||!eligibleIds.length} onChange={event=>setCheckedIds(event.currentTarget.checked?eligibleIds:[])}/><div><Text fw={750} size="sm">{folderLabel}</Text><Text size="xs" c="dimmed" lineClamp={2} title={selectedClientName}>{selectedClientName||"Todos os clientes"}</Text></div></Group><Group gap="sm" wrap="nowrap"><Text className={styles.mailRange} size="xs" c="dimmed">{total?((page-1)*100+1)+"–"+Math.min(page*100,total)+" de "+total:"0 e-mails"}</Text><Badge variant="light" size="sm">{total}</Badge></Group></div>
+          <div className={styles.mailListHeading}><Group gap="sm" wrap="nowrap"><Checkbox aria-label="Selecionar e-mails desta página" checked={eligibleIds.length>0&&eligibleIds.every(id=>checkedIds.includes(id))} indeterminate={checkedIds.length>0&&!eligibleIds.every(id=>checkedIds.includes(id))} disabled={!listReady||saving||!eligibleIds.length} onChange={event=>setCheckedIds(event.currentTarget.checked?eligibleIds:[])}/><div><Text fw={750} size="sm">{folderLabel}</Text><Text size="xs" c="dimmed" lineClamp={2} title={selectedClientName}>{selectedClientName||"Todos os clientes"}{emailArea?` · ${emailBoxes.find(box=>box.value===emailArea)?.label}`:""}</Text></div></Group><Group gap="sm" wrap="nowrap"><Text className={styles.mailRange} size="xs" c="dimmed">{total?((page-1)*100+1)+"–"+Math.min(page*100,total)+" de "+total:"0 e-mails"}</Text><Badge variant="light" size="sm">{total}</Badge></Group></div>
           <ScrollArea viewportRef={listViewport} className={styles.mailListScroll} type="auto" scrollbarSize={6}>{!listReady?<FortunoLoading withinPanel variant="panel" label="Atualizando e-mails"/>:!tickets.length?<Stack align="center" gap="xs" py={65} px="md"><IconInbox size={34} stroke={1.2}/><Text fw={650} size="sm">Nenhum e-mail encontrado</Text><Text size="xs" c="dimmed" ta="center">{search.trim()?"Tente outro assunto ou remetente.":"Nenhum e-mail nesta pasta para o cliente selecionado."}</Text></Stack>:tickets.map(ticket=><EmailListItem key={ticket.id} ticket={ticket as EmailListTicket} selected={selectedId===ticket.id} expanded={!selectedId} onOpen={openTicket} checked={checkedIds.includes(ticket.id)} onToggle={toggleEmail} selectionDisabled={saving||!canSelectTicket(ticket)} onArchive={bootstrap.permission?.canEdit&&view!=="TRASH"&&view!=="ARCHIVED"?archiveEmail:undefined} onDragStart={canManageMail&&bootstrap.permission?.canEdit&&view!=="TRASH"?startEmailDrag:undefined}/>)}</ScrollArea>
           {total>100&&<Group justify="center" className={styles.mailPagination}><Pagination total={Math.ceil(total/100)} value={page} onChange={value=>{setCheckedIds([]);invalidateList();closeReading();setPage(value);}} size="xs" siblings={0}/></Group>}
         </section>
@@ -522,7 +527,7 @@ export default function AtendimentoPage() {
       </div></>}
 
       <Modal opened={clientAssignment!==null} onClose={()=>{if(!saving)setClientAssignment(null);}} title="Vincular e-mails a um cliente" centered>
-        <Stack><Text size="sm">{clientAssignment?.length||0} e-mail(s) selecionado(s). O responsável atual será mantido.</Text><Select label="Cliente" placeholder="Escolha o cliente" searchable data={clientOptions} value={assignmentClient} onChange={setAssignmentClient}/><Group justify="flex-end"><Button variant="default" disabled={saving} onClick={()=>setClientAssignment(null)}>Cancelar</Button><Button loading={saving} disabled={!assignmentClient} onClick={()=>{if(assignmentClient&&clientAssignment)void runMailboxAction("client",clientAssignment,assignmentClient).then(ok=>{if(ok)setClientAssignment(null);});}}>Vincular ao cliente</Button></Group></Stack>
+        <Stack><Text size="sm">{clientAssignment?.length||0} e-mail(s) selecionado(s). O ticket será direcionado à caixa financeira e ao responsável cadastrado do cliente.</Text><Select label="Cliente" placeholder="Escolha o cliente" searchable data={clientOptions} value={assignmentClient} onChange={setAssignmentClient}/><Group justify="flex-end"><Button variant="default" disabled={saving} onClick={()=>setClientAssignment(null)}>Cancelar</Button><Button loading={saving} disabled={!assignmentClient} onClick={()=>{if(assignmentClient&&clientAssignment)void runMailboxAction("client",clientAssignment,assignmentClient).then(ok=>{if(ok)setClientAssignment(null);});}}>Vincular ao cliente</Button></Group></Stack>
       </Modal>
       <Modal
         opened={newOpen}

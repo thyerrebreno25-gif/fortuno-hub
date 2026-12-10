@@ -1,4 +1,5 @@
 import "server-only";
+import {planStageDeadlines,releaseNextStage} from "./stage-deadlines";
 import type { Onboarding, Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
@@ -9,6 +10,7 @@ import { assignedStages, applyTransitionCommand, isTransition, TRANSITION_VERSIO
 export const jsonData = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 const text=z.string().trim().max(500);
 const creation=z.object({
+  stageDays:z.record(z.string().max(80),z.number().int().min(1).max(365)).optional(),
   workflowType:z.enum(["ONBOARDING","OFFBOARDING"]),
   companyName:text.min(2),tradeName:text.default(""),cnpj:text.min(14),
   contactName:text.default(""),contactPhone:text.default(""),contactEmail:z.string().trim().max(254).refine(value=>!value||z.email().safeParse(value).success).default(""),
@@ -40,9 +42,17 @@ export async function createTransition(organizationId:string,userId:string,input
   const members=await transitionMembers(organizationId);
   const required=body.workflowType==="ONBOARDING"?Object.values(body.assignments):[body.assignments.financial,body.assignments.supervisor,body.assignments.operator,body.assignments.manager];
   if(required.some(id=>!members.some(member=>member.id===id)))throw new TransitionError("Os responsáveis precisam ser colaboradores ativos desta organização.");
-  const stages=assignedStages(body.workflowType,body.assignments,members,body.itemOwners);
+  let stages=assignedStages(body.workflowType,body.assignments,members,body.itemOwners);
+  let holidays=new Set<string>();
+  if(body.stageDays){
+    const rows=await prisma.operationHoliday.findMany({where:{organizationId},select:{date:true}});
+    holidays=new Set(rows.map(row=>row.date.toISOString().slice(0,10)));
+    try{stages=planStageDeadlines(stages,body.stageDays,body.startDate,holidays);}
+    catch(error){throw new TransitionError(error instanceof Error?error.message:"Prazos inválidos.");}
+    if(body.workflowType==="ONBOARDING")body.expectedEndDate=stages.at(-1)!.plannedDue!;
+  }
   const now=new Date();
-  if(body.workflowType==="ONBOARDING"&&body.handoverReceived){const first=stages[0];first.completedAt=now.toISOString();first.completedBy=userId;first.tasks.forEach(task=>{task.status="NOT_APPLICABLE";task.notApplicableReason="Repasse comercial concluído antes da abertura do onboarding.";});}
+  if(body.workflowType==="ONBOARDING"&&body.handoverReceived){const first=stages[0];first.completedAt=now.toISOString();first.completedBy=userId;if(body.stageDays)releaseNextStage(stages,0,now,holidays);first.tasks.forEach(task=>{task.status="NOT_APPLICABLE";task.notApplicableReason="Repasse comercial concluído antes da abertura do onboarding.";});}
   const name=(id:string)=>{const member=members.find(member=>member.id===id);return member?.name||member?.email||"";};
   const digits=body.cnpj.replace(/\D/g,"");
   const cnpj=digits.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,"$1.$2.$3/$4-$5");
@@ -77,7 +87,9 @@ export async function updateTransitionTask(organizationId:string,id:string,actor
     const row=await tx.onboarding.findFirst({where:{id,organizationId}});if(!row)throw new TransitionError("Processo não encontrado.",404);
     const project=normalizeProject(row);if(!isTransition(project))throw new TransitionError("Este processo usa o modelo anterior.",409);
     if(row.updatedAt.toISOString()!==expectedUpdatedAt)throw new TransitionError("O processo foi atualizado por outra pessoa. Recarregue para continuar.",409);
-    const next=applyTransitionCommand(project,command,actor,new Date());
+    const commandTime=new Date();
+    const next=applyTransitionCommand(project,command,actor,commandTime);
+    if(command.action==="finishStage"&&project.stages.some(stage=>stage.durationBusinessDays)){const rows=await tx.operationHoliday.findMany({where:{organizationId},select:{date:true}});releaseNextStage(next.stages,next.stages.findIndex(stage=>stage.id===command.stageId),commandTime,new Set(rows.map(row=>row.date.toISOString().slice(0,10))));}
     // Commands can change only one assigned task or close its stage. Preserve
     // stored attachment paths; the browser receives only the public metadata.
     const stored=row.projectData as Record<string,Prisma.JsonValue>;

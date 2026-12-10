@@ -19,7 +19,7 @@ it("handles a partial last page and emails removed by status changes", () => {
 });
 it("does not reuse navigation after a folder, client, search or page change", () => {
   const query = { view: "GENERAL", clientId: null, search: "boleto", page: 1 };
-  for (const change of [{ view: "SPAM" }, { clientId: "other" }, { search: "nota" }, { page: 2 }]) {
+  for (const change of [{ view: "SPAM" }, { clientId: "other" }, { search: "nota" }, { page: 2 },{box:"ACCOUNTS_PAYABLE"}]) {
     expect(emailQueryKey({ ...query, ...change })).not.toBe(emailQueryKey(query));
   }
   expect(emailQueryKey({ ...query, search: " boleto " })).toBe(emailQueryKey(query));

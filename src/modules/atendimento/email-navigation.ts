@@ -17,6 +17,6 @@ export function emailNavigation({ tickets, selectedId, page, total, pageSize = 1
   };
 }
 
-export function emailQueryKey({ view, clientId, search, page }: { view: string; clientId: string | null; search: string; page: number }) {
-  return JSON.stringify([view, clientId, search.trim(), page]);
+export function emailQueryKey({ view, clientId, search, page, box }: { box?:string|null; view: string; clientId: string | null; search: string; page: number }) {
+  return JSON.stringify([view, clientId, search.trim(), page,box||null]);
 }
