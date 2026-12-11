@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { readFile } from "node:fs/promises";
 import pg from "pg";
+import { databaseSetupTransaction } from "./database-setup-retry.mjs";
 import { setupManagementSchedule } from "./setup-management-schedule.mjs";
 const connectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
 if (!connectionString) {
@@ -10,7 +11,7 @@ if (!connectionString) {
   const client = new pg.Client({ connectionString, connectionTimeoutMillis: 15000, statement_timeout: 30000 });
   try {
     await client.connect();
-    await client.query("BEGIN");
+    await databaseSetupTransaction(client, async () => {
     await client.query("SET LOCAL lock_timeout = '20s'");
     // Shared tables are touched by multiple setup modules and Vercel projects.
     await client.query("SELECT pg_advisory_xact_lock(hashtext('fortuno-schema-setup-global-v1'))");
@@ -59,12 +60,11 @@ if (!connectionString) {
     await client.query(await readFile(new URL("../prisma/migrations/20261204030000_email_history_cancel/migration.sql", import.meta.url), "utf8"));
     await client.query(await readFile(new URL("../prisma/migrations/20261208120000_operational_day_modules/migration.sql", import.meta.url), "utf8"));
     await client.query(await readFile(new URL("../prisma/migrations/20261208175000_obligations_tracking_start/migration.sql", import.meta.url), "utf8"));
-    await client.query("COMMIT");
+    });
     console.log("Management storage ready.");
     try { await setupManagementSchedule(client); }
     catch (error) { console.error("Management schedule setup failed:", error.code || "unknown"); }
   } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
     console.error("Management database setup failed:", error.code || "unknown");
     process.exitCode = 1;
   } finally { await client.end(); }

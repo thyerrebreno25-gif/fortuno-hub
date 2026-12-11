@@ -26,3 +26,8 @@
 - 87 testes em 28 arquivos passaram, incluindo a extração real do PDF fornecido. Após ajuste da limpeza para PDFLoadingTask.destroy da versão instalada, os 3 testes do wrapper também passaram.
 - TypeScript completo passou; ESLint dos arquivos alterados sem erros (um aviso anterior em navegação da página de Configurações). Histórico e git diff --check conferidos.
 - Publicação imediata autorizada pelo usuário ao final da implementação.
+
+## Retomada da publicação
+- Build inicial 689ae75 falhou no bootstrap de Management com PostgreSQL 40P01 (deadlock), antes de compilar o aplicativo.
+- Repetição limitada da transação completa para 40P01, 40001 e 55P03. Rollback obrigatório antes de repetir; erro permanente ou falha no rollback interrompe o processo. Sem execução do bootstrap no banco real durante testes locais.
+- Correção de contenção validada por 10 testes em dois arquivos, sintaxe dos scripts e ESLint; sem execução de bootstrap local.
