@@ -1,6 +1,17 @@
-type Props = { title: string; html: string; className?: string };
-
-/** All email HTML, including sent mail synced from Gmail, is untrusted. */
-export function EmailMessageHtml({ title, html, className }: Props) {
-  return <iframe title={title} sandbox="" referrerPolicy="no-referrer" srcDoc={html} className={className} />;
+"use client";
+import {useEffect,useRef} from 'react';
+type Props={title:string;html:string;className?:string};
+export function allowedEmailLink(href:string,base?:string){if(!href.trim())return null;try{const url=new URL(href,href.startsWith('//')?'https://email.invalid':base);return ['https:','http:','mailto:','tel:'].includes(url.protocol)?url.href:null;}catch{return null;}}
+/** Untrusted markup stays sandboxed; only explicit, safe links can open outside it. */
+export function prepareEmailDocument(html:string){
+ const doc=new DOMParser().parseFromString(html,'text/html');
+ const rawBase=doc.querySelector('base[href]')?.getAttribute('href')||'',safeBase=allowedEmailLink(rawBase),base=safeBase&&/^https?:/i.test(safeBase)?safeBase:undefined;
+ doc.querySelectorAll('base,meta[http-equiv]').forEach(node=>node.remove());
+ for(const link of doc.querySelectorAll('a,area')){const href=allowedEmailLink(link.getAttribute('href')||'',base);if(href){link.setAttribute('href',href);link.setAttribute('target','_blank');link.setAttribute('rel','noopener noreferrer');}else link.removeAttribute('href');}
+ return '<!doctype html>'+doc.documentElement.outerHTML;
+}
+export function EmailMessageHtml({title,html,className}:Props){
+ const frame=useRef<HTMLIFrameElement>(null);
+ useEffect(()=>{if(frame.current)frame.current.srcdoc=prepareEmailDocument(html);},[html]);
+ return <iframe ref={frame} title={title} sandbox="allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc="" className={className}/>;
 }

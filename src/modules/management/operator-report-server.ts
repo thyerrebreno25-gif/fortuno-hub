@@ -1,3 +1,4 @@
+import {financialTicketMetrics} from "@/modules/atendimento/financial-ticket-metrics";
 import {adHocEntries} from "@/modules/operations/ad-hoc-server";
 import {overdueActivityDates,operationDayRange} from "@/modules/operations/activity-deadline";
 import {reportSquadAssignments} from "./report-squads";
@@ -26,7 +27,7 @@ export async function buildOperatorDayReport(member:Pick<AssistantMember,"id"|"o
  const squads=reportSquadAssignments(members.map(person=>({userId:person.userId,leaderId:person.teamLeader?.userId||null})),routing);
  const rows:OperatorDayRow[]=members.map(person=>({userId:person.userId,squad:squads.get(person.userId),name:person.user.name||person.user.email,avatar:person.user.avatar||null,leader:person.teamLeader?.user.name||person.teamLeader?.user.email||null,messages:0,conversations:0,clients:0,resolved:0,openCalls:0,tasksCompleted:0,tasksPending:0,dailyCompleted:0,dailyPending:0,seconds:0,openTimers:0}));
  const index=new Map(rows.map(row=>[row.userId,row])),ids=rows.map(row=>row.userId);
- const available={whatsapp:permissions.WHATSAPP.canView,operations:permissions.OPERATIONS.canView,daily:permissions.DAILY_ACTIVITIES.canView},warnings:string[]=[];
+ const available={email:permissions.SERVICE_CENTER?.canView===true,whatsapp:permissions.WHATSAPP.canView,operations:permissions.OPERATIONS.canView,daily:permissions.DAILY_ACTIVITIES.canView},warnings:string[]=[];
  const workEnd=kind==="SERVICE"&&now<period.end?now:period.end;
  const middayCutoffAt=kind==='SERVICE'?middayCutoff(period.from):null;
  const middayEnd=middayCutoffAt?new Date(Math.min(+now,+middayCutoffAt)+(+now>=+middayCutoffAt?1:0)):null;
@@ -98,5 +99,7 @@ export async function buildOperatorDayReport(member:Pick<AssistantMember,"id"|"o
    for(const row of pending){const target=index.get(row.responsibleId);if(target)target.dailyPending=row._count._all;}
   })(),
  ]);
- return {presentationVersion:2,kind,...(middayCutoffAt?{middayCutoffAt:middayCutoffAt.toISOString()}:{}),pendingWork,serviceSnapshot,meetings,feedback,feedbackDay:feedbackPeriod.from,day:period.from,generatedAt:now.toISOString(),scope:member.role==="MANAGER"?"Minha equipe":"Toda a equipe",available:{...available,...(kind!=="SERVICE"&&permissions.MEETINGS?.canView?{meetings:true}:{})},warnings,rows:rows.sort((a,b)=>b.messages-a.messages||b.tasksCompleted-a.tasksCompleted||a.name.localeCompare(b.name,"pt-BR")),...(serviceAttention?{serviceAttention}:{})};
+ let emailTickets;
+ if(permissions.SERVICE_CENTER?.canView){try{emailTickets=await financialTicketMetrics(org,period.start,workEnd,member.role==="MANAGER"?ids:undefined);for(const row of rows){const metrics=emailTickets.byPerson.find(item=>item.userId===row.userId);row.emailTickets=metrics?{open:metrics.open,received:metrics.received,resolved:metrics.resolved}:{open:0,received:0,resolved:0};}}catch{warnings.push("Tickets financeiros de e-mail indisponíveis nesta geração.");}}
+ return {emailTickets,presentationVersion:2,kind,...(middayCutoffAt?{middayCutoffAt:middayCutoffAt.toISOString()}:{}),pendingWork,serviceSnapshot,meetings,feedback,feedbackDay:feedbackPeriod.from,day:period.from,generatedAt:now.toISOString(),scope:member.role==="MANAGER"?"Minha equipe":"Toda a equipe",available:{...available,...(kind!=="SERVICE"&&permissions.MEETINGS?.canView?{meetings:true}:{})},warnings,rows:rows.sort((a,b)=>b.messages-a.messages||b.tasksCompleted-a.tasksCompleted||a.name.localeCompare(b.name,"pt-BR")),...(serviceAttention?{serviceAttention}:{})};
 }

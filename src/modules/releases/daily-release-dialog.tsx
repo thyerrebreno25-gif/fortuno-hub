@@ -7,9 +7,11 @@ import type {Route} from "next";
 import {sessionDay} from "@/modules/session/daily-policy";
 import {ReleaseList} from "./release-list";
 import {RELEASE_ACK_PREFIX,releaseReceiptKey,readLocalReleaseReceipt,markLocalReleaseReceipt,acknowledgeRelease} from "./receipt-client";
+import {PersonalSummaryCard} from "./personal-summary-card";
+import type {PersonalDailySummary} from "./personal-summary";
 import type {Release} from "./model";
 import styles from "./daily-release-dialog.module.css";
-type Digest={day:string;scope:string;from:string;to:string;acknowledged:boolean;releases:Release[]};
+type Digest={personal?:PersonalDailySummary|null;day:string;scope:string;from:string;to:string;acknowledged:boolean;releases:Release[]};
 export function DailyReleaseDialog({enabled}:{enabled:boolean}){
  const [digest,setDigest]=useState<Digest|null>(null);
  const dismissed=useRef(new Set<string>());
@@ -43,8 +45,8 @@ export function DailyReleaseDialog({enabled}:{enabled:boolean}){
 export function ReleaseDialogView({digest,onClose}:{digest:Digest|null;onClose:()=>void}){
  const scheme=useComputedColorScheme("light");
  const date=digest?new Date(digest.day+"T12:00:00Z").toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo",day:"2-digit",month:"long"}):"";
- return <Modal opened={Boolean(digest)} onClose={()=>{}} withCloseButton={false} closeOnClickOutside={false} closeOnEscape={false} centered size={620} radius={16} padding={0} zIndex={510} classNames={{header:styles.header,title:styles.title,body:styles.body}} title={<Stack gap={16}><Group justify="space-between" wrap="nowrap"><Group gap={12} wrap="nowrap"><Image src={scheme==="dark"?"/brand/fortuno-icon-gold.png":"/brand/fortuno-icon-blue.png"} alt="Fortuno" width={43} height={30} className={styles.brand}/><div><Text size="xs" fw={700} style={{letterSpacing:1.5}}>FORTUNO HUB</Text><Text size="xs" c="dimmed">Novidades da plataforma</Text></div></Group><Text size="xs" c="dimmed" ta="right">{date}<br/>Primeiro acesso do dia</Text></Group><div><Text component="div" className={styles.heading}>Novidades do Fortuno Hub</Text><Text size="sm" c="dimmed" mt={8}>Correções, melhorias e implantações desde ontem até seu primeiro acesso de hoje.</Text></div></Stack>}>
-  {digest&&<ScrollArea.Autosize mah="min(52dvh, 420px)" type="auto" offsetScrollbars><div className={styles.content}><ReleaseList releases={digest.releases}/></div></ScrollArea.Autosize>}
+ return <Modal opened={Boolean(digest)} onClose={()=>{}} withCloseButton={false} closeOnClickOutside={false} closeOnEscape={false} centered size={760} radius={16} padding={0} zIndex={510} classNames={{header:styles.header,title:styles.title,body:styles.body}} title={<Stack gap={16}><Group justify="space-between" wrap="nowrap"><Group gap={12} wrap="nowrap"><Image src={scheme==="dark"?"/brand/fortuno-icon-gold.png":"/brand/fortuno-icon-blue.png"} alt="Fortuno" width={43} height={30} className={styles.brand}/><div><Text size="xs" fw={700} style={{letterSpacing:1.5}}>FORTUNO HUB</Text><Text size="xs" c="dimmed">Seu resumo e as novidades da plataforma</Text></div></Group><Text size="xs" c="dimmed" ta="right">{date}<br/>Primeiro acesso do dia</Text></Group></Stack>}>
+  {digest&&<ScrollArea.Autosize mah="65dvh" type="auto" offsetScrollbars><div className={styles.content}><PersonalSummaryCard summary={digest.personal}/><div><Text component="div" className={styles.heading}>Novidades do Fortuno Hub</Text><Text size="sm" c="dimmed" mt={8}>Correções, melhorias e implantações desde ontem até seu primeiro acesso de hoje.</Text></div><ReleaseList releases={digest.releases}/></div></ScrollArea.Autosize>}
   <Group className={styles.footer} justify="space-between"><Button component={Link} href={"/atualizacoes" as Route} variant="subtle" target="_blank" rel="noopener noreferrer" size="xs" px={0}>Ver histórico completo</Button><Button onClick={onClose} px={24}>FECHAR</Button></Group>
  </Modal>;
 }

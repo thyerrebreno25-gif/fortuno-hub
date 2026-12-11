@@ -25,3 +25,5 @@ it("disables the quick action while saving or when the email cannot be edited",(
  expect(html).toMatch(/aria-label="Arquivar e-mail: Documento recebido"[^>]*disabled=""/);
  const readonly=renderToStaticMarkup(<EmailListItem ticket={ticket} selected={false} onOpen={()=>{}}/>);expect(readonly).not.toContain('aria-label="Arquivar e-mail:');
 });
+
+it('offers mark-as-unread directly on a row without opening or edit permission',()=>{const html=renderToStaticMarkup(<EmailListItem ticket={{...ticket,isUnread:false}} onMarkUnread={()=>{}} selectionDisabled selected={false} onOpen={()=>{}}/>);expect(html).toContain('Marcar como não lido: Documento recebido');expect(html).toContain('data-unread-action="true"');expect(html.match(/<button/g)).toHaveLength(2);expect(html.indexOf('Marcar como não lido:')).toBeGreaterThan(html.indexOf('</button>'));});

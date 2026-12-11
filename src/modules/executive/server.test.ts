@@ -42,3 +42,5 @@ it("loads the real snapshot query set within the two-connection pool budget",asy
  const data=await executiveSnapshot("org","month",all,"wa-account:active");
  expect(peak).toBe(2);expect(data.period.key).toBe("month");expect(data.clients.active).toBe(3);
 });
+
+it('restricts email ticket KPIs and daily volume to identified client financial boxes',async()=>{await executiveSnapshot('org','today',all);const queries=m.raw.mock.calls.map(([q])=>q.strings.join(' '));const service=queries.find(q=>q.includes('AS channel')&&q.includes('AS open'))!;expect(service).toContain('ACCOUNTS_PAYABLE');expect(service).toContain('ACCOUNTS_RECEIVABLE');expect(service).toContain('"clientId" IS NOT NULL');expect(service).toContain("closed.metadata->>'status'='RESOLVED'");const daily=queries.find(q=>q.includes("SELECT id,'email'"))!;expect(daily).toContain('"routingArea" IN');});

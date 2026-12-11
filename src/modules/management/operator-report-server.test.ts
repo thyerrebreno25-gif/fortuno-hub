@@ -1,7 +1,8 @@
 vi.mock("@/modules/operations/ad-hoc-server",()=>({adHocEntries:m.adHoc}));
+vi.mock("@/modules/atendimento/financial-ticket-metrics",()=>({financialTicketMetrics:m.email}));
 import {beforeEach,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
-const m=vi.hoisted(()=>({adHoc:vi.fn(),members:vi.fn(),routing:vi.fn(),permissions:vi.fn(),account:vi.fn(),usage:vi.fn(),raw:vi.fn(),events:vi.fn(),pending:vi.fn(),entries:vi.fn(),daily:vi.fn(),details:vi.fn(),snapshot:vi.fn(),service:vi.fn(),surveys:vi.fn()}));
+const m=vi.hoisted(()=>({email:vi.fn(),adHoc:vi.fn(),members:vi.fn(),routing:vi.fn(),permissions:vi.fn(),account:vi.fn(),usage:vi.fn(),raw:vi.fn(),events:vi.fn(),pending:vi.fn(),entries:vi.fn(),daily:vi.fn(),details:vi.fn(),snapshot:vi.fn(),service:vi.fn(),surveys:vi.fn()}));
 vi.mock("@/lib/prisma",()=>({prisma:{client:{findMany:m.routing},whatsAppSurvey:{findMany:m.surveys},organizationMember:{findMany:m.members},$queryRaw:m.raw,operationEvent:{groupBy:m.events},operationActivity:{groupBy:m.pending,findMany:m.details},operationTimeEntry:{findMany:m.entries},meetingActionItem:{groupBy:m.daily,findMany:m.details}}}));
 vi.mock("@/modules/permissions/permissions",()=>({getRolePermissions:m.permissions}));
 vi.mock("@/modules/whatsapp/account-scope",()=>({currentWhatsAppAccount:m.account}));
@@ -20,7 +21,7 @@ it("scopes managers to linked operators and attributes completed work to its act
 });
 it("does not query metrics of restricted modules and rejects operators",async()=>{
  m.permissions.mockResolvedValue({MANAGEMENT:{canView:true},WHATSAPP:{canView:false},OPERATIONS:{canView:false},DAILY_ACTIVITIES:{canView:false}});
- const result=await buildOperatorDayReport({...member,role:"MASTER"},"2026-11-23",new Date("2026-11-24T11:00:00Z"));expect(result.available).toEqual({whatsapp:false,operations:false,daily:false});expect(m.account).not.toHaveBeenCalled();expect(m.events).not.toHaveBeenCalled();expect(m.daily).not.toHaveBeenCalled();expect(m.service).not.toHaveBeenCalled();
+ const result=await buildOperatorDayReport({...member,role:"MASTER"},"2026-11-23",new Date("2026-11-24T11:00:00Z"));expect(result.available).toEqual({email:false,whatsapp:false,operations:false,daily:false});expect(m.account).not.toHaveBeenCalled();expect(m.events).not.toHaveBeenCalled();expect(m.daily).not.toHaveBeenCalled();expect(m.service).not.toHaveBeenCalled();
  await expect(buildOperatorDayReport({...member,role:"OPERATOR"})).rejects.toThrow("Sem permissão");
 });
 it("counts only the overlapping part of a closed entry and preserves manual duration entries",async()=>{
@@ -31,7 +32,7 @@ it("counts only the overlapping part of a closed entry and preserves manual dura
 it("builds today's service report with current activity metrics and includes every non-client attendant",async()=>{
  const result=await buildOperatorDayReport({...member,role:"MASTER"},"2026-11-26",new Date("2026-11-26T16:00Z"),"SERVICE");
  expect(result.kind).toBe("SERVICE");expect(result.day).toBe("2026-11-26");expect(m.members.mock.calls[0][0].where.role).toEqual({not:"CLIENT"});
- expect(result.available).toEqual({whatsapp:true,operations:true,daily:true});expect(m.events).toHaveBeenCalled();expect(m.daily).toHaveBeenCalled();expect(m.details).toHaveBeenCalled();expect(m.events.mock.calls[0][0].where.createdAt.lt).toEqual(new Date("2026-11-26T16:00Z"));
+ expect(result.available).toEqual({email:false,whatsapp:true,operations:true,daily:true});expect(m.events).toHaveBeenCalled();expect(m.daily).toHaveBeenCalled();expect(m.details).toHaveBeenCalled();expect(m.events.mock.calls[0][0].where.createdAt.lt).toEqual(new Date("2026-11-26T16:00Z"));
  expect(m.service.mock.calls[0][4]).toMatchObject({from:"2026-11-26",to:"2026-11-26"});
 });
 it('keeps the 13h goal frozen on a manual report regenerated later and omits it from the 08h report',async()=>{
@@ -51,3 +52,5 @@ it('separates current pending tasks from overdue dates at generation without tre
 it.each(["GENERAL","SERVICE"] as const)("includes supervisors in %s output with their own task and WhatsApp metrics",async kind=>{m.members.mockResolvedValue([{userId:"leader",user:{name:"Supervisora",email:"leader@example.test"},teamLeader:{userId:"master",user:{name:"Master"}}}]);m.routing.mockResolvedValue([{serviceSquad:"SQUAD_2",notionSquad:null,operationLeaderId:"leader",payableResponsibleId:null,receivableResponsibleId:null,generalResponsibleId:null}]);m.usage.mockResolvedValue({rows:[{userId:"leader",messages:4,conversations:2,clients:1}]});m.events.mockResolvedValue([{userId:"leader",activityId:"completed"}]);const report=await buildOperatorDayReport({...member,role:"MASTER"},kind==="GENERAL"?"2026-12-02":"2026-12-03",new Date("2026-12-03T16:00Z"),kind);expect(report.rows[0]).toMatchObject({name:"Supervisora",squad:"Elite do Fluxo",messages:4,tasksCompleted:1});expect(m.members.mock.calls[0][0].where.role).toEqual({not:"CLIENT"});});
 
 it.each(["GENERAL","SERVICE"] as const)("includes avulsa time in %s without adding completed or pending tasks",async kind=>{m.adHoc.mockResolvedValue([{userId:"ana",startedAt:new Date("2026-12-02T12:00Z"),endedAt:new Date("2026-12-02T12:30Z"),seconds:1800,source:"AD_HOC"}]);m.entries.mockResolvedValue([]);m.events.mockResolvedValue([]);m.pending.mockResolvedValue([]);const report=await buildOperatorDayReport({...member,role:"MASTER"},"2026-12-02",new Date("2026-12-03T16:00Z"),kind);expect(report.rows[0]).toMatchObject({seconds:1800,tasksCompleted:0,tasksPending:0});expect(m.adHoc).toHaveBeenCalledWith("org","2026-12-02","2026-12-02",expect.any(Date),["ana"]);});
+
+it('includes financial tickets in authorized daily reports with the same team scope',async()=>{m.permissions.mockResolvedValue({MANAGEMENT:{canView:true},SERVICE_CENTER:{canView:true},WHATSAPP:{canView:false},OPERATIONS:{canView:false},DAILY_ACTIVITIES:{canView:false}});m.email.mockResolvedValue({open:2,received:5,resolved:3,unassigned:0,byPerson:[{userId:'ana',open:2,received:5,resolved:3}]});const report=await buildOperatorDayReport(member,'2026-11-23',new Date('2026-11-24T11:00Z'));expect(report.available.email).toBe(true);expect(report.rows[0].emailTickets).toEqual({open:2,received:5,resolved:3});expect(m.email.mock.calls[0]).toEqual(['org',new Date('2026-11-23T03:00Z'),new Date('2026-11-24T03:00Z'),['ana']]);});

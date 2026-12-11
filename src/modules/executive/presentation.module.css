@@ -66,3 +66,5 @@
  :global([data-tv-fit="true"]) .workCard .cardFoot{padding-top:5px;gap:3px}
  :global([data-tv-fit="true"]) .workCard .cardFoot>span{font-size:9px}
 }
+
+.emailTicketStrip{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:10px 16px;border:1px solid var(--bi-theme-border,#2a4154);border-radius:12px;color:var(--bi-theme-text,#f2f7ff);font-size:13px}.emailTicketStrip strong{font-weight:650}.emailTicketStrip span{color:var(--bi-theme-muted,#98b1c8)}.emailTicketStrip b{color:var(--bi-theme-text,#f2f7ff)}

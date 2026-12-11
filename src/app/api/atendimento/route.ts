@@ -1,4 +1,4 @@
-import {emailBoxes,emailBox,emailBoxFilter} from "@/modules/atendimento/email-boxes";
+import {emailBoxes,emailBox} from "@/modules/atendimento/email-boxes";
 import { emailReadStates } from "@/modules/atendimento/read-state";
 import { emailIsUnread } from "@/modules/atendimento/read-cursor";
 import { mailboxScope, mailboxViews } from "@/modules/atendimento/mailbox-scope";
@@ -131,15 +131,17 @@ export async function GET(request: Request) {
     );
   }
 
+  const portfolio=url.searchParams.get("portfolio")||"ALL";
+  if(!["MINE","ALL"].includes(portfolio))return NextResponse.json({error:"Carteira inválida."},{status:400});
   const box=url.searchParams.get("box")||"";
   if(box&&!emailBoxes.some(item=>item.value===box))return NextResponse.json({error:"Caixa do cliente inválida."},{status:400});
   const clientId = url.searchParams.get("clientId")?.trim() || "";
   const page = Number(url.searchParams.get("page") || 1), pageSize = 100;
   if(!mailboxViews.includes(view) || !Number.isSafeInteger(page) || page < 1 || page > 10000 || search.length > 200 || clientId.length > 200) return NextResponse.json({error:"Filtro inválido."},{status:400});
   if(view === "UNASSIGNED" && !canManageTeam) return NextResponse.json({error:"A fila sem responsável é direcionada à gestão."},{status:403});
-  const scope = {organizationId:member.organizationId,userId:member.userId,canManage:canManageTeam,view,assignedToId,clientId,search,box};
+  const scope = {organizationId:member.organizationId,userId:member.userId,canManage:canManageTeam,view,assignedToId,clientId,search,box,portfolio};
   const where = mailboxScope(scope);
-  const common = { ...(box?{AND:[emailBoxFilter(box)]}:{}),organizationId: member.organizationId, ...emailChannel, ...activeMailbox, ...(assignedToId ? {assignedToId} : !canManageTeam ? {assignedToId:member.userId} : {}), ...(clientId ? {clientId:clientId === "UNIDENTIFIED" ? null : clientId} : {}) };
+  const common = { ...(where.AND?{AND:where.AND}:{}),organizationId: member.organizationId, ...emailChannel, ...activeMailbox, ...(assignedToId ? {assignedToId} : !canManageTeam ? {assignedToId:member.userId} : {}), ...(clientId ? {clientId:clientId === "UNIDENTIFIED" ? null : clientId} : {}) };
 
   const [tickets, general, mine, unassigned, waiting, resolved, spam, teamCounts, archived, clientGroups, total, trash] =
     await Promise.all([
@@ -170,7 +172,7 @@ export async function GET(request: Request) {
         },
       }),
       prisma.serviceTicket.count({
-        where: { ...(box?{AND:[emailBoxFilter(box)]}:{}),organizationId:member.organizationId,...emailChannel,...activeMailbox, ...(clientId ? {clientId:clientId === "UNIDENTIFIED" ? null : clientId} : {}), status: {not:"SPAM"} },
+        where: { ...(where.AND?{AND:where.AND}:{}),organizationId:member.organizationId,...emailChannel,...activeMailbox, ...(clientId ? {clientId:clientId === "UNIDENTIFIED" ? null : clientId} : {}), status: {not:"SPAM"} },
       }),
       prisma.serviceTicket.count({
         where: {

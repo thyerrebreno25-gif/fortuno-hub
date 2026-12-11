@@ -1,3 +1,4 @@
+import {personalDailySummary} from "@/modules/releases/personal-summary-server";
 import {NextResponse} from "next/server";
 import {prisma} from "@/lib/prisma";
 import {getAccountMember} from "@/modules/account/server/account-auth";
@@ -12,7 +13,9 @@ export async function GET(request:Request){
   VALUES (${member.organizationId},${member.userId},${day},${now})
   ON CONFLICT ("organizationId","userId",day) DO UPDATE SET day=EXCLUDED.day RETURNING "openedAt","acknowledgedAt"`;
  const window=dailyReleaseWindow(receipt.openedAt);
- return NextResponse.json({scope:`${member.organizationId}:${member.userId}`,acknowledged:Boolean(receipt.acknowledgedAt),...window,releases:releasesBetween(window.from,window.to)},{headers});
+ let personal=null;
+ if(!receipt.acknowledgedAt){try{personal=await personalDailySummary(member.organizationId,member.userId,window.day,"",now);}catch{/* Release notes still open if personal indicators temporarily fail. */}}
+ return NextResponse.json({personal,scope:`${member.organizationId}:${member.userId}`,acknowledged:Boolean(receipt.acknowledgedAt),...window,releases:releasesBetween(window.from,window.to)},{headers});
 }
 export async function POST(request:Request){
  const member=await getAccountMember();if(!member||member.role==="CLIENT")return NextResponse.json({error:"Sem permissão."},{status:403});

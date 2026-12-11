@@ -1,3 +1,4 @@
+import {redirectUnreadQuery} from "@/modules/atendimento/redirect-unread";
 import {emailBoxOwner} from "@/modules/atendimento/email-boxes";
 import {emailRoutingClientSelect} from "@/modules/atendimento/email-box-routing";
 import {evaluateEmailTriage} from "@/modules/atendimento/routing/triage-engine";
@@ -79,7 +80,7 @@ export async function POST(request: Request) {
         const members=await tx.organizationMember.findMany({where:{organizationId:member.organizationId,userId:{in:owners},active:true,role:{not:"CLIENT"}},select:{userId:true}});
         const active=new Set(members.map(row=>row.userId));
         const routed=rows.map(row=>{const message=row.messages?.[0],area=evaluateEmailTriage({senderEmail:row.senderEmail,subject:row.subject||"",textBody:message?.textBody||row.snippet||"",htmlBody:message?.htmlBody||""},[],[],emptyTriagePolicy).area,owner=emailBoxOwner(client,area);return {row,area,assignedToId:owner&&active.has(owner)?owner:null};});
-        for(const area of [...new Set(routed.map(item=>item.area))]){const group=routed.filter(item=>item.area===area),assignedToId=group[0].assignedToId;await tx.serviceTicket.updateMany({where:{...where,id:{in:group.map(item=>item.row.id)}},data:{clientId:client.id,routingSquad:client.serviceSquad,routingArea:area,assignedToId,assignedAt:assignedToId?new Date():null}});}
+        for(const area of [...new Set(routed.map(item=>item.area))]){const group=routed.filter(item=>item.area===area),assignedToId=group[0].assignedToId;await tx.serviceTicket.updateMany({where:{...where,id:{in:group.map(item=>item.row.id)}},data:{clientId:client.id,routingSquad:client.serviceSquad,routingArea:area,assignedToId,assignedAt:assignedToId?new Date():null}});await tx.$executeRaw(redirectUnreadQuery(member.organizationId,group.map(item=>item.row.id),assignedToId));}
         await tx.serviceTicketHistory.createMany({data:routed.map(({row,area,assignedToId})=>({ticketId:row.id,userId:member.userId,type:"CLIENT_CHANGED",message:"Cliente identificado e ticket direcionado à caixa financeira.",metadata:{clientId:client.id,previousClientId:row.clientId,area,assignedToId}}))});
       }
       return rows;

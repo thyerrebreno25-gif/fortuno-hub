@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-const m=vi.hoisted(()=>({member:vi.fn(),permission:vi.fn(),transaction:vi.fn(),update:vi.fn(),tickets:vi.fn(),client:vi.fn(),create:vi.fn(),createMany:vi.fn(),markers:vi.fn(),learn:vi.fn(),save:vi.fn(),members:vi.fn()}));
+const m=vi.hoisted(()=>({raw:vi.fn(),member:vi.fn(),permission:vi.fn(),transaction:vi.fn(),update:vi.fn(),tickets:vi.fn(),client:vi.fn(),create:vi.fn(),createMany:vi.fn(),markers:vi.fn(),learn:vi.fn(),save:vi.fn(),members:vi.fn()}));
 vi.mock("@/lib/prisma",()=>({prisma:{$transaction:m.transaction}}));
 vi.mock("@/modules/atendimento/auth",()=>({getServiceCenterMember:m.member,getServiceCenterPermission:m.permission,SERVICE_CENTER_MANAGER_ROLES:new Set(["MASTER","ADMIN","MANAGER"])}));
 vi.mock("@/modules/atendimento/spam",()=>({learnEmailSpam:m.learn}));
@@ -8,7 +8,7 @@ const row=(id:string,types:string[]=[])=>({id,status:"NEW",clientId:"before",sen
 const call=(action:string,ids:unknown=["a","b"],clientId?:string)=>POST(new Request("https://hub.test/api/atendimento/batch",{method:"POST",body:JSON.stringify({action,ids,clientId})}));
 beforeEach(()=>{
  vi.resetAllMocks();m.member.mockResolvedValue({userId:"operator",organizationId:"org",role:"MASTER"});m.permission.mockResolvedValue({canView:true,canEdit:true,canDelete:true,canManage:true});
- m.transaction.mockImplementation(async run=>run({serviceTicket:{updateMany:m.update,findMany:m.tickets,update:m.save},organizationMember:{findMany:m.members},client:{findFirst:m.client},serviceTicketHistory:{create:m.create,createMany:m.createMany,updateMany:m.markers}}));
+ m.transaction.mockImplementation(async run=>run({$executeRaw:m.raw,serviceTicket:{updateMany:m.update,findMany:m.tickets,update:m.save},organizationMember:{findMany:m.members},client:{findFirst:m.client},serviceTicketHistory:{create:m.create,createMany:m.createMany,updateMany:m.markers}}));
  m.members.mockResolvedValue([{userId:"ap"},{userId:"ar"},{userId:"leader"}]);m.update.mockResolvedValue({count:2});m.tickets.mockResolvedValue([row("a"),row("b")]);m.client.mockResolvedValue({id:"destination",serviceSquad:"SQUAD_1",payableResponsibleId:"ap",receivableResponsibleId:"ar",operationLeaderId:"leader",generalResponsibleId:null});m.markers.mockResolvedValue({count:1});m.learn.mockResolvedValue({learned:true,changed:3});
 });
 it("requires authentication and the appropriate action permission",async()=>{
