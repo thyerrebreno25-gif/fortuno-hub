@@ -31,3 +31,8 @@
 - Build inicial 689ae75 falhou no bootstrap de Management com PostgreSQL 40P01 (deadlock), antes de compilar o aplicativo.
 - Repetição limitada da transação completa para 40P01, 40001 e 55P03. Rollback obrigatório antes de repetir; erro permanente ou falha no rollback interrompe o processo. Sem execução do bootstrap no banco real durante testes locais.
 - Correção de contenção validada por 10 testes em dois arquivos, sintaxe dos scripts e ESLint; sem execução de bootstrap local.
+
+## Conferência em produção
+- Deploy 84fa597 confirmado Ready/Latest/Production no domínio app.hubsuporte.shop, finalizado em 11/12/2026 15:23:56 BRT.
+- Aba Conexões aberta com sessão Master. Busca por Gmail e verificação manual funcionaram; confirmação gravada e nove incidentes reais direcionados ao Master foram exibidos. Gmail ativo com sincronização recente, relatório 13h confirmado, WhatsApp novamente verificado sem envio de mensagem.
+- Encontrado e corrigido o atalho do Notion; teste de regressão adicionado.

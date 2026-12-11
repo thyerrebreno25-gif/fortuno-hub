@@ -11,6 +11,7 @@ it("reads all organization connections using explicit status-only projections",a
  for(const mock of [m.email,m.whatsapp,m.ca,m.calendar,m.events,m.notion,m.fathom])expect(mock.mock.calls[0][0].where.organizationId).toBe("org");
  for(const mock of [m.email,m.whatsapp,m.ca,m.calendar,m.notion,m.fathom])expect(JSON.stringify(mock.mock.calls[0][0].select)).not.toMatch(/encrypted|token|secret/i);
  expect(result.items.some(i=>i.id==="transactional-email")).toBe(true);
+ expect(result.items.find(i=>i.id==="notion")?.href).toBe("/integracoes/notion");
 });
 it("isolates provider query failures instead of claiming recovery or blocking other status cards",async()=>{
  m.email.mockRejectedValue(Error("database SECRET"));const result=await collectIntegrationHealth("org",now);
