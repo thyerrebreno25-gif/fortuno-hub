@@ -1,3 +1,4 @@
+import {integrationNotifications} from "@/modules/integrations/health-monitor";
 import { notificationAfterReset } from "@/modules/notifications/reset";
 import { operationStartedAt } from "@/modules/whatsapp/operation-start";
 import { whatsappNotifications,whatsappSoundEvents,whatsappManagerRiskNotifications } from "@/modules/whatsapp/notifications";
@@ -163,6 +164,7 @@ export async function GET(request:Request) {
       });
     }
 
+    if(["MASTER","ADMIN"].includes(member.role))items.push(...await integrationNotifications(member.organizationId,member.userId).catch(()=>[]));
     const clearedAt=await operationStartedAt(member.organizationId);
     const visibleItems=clearedAt?items.filter(item=>notificationAfterReset(item,clearedAt)):items;
     visibleItems.sort(

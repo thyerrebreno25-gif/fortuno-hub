@@ -1,3 +1,4 @@
+import {workerHeartbeatId} from "@/modules/integrations/health-server";
 import {processObligationDiscovery} from "@/modules/obligations/history";
 import {processObligationNotices} from "@/modules/obligations/notices";
 import {prisma} from "@/lib/prisma";
@@ -24,7 +25,10 @@ export async function POST(request: Request) {
   const secret = process.env.CRON_SECRET || (integrationKey ? createHmac("sha256", integrationKey).update("fortuno-management-sync-v1").digest("hex") : "");
   const expected = Buffer.from(`Bearer ${secret || ""}`), provided = Buffer.from(request.headers.get("authorization") || "");
   if (!secret || expected.length !== provided.length || !timingSafeEqual(expected, provided)) return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
-  after(async () => { await Promise.allSettled([
+  after(async () => {
+    const started=new Date();
+    await prisma.managementSyncState.upsert({where:{id:workerHeartbeatId},create:{id:workerHeartbeatId,origin:"integration-heartbeat",lastStartedAt:started},update:{lastStartedAt:started}}).catch(()=>undefined);
+    const results=await Promise.allSettled([
     prisma.$queryRaw`SELECT public.fortuno_close_ad_hoc_timers()`,
     processScheduledBroadcasts(),
     processDailyOperatorReports(),
@@ -53,6 +57,8 @@ export async function POST(request: Request) {
         throw new Error("SUPPORT_SYNC_INCOMPLETE");
       }
     }),
-  ]); });
+  ]);
+    await prisma.managementSyncState.updateMany({where:{id:workerHeartbeatId,lastStartedAt:started},data:{lastFinishedAt:new Date(),lastError:results.some(r=>r.status==="rejected")?"Processos automáticos com falha no último ciclo.":null}}).catch(()=>undefined);
+  });
   return NextResponse.json({ accepted: true }, { status: 202 });
 }

@@ -1,3 +1,4 @@
+import {integrationNoticeVisibility} from "@/modules/integrations/notice-visibility";
 import {operationApprovalVisibility} from "@/modules/operations/approval-audience";
 import {attachDisregardNotices} from "@/modules/operations/disregard-notices";
 import { NextResponse } from "next/server";
@@ -44,6 +45,7 @@ function serializeNotice(
   return {
     id: notice.id,
     originLabel:noticeOriginLabel(notice),
+    integrationHref:notice.id.startsWith("integration-health:")?"/configuracoes?tab=connections":undefined,
     onboardingHref:notice.id.startsWith("onboarding-open:")?`/onboarding?project=${encodeURIComponent(notice.id.split(":")[1])}`:undefined,
     kind: notice.kind,
     scope: notice.scope,
@@ -198,7 +200,7 @@ export async function GET(request: Request) {
         organizationId: member.organizationId,
         scope: { not: "PERSONAL" },
         ...managementRestriction,
-        AND:[originWhere,operationApprovalVisibility(member)],
+        AND:[originWhere,operationApprovalVisibility(member),integrationNoticeVisibility(member.id)],
       },
       include,
       orderBy: { createdAt: "desc" },
@@ -229,7 +231,7 @@ export async function GET(request: Request) {
   };
   const noticeCondition: Prisma.NoticeWhereInput = {
     organizationId: member.organizationId,
-    AND:[originWhere,operationApprovalVisibility(member)],
+    AND:[originWhere,operationApprovalVisibility(member),integrationNoticeVisibility(member.id)],
   };
 
   if (status === "completed") {

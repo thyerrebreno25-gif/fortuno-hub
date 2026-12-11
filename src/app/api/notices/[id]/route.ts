@@ -1,3 +1,4 @@
+import {integrationNoticeVisibility} from "@/modules/integrations/notice-visibility";
 import {operationApprovalVisibility} from "@/modules/operations/approval-audience";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -19,6 +20,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   const { id } = await context.params;
   const body = (await request.json()) as { action?: unknown };
   const action = typeof body.action === "string" ? body.action : "";
+  if(id.startsWith("integration-health:")&&action!=="viewed")return NextResponse.json({error:"Este aviso é encerrado automaticamente quando a conexão normalizar."},{status:400});
   if(id.startsWith("onboarding-open:")&&action!=="viewed")return NextResponse.json({error:"Este aviso acompanha a etapa. Conclua a atividade no processo de onboarding ou offboarding."},{status:400});
   if(id.startsWith("operation-disregard:")&&action!=="viewed")return NextResponse.json({error:"Use os botões de aceitar ou recusar a justificativa."},{status:400});
 
@@ -36,7 +38,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   const notice = await prisma.notice.findFirst({
-    where: { id, organizationId: member.organizationId, AND: [operationApprovalVisibility(member)] },
+    where: { id, organizationId: member.organizationId, AND: [operationApprovalVisibility(member),integrationNoticeVisibility(member.id)] },
     include: {
       recipients: {
         where: { memberId: member.id },
@@ -111,10 +113,11 @@ export async function DELETE(_request: Request, context: RouteContext) {
   }
 
   const { id } = await context.params;
+  if(id.startsWith("integration-health:"))return NextResponse.json({error:"Este aviso acompanha a conexão e não pode ser excluído manualmente."},{status:400});
   if(id.startsWith("onboarding-open:"))return NextResponse.json({error:"Este aviso é encerrado automaticamente ao concluir a etapa."},{status:400});
   if(id.startsWith("operation-disregard:"))return NextResponse.json({error:"Este aviso pertence à aprovação de uma atividade e deve ser resolvido pelos botões de decisão."},{status:400});
   const notice = await prisma.notice.findFirst({
-    where: { id, organizationId: member.organizationId, AND: [operationApprovalVisibility(member)] },
+    where: { id, organizationId: member.organizationId, AND: [operationApprovalVisibility(member),integrationNoticeVisibility(member.id)] },
     select: { id: true, authorMemberId: true, scope: true },
   });
 

@@ -27,6 +27,7 @@ import styles from "./avisos.module.css";
 type Notice = {
   originLabel?:string;
   onboardingHref?:string;
+  integrationHref?:string;
   operationApproval?:OperationApprovalNotice;
   id: string;
   kind: "ALERT" | "REMINDER" | "NOTE";
@@ -175,7 +176,7 @@ function NoticeCard({
           </div>
         </Group>
 
-        {isAuthor && !notice.operationApproval && !notice.onboardingHref && (
+        {isAuthor && !notice.operationApproval && !notice.onboardingHref && !notice.integrationHref && (
           <Tooltip label="Excluir aviso">
             <ActionIcon
               variant="subtle"
@@ -195,6 +196,7 @@ function NoticeCard({
         </Text>
       )}
 
+      {notice.integrationHref&&<Button component="a" href={notice.integrationHref} mt="sm" size="xs" variant="light">Ver conexão e corrigir</Button>}
       {notice.operationApproval&&<DisregardNoticeActions review={notice.operationApproval} canDecide={canDecideDisregard} onChanged={onRefresh}/>}
       {notice.clients.length > 0 && (
         <Group gap={6} mt="md">
@@ -286,7 +288,7 @@ function NoticeCard({
         </Text>
         <Group gap="xs">
           {notice.onboardingHref&&<Button component="a" href={notice.onboardingHref} size="xs" variant="light">Ver etapa no processo</Button>}
-          {!notice.operationApproval && !notice.onboardingHref && !management && notice.mine && !isExpired && (
+          {!notice.operationApproval && !notice.onboardingHref && !notice.integrationHref && !management && notice.mine && !isExpired && (
             <Button
               size="xs"
               variant={complete ? "light" : "filled"}
@@ -297,7 +299,7 @@ function NoticeCard({
               {complete ? "Reabrir" : "Marcar como concluído"}
             </Button>
           )}
-          {!notice.operationApproval && !notice.onboardingHref && management && isAuthor && !notice.closedAt && (
+          {!notice.operationApproval && !notice.onboardingHref && !notice.integrationHref && management && isAuthor && !notice.closedAt && (
             <Button
               size="xs"
               variant="light"

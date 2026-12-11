@@ -22,3 +22,10 @@ it("rolls back removal of old jobs if the canonical schedule cannot be configure
   expect(query.mock.calls.some(([sql]) => sql === "ROLLBACK")).toBe(true);
   expect(query.mock.calls.some(([sql]) => sql === "COMMIT")).toBe(false);
 });
+
+it("installs one independent five-minute health job using Vault without exposing its token",async()=>{
+ await setupManagementSchedule({query});
+ const scheduled=query.mock.calls.find(([sql,args])=>sql.includes("*/5 * * * *")&&args[0].startsWith("fortuno-integration-health-"));
+ expect(scheduled).toBeDefined();expect(scheduled?.[1][1]).toContain("vault.decrypted_secrets");expect(scheduled?.[1][1]).not.toContain("unit-test-only");
+ expect(query.mock.calls.some(([sql,args])=>sql.includes("vault.create_secret")&&args[0]==="https://app.hubsuporte.shop/api/cron/integration-health")).toBe(true);
+});

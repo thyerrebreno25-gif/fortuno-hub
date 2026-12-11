@@ -38,6 +38,11 @@ export async function setupManagementSchedule(client) {
     await client.query("SELECT cron.schedule($1::text, '* * * * *', $2::text)", [jobName, command]);
     await client.query('INSERT INTO "ManagementSyncState" (id, origin, "configuredAt") VALUES ($1, $2, NOW()) ON CONFLICT (id) DO UPDATE SET origin=EXCLUDED.origin, "configuredAt"=NOW(), "setupError"=NULL', [id, origin]);
     await client.query("SELECT cron.schedule('fortuno-ad-hoc-close', '0 23 * * *', 'SELECT public.fortuno_close_ad_hoc_timers();')");
+    // Independent health tick: a failed main HTTP worker cannot suppress alerts.
+    const healthJob = "fortuno-integration-health-" + suffix;
+    await saveSecret(healthJob + "-url", origin + "/api/cron/integration-health");
+    const healthCommand = command.replaceAll(jobName + "-url", healthJob + "-url");
+    await client.query("SELECT cron.schedule($1::text, '*/5 * * * *', $2::text)", [healthJob, healthCommand]);
     await client.query("COMMIT");
     console.log("Management: one canonical cloud schedule configured; audited duplicate schedules retired.");
   } catch (error) {

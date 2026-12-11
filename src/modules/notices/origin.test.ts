@@ -12,3 +12,5 @@ it("separates disregard authorizations and includes them in the overall task-man
  expect(noticeOriginWhere("operations")).toMatchObject({OR:[{id:{startsWith:"operation-"}},{body:{contains:"/operacoes?activity="}}]});
  expect(validNoticeOrigin("forged")).toBe(false);expect(noticeOriginWhere("all")).toEqual({});
 });
+
+it("separates connection incidents from other notices",()=>{expect(validNoticeOrigin("integrations")).toBe(true);expect(noticeOriginWhere("integrations")).toEqual({id:{startsWith:"integration-health:"}});expect(noticeOriginLabel({id:"integration-health:org:key",title:"Falha",body:null})).toBe("Conexões e automações");});

@@ -1,8 +1,10 @@
+vi.mock("@/modules/management/background-cadence",()=>({runBackgroundMaintenance:async(work:()=>Promise<void>)=>work()}));
+vi.mock("@/modules/integrations/health-monitor",()=>({integrationNotifications:vi.fn().mockResolvedValue([])}));
 vi.mock("server-only",()=>({}));
 vi.mock("@/modules/whatsapp/broadcast-schedule-worker",()=>({processScheduledBroadcasts:async()=>undefined}));
 vi.mock("@/modules/management/operator-report-delivery",()=>({processDailyOperatorReports:async()=>undefined}));
 vi.mock("@/modules/meetings/daily-server",()=>({processDailyActivities:async()=>undefined}));
-vi.mock("@/lib/prisma",()=>({prisma:{$queryRaw:async()=>[]}}));
+vi.mock("@/lib/prisma",()=>({prisma:{$queryRaw:async()=>[],managementSyncState:{upsert:vi.fn().mockResolvedValue({}),updateMany:vi.fn().mockResolvedValue({count:1})}}}));
 vi.mock("@/modules/auth/password-recovery",()=>({processPasswordRecoveryQueue:mocks.recovery}));
 vi.mock("@/modules/whatsapp/surveys",()=>({processWhatsAppSurveys:vi.fn().mockResolvedValue(undefined)}));
 vi.mock("@/modules/meetings/fathom",()=>({syncConnectedFathom:vi.fn().mockResolvedValue(undefined)}));

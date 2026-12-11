@@ -154,7 +154,7 @@ export async function parseCardInvoice(
   const lines = await extractPdfLines(file, password);
 
   if (normalized.includes("SICOOB")) {
-    return parseSicoobInvoice(file, password);
+    return parseSicoobInvoice(file, password, lines);
   }
 
   if (normalized.includes("INTER")) {

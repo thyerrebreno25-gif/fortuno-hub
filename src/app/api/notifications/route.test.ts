@@ -1,3 +1,4 @@
+vi.mock("@/modules/integrations/health-monitor",()=>({integrationNotifications:async()=>[]}));
 import {beforeEach,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
 const m=vi.hoisted(()=>({member:vi.fn(),imports:vi.fn(),tickets:vi.fn(),onboardings:vi.fn(),blocked:vi.fn(),preference:vi.fn(),whatsapp:vi.fn(),sound:vi.fn(),risk:vi.fn(),activities:vi.fn(),meetings:vi.fn(),permissions:vi.fn(),reset:vi.fn()}));
