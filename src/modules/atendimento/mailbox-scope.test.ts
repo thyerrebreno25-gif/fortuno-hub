@@ -6,3 +6,11 @@ it('keeps client, collaborator, status and archive filters independent',()=>{con
 it('scopes unidentified clients and always keeps My Mailbox owned by the authenticated user',()=>{expect(mailboxScope({...base,view:'MINE',assignedToId:'other',clientId:'UNIDENTIFIED'})).toMatchObject({assignedToId:'operator',clientId:null});});
 
 it("excludes trash from active folders and shows all statuses in Trash",()=>{expect(mailboxScope(base).history).toEqual({none:{type:{in:["MAILBOX_ARCHIVED","MAILBOX_TRASHED"]}}});const trash=mailboxScope({...base,view:"TRASH"});expect(trash.history).toEqual({some:{type:"MAILBOX_TRASHED"}});expect(trash.status).toBeUndefined();});
+
+it.each(['ACCOUNTS_RECEIVABLE','ACCOUNTS_PAYABLE'])('removes resolved tickets from %s without removing them from global folders',box=>{
+ const queue=mailboxScope({...base,box,clientId:'client',portfolio:'MINE',search:'invoice'});
+ expect(queue.AND).toContainEqual({routingArea:box,status:{not:'RESOLVED'}});
+ expect(queue.clientId).toBe('client');expect(queue.OR).toHaveLength(4);expect(queue.AND).toHaveLength(2);
+ const general=mailboxScope(base);expect(general.status).toEqual({not:'SPAM'});expect(general.AND).toBeUndefined();
+ const completed=mailboxScope({...base,view:'RESOLVED'});expect(completed.status).toBe('RESOLVED');expect(completed.AND).toBeUndefined();
+});

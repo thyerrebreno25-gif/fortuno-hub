@@ -141,7 +141,8 @@ export async function GET(request: Request) {
   if(view === "UNASSIGNED" && !canManageTeam) return NextResponse.json({error:"A fila sem responsável é direcionada à gestão."},{status:403});
   const scope = {organizationId:member.organizationId,userId:member.userId,canManage:canManageTeam,view,assignedToId,clientId,search,box,portfolio};
   const where = mailboxScope(scope);
-  const common = { ...(where.AND?{AND:where.AND}:{}),organizationId: member.organizationId, ...emailChannel, ...activeMailbox, ...(assignedToId ? {assignedToId} : !canManageTeam ? {assignedToId:member.userId} : {}), ...(clientId ? {clientId:clientId === "UNIDENTIFIED" ? null : clientId} : {}) };
+  const folderScope=mailboxScope({...scope,view:"GENERAL",clientId:"",box:"",search:""});
+  const common = { ...(folderScope.AND?{AND:folderScope.AND}:{}),organizationId: member.organizationId, ...emailChannel, ...activeMailbox, ...(assignedToId ? {assignedToId} : !canManageTeam ? {assignedToId:member.userId} : {}) };
 
   const [tickets, general, mine, unassigned, waiting, resolved, spam, teamCounts, archived, clientGroups, total, trash] =
     await Promise.all([
@@ -172,7 +173,7 @@ export async function GET(request: Request) {
         },
       }),
       prisma.serviceTicket.count({
-        where: { ...(where.AND?{AND:where.AND}:{}),organizationId:member.organizationId,...emailChannel,...activeMailbox, ...(clientId ? {clientId:clientId === "UNIDENTIFIED" ? null : clientId} : {}), status: {not:"SPAM"} },
+        where: folderScope,
       }),
       prisma.serviceTicket.count({
         where: {
@@ -209,7 +210,7 @@ export async function GET(request: Request) {
           })
         : Promise.resolve([]),
       prisma.serviceTicket.count({ where: { ...common, ...archivedMailbox } }),
-      prisma.serviceTicket.groupBy({by:["clientId","routingArea"],where:mailboxScope({...scope,clientId:"",box:""}),_count:{_all:true}}),
+      prisma.serviceTicket.groupBy({by:["clientId","routingArea","status"],where:mailboxScope({...scope,clientId:"",box:""}),_count:{_all:true}}),
       prisma.serviceTicket.count({where}),
       prisma.serviceTicket.count({where:{...common,...trashedMailbox}}),
     ]);
@@ -223,7 +224,7 @@ export async function GET(request: Request) {
   const readStates=await emailReadStates(member.organizationId,member.userId,tickets.map(t=>t.id));
   const mail=tickets.map(({messages,...ticket})=>({ ...ticket,latestInbound:messages[0]||null,isUnread:emailIsUnread(messages[0]||null,readStates.get(ticket.id)||null)}));
   const clientCounts:Record<string,number>={},boxCounts:Record<string,Record<string,number>>={};
-  for(const item of clientGroups){const key=item.clientId||"UNIDENTIFIED",area=emailBox(item.routingArea);clientCounts[key]=(clientCounts[key]||0)+item._count._all;(boxCounts[key]??={})[area]=((boxCounts[key]||{})[area]||0)+item._count._all;}
+  for(const item of clientGroups){const key=item.clientId||"UNIDENTIFIED",area=emailBox(item.routingArea);clientCounts[key]=(clientCounts[key]||0)+item._count._all;if(item.status==="RESOLVED"&&area!=="SUPERVISION")continue;(boxCounts[key]??={})[area]=((boxCounts[key]||{})[area]||0)+item._count._all;}
   return NextResponse.json({
     tickets:mail, page, pageSize, total,
     clientCounts,boxCounts,

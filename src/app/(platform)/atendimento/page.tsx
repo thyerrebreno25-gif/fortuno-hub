@@ -307,7 +307,7 @@ export default function AtendimentoPage() {
       const body = await readMailboxResponse<Any>(response,"Não foi possível concluir a operação na Central de e-mails.");
       if (!response.ok) throw new Error(body.error || "Erro ao atualizar chamado.");
 
-      if(sequence===detailSequence.current){if(["client","box"].includes(action))closeReading();else setSelected(body.ticket);}
+      if(sequence===detailSequence.current){if(["client","box"].includes(action)||(action==="status"&&payload.status==="RESOLVED"))closeReading();else setSelected(body.ticket);}
       if(body.notice)setClassificationNotice(body.notice);if(body.warning)setError(body.warning);
       await loadTickets();
       return true;
@@ -386,7 +386,7 @@ export default function AtendimentoPage() {
     pendingNavigation.current={key:emailQueryKey({view,clientId,search,page:target.page,box:emailArea,portfolio}),edge:target.edge,sequence:detailSequence.current};
     setCheckedIds([]);setNavigationBusy(true);invalidateList();setPage(target.page);
   };
-  const chooseFolder=(value:string)=>{setCheckedIds([]);if(value===view&&page===1){closeReading();return;}invalidateList();setView(value);setPage(1);closeReading();};
+  const chooseFolder=(value:string)=>{setCheckedIds([]);if(value===view&&page===1&&!clientId&&!emailArea){closeReading();return;}invalidateList();setClientId(null);setEmailArea(null);setView(value);setPage(1);closeReading();};
   const chooseClient=(value:string|null)=>{setCheckedIds([]);invalidateList();setClientId(toggleEmailClient(clientId,value));setEmailArea(null);setPage(1);closeReading();};
   const canEditSelected=Boolean(bootstrap?.permission?.canEdit&&(bootstrap?.currentUser?.canManage||selected?.assignedTo?.id===bootstrap?.currentUser?.id));
   const canManageMail=Boolean(bootstrap?.currentUser?.canManage);
@@ -426,7 +426,7 @@ export default function AtendimentoPage() {
   }
   const folderLabel=views.find(row=>row[0]===view)?.[1]||"Caixa de entrada";
   const choosePortfolio=(value:"MINE"|"ALL")=>{if(value===portfolio&&!clientId&&!emailArea&&page===1){setClientSearch("");setCheckedIds([]);closeReading();return;}setPortfolio(value);setClientSearch("");setCheckedIds([]);invalidateList();setClientId(null);setEmailArea(null);setPage(1);closeReading();};
-  const chooseArea=(value:EmailBox)=>{setCheckedIds([]);if(value===emailArea&&page===1){closeReading();return;}invalidateList();setEmailArea(value);setPage(1);closeReading();};
+  const chooseArea=(value:EmailBox)=>{setCheckedIds([]);if(value===emailArea&&page===1&&view==="GENERAL"){closeReading();return;}invalidateList();setView("GENERAL");setEmailArea(value);setPage(1);closeReading();};
   const selectedClientName=clientId==="UNIDENTIFIED"?"Cliente não identificado":bootstrap?.clients?.find((client:Any)=>client.id===clientId)?.name;
   async function identifyClients(){if(classifying)return;setClassifying(true);setError("");try{const response=await fetch("/api/atendimento/routing/reprocess",{method:"POST"});const result=await readMailboxResponse<Any>(response,"Não foi possível identificar os clientes.");if(!response.ok)throw new Error(result.error||"Não foi possível identificar os clientes.");setClassificationNotice(`${result.changed} e-mail(s) reclassificado(s) entre ${result.checked} verificado(s). Vínculos revisados pela equipe foram preservados.`);await loadTickets();}catch(e){setError(e instanceof Error?e.message:"Não foi possível identificar os clientes.");}finally{setClassifying(false);}}
   async function refreshMailbox(){

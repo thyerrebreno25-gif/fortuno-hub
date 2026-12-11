@@ -16,3 +16,21 @@ it("returns per-user read state and makes new replies unread",async()=>{m.find.m
 
 it('returns financial box counts from ticket groups and filters the selected client area',async()=>{m.group.mockImplementation(async query=>query.by.includes('routingArea')?[{clientId:'client',routingArea:'ACCOUNTS_PAYABLE',_count:{_all:2}},{clientId:'client',routingArea:'GENERAL',_count:{_all:3}},{clientId:'client',routingArea:'UNKNOWN',_count:{_all:1}}]:[]);const response=await GET(new Request('https://hub.test/api/atendimento?clientId=client&box=SUPERVISION&search=invoice'));expect(await response.json()).toMatchObject({clientCounts:{client:6},boxCounts:{client:{ACCOUNTS_PAYABLE:2,SUPERVISION:4}}});expect(m.find.mock.calls[0][0].where).toMatchObject({clientId:'client',AND:[{routingArea:{in:['GENERAL','UNKNOWN']}}]});expect(m.find.mock.calls[0][0].where.OR).toHaveLength(4);});
 it('rejects unknown financial boxes before querying tickets',async()=>{expect((await GET(new Request('https://hub.test/api/atendimento?box=wrong'))).status).toBe(400);expect(m.find).not.toHaveBeenCalled();});
+
+it.each(['ACCOUNTS_RECEIVABLE','ACCOUNTS_PAYABLE'])('keeps resolved %s tickets in client totals but outside its work queue and counter',async box=>{
+ m.group.mockImplementation(async query=>query.by.includes('routingArea')?[
+ {clientId:'client',routingArea:box,status:'NEW',_count:{_all:2}},
+ {clientId:'client',routingArea:box,status:'RESOLVED',_count:{_all:3}},
+ {clientId:'client',routingArea:'GENERAL',status:'RESOLVED',_count:{_all:1}}]:[]);
+ const response=await GET(new Request('https://hub.test/api/atendimento?clientId=client&box='+box+'&portfolio=MINE'));
+ expect(await response.json()).toMatchObject({clientCounts:{client:6},boxCounts:{client:{[box]:2,SUPERVISION:1}}});
+ expect(m.find.mock.calls[0][0].where.AND).toContainEqual({routingArea:box,status:{not:'RESOLVED'}});
+ const grouping=m.group.mock.calls.find(([query])=>query.by.includes('routingArea'))?.[0];
+ expect(grouping.by).toContain('status');
+ for(const [query] of m.count.mock.calls.slice(0,-1)){
+  // The list total intentionally retains its queue predicate; top-level counters do not.
+  if(query.where===m.find.mock.calls[0][0].where)continue;
+  expect(query.where.clientId).toBeUndefined();
+  expect(query.where.AND).not.toContainEqual(expect.objectContaining({routingArea:box}));
+ }
+});
