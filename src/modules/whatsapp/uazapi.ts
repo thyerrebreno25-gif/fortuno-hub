@@ -60,7 +60,8 @@ export function normalizeUazapiEvent(payload: unknown) {
   }
 
   if(/reaction/i.test(mediaType)||Object.keys(object(content.reactionMessage)).length>0){
-    const reaction=object(content.reactionMessage),targetId=text(object(reaction.key).id||object(content.key).id||object(object(message.reaction).key).id||(typeof message.reaction==="string"?message.reaction:""),200);
+    const reaction=object(content.reactionMessage),reactionKey=object(reaction.key),contentKey=object(content.key),envelopeKey=object(object(message.reaction).key);
+    const targetId=text(reactionKey.id||reactionKey.ID||contentKey.id||contentKey.ID||envelopeKey.id||envelopeKey.ID||(typeof message.reaction==="string"?message.reaction:""),250).split(":").at(-1)||"";
     if(!targetId)return null;
     return {kind:"reaction" as const,id,chatId,fromMe,sender:text(message.sender||object(message.key).participant,150),senderName:text(message.senderName||message.pushName,250),targetId,emoji:text(reaction.text??content.text??message.text,24),timestamp:Number(message.messageTimestamp)||Date.now()};
   }

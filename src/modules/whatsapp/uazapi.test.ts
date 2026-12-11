@@ -105,3 +105,16 @@ it("keeps distinct group reactors and uses the structured emoji even when the me
 });
 
 it('does not diagnose every 404 as an expired free instance',async()=>{vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('private provider response',{status:404})));await expect(uazapiRequest('https://fortuno.uazapi.com','private','/message/download',{id:'missing'})).rejects.toThrow('arquivo desta mensagem');await expect(uazapiRequest('https://free.uazapi.com','private','/instance/status')).rejects.toThrow('recurso solicitado');});
+
+it.each([
+ {reaction:undefined,content:{key:{ID:"target"},text:"👍"}},
+ {reaction:"5511:target",content:{}},
+ {content:JSON.stringify({reactionMessage:{key:{ID:"target"},text:"👍"}})},
+])("accepts provider uppercase and account-prefixed reaction targets: %j",fields=>{
+ const value=normalizeUazapiEvent({EventType:"messages",message:{messageid:"r",chatid:"5522@s.whatsapp.net",sender:"5522@s.whatsapp.net",messageType:"ReactionMessage",text:"👍",...fields}});
+ expect(value).toMatchObject({kind:"reaction",targetId:"target",emoji:"👍",fromMe:false});
+});
+it("does not confuse the target message's fromMe flag with the customer's reaction",()=>{
+ const value=normalizeUazapiEvent({EventType:"messages",message:{messageid:"r",chatid:"5522@s.whatsapp.net",messageType:"ReactionMessage",fromMe:false,text:"",content:{key:{ID:"target",fromMe:true}}}});
+ expect(value).toMatchObject({kind:"reaction",targetId:"target",emoji:"",fromMe:false});
+});

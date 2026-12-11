@@ -164,8 +164,8 @@ export function advancesDelivery(current: string | null, next: string) {
 async function receiveReaction(connection:Connection,event:Extract<Event,{kind:"reaction"}>){
   if(!validReactionEmoji(event.emoji))return;
   const senderEmail=whatsappChannelAddress(event.chatId.endsWith("@g.us")?"GROUP":"CONTACT",normalizeWhatsappIdentity(event.chatId.endsWith("@g.us")?"GROUP":"CONTACT",event.chatId));
-  const message=await prisma.serviceMessage.findFirst({where:{ticket:{organizationId:connection.organizationId,source:"WHATSAPP_API",senderEmail,recipientEmail:`wa-account:${connection.id}:${connection.phone}`},OR:[{externalMessageId:`uazapi:${connection.phone}:${event.targetId}`},{providerMetadata:{path:["messageId"],equals:event.targetId}}]},select:{id:true,ticketId:true,providerMetadata:true}});
-  if(!message)return;
+  const message=await prisma.serviceMessage.findFirst({where:{ticket:{organizationId:connection.organizationId,source:"WHATSAPP_API",senderEmail,recipientEmail:`wa-account:${connection.id}:${connection.phone}`},OR:[{externalMessageId:{in:[`uazapi:${connection.phone}:${event.targetId}`,`uazapi:${connection.instanceId}:${event.targetId}`]}},{providerMetadata:{path:["messageId"],equals:event.targetId}},{providerMetadata:{path:["apiMessageId"],equals:event.targetId}},{providerMetadata:{path:["apiMessageId"],equals:`${connection.phone}:${event.targetId}`}}]},select:{id:true,ticketId:true,providerMetadata:true}});
+  if(!message)throw new Error("A mensagem original da reação ainda não está disponível.");
   if(event.fromMe&&object(object(message.providerMetadata).hubReaction).emoji===event.emoji)return;
   if(event.fromMe)await storeOwnReaction(message.id,event.emoji,event.senderName||"WhatsApp da empresa");
   else await prisma.$executeRaw(Prisma.sql`UPDATE "ServiceMessage" SET "providerMetadata"=jsonb_set(COALESCE("providerMetadata",'{}'::jsonb),'{customerReactions}',COALESCE("providerMetadata"->'customerReactions','{}'::jsonb)||jsonb_build_object(${event.sender||event.chatId},jsonb_build_object('emoji',${event.emoji},'name',${event.senderName||"Cliente"})),true) WHERE id=${message.id}`);

@@ -26,6 +26,10 @@ export async function collectIntegrationHealth(organizationId:string,now=new Dat
    ]);
    return (["GENERAL","SERVICE"] as const).map((kind,i)=>({...row("reports:"+kind,"Relatório das "+(i?"13h":"08h"),"Google Chat",i?"Atendimento e atividades do dia":"Resumo diário da operação","/gestao/relatorio-diario",true),account:config.destinationName,...reportHealth({...config,kind,connectionStatus:config.status,probeError:probe?.lastError,delivery:(i?service:general)[0]},now)}));
   }},
+  {base:row("team-reports","Resumos dos times","Google Chat","Resumo das 13h por squad","/gestao/relatorio-diario",true),load:async()=>{
+   const configs=await prisma.$queryRaw<Array<ReportConfig&{team:string;delivery:Delivery|null}>>(Prisma.sql`SELECT c.team,c.revision,c.enabled,c."updatedAt",c."spaceName",c."configuredById",c."destinationName",g.status,(SELECT row_to_json(d) FROM (SELECT day,status,"sentAt","lastError" FROM "OperatorTeamReportDelivery" WHERE "organizationId"=c."organizationId" AND team=c.team AND "configRevision"=c.revision ORDER BY day DESC LIMIT 1) d) AS delivery FROM "OperatorTeamReportConfig" c LEFT JOIN "OperatorReportGoogleConnection" g ON g."organizationId"=c."organizationId" AND g."userId"=c."configuredById" WHERE c."organizationId"=${organizationId}`);
+   return Promise.all(configs.map(async c=>{const probe=await prisma.managementSyncState.findUnique({where:{id:"integration-team-report-probe:"+organizationId+":"+c.team},select:{lastError:true}});return {...row("team-reports:"+c.team,"Resumo das 13h · "+c.team,"Google Chat","Atividades e atendimento exclusivos do squad","/gestao/relatorio-diario",true),account:c.destinationName,...reportHealth({...c,kind:"SERVICE",connectionStatus:c.status,probeError:probe?.lastError,delivery:c.delivery||undefined},now)};}));
+  }},
   {base:row("whatsapp","Mensagens do WhatsApp","Uazapi","Central WhatsApp · entrada, saída e transmissões","/whatsapp",true),load:async()=>{
    const c=await prisma.whatsAppConnection.findUnique({where:{organizationId},select:{id:true,status:true,phone:true,lastCheckedAt:true,lastError:true,expiresAt:true,webhookConfiguredAt:true}});
    if(!c)return [];

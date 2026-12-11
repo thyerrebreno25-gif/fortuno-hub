@@ -3,6 +3,7 @@ import {processObligationDiscovery} from "@/modules/obligations/history";
 import {processObligationNotices} from "@/modules/obligations/notices";
 import {prisma} from "@/lib/prisma";
 import {processScheduledBroadcasts} from "@/modules/whatsapp/broadcast-schedule-worker";
+import {processDailyTeamReports} from "@/modules/management/team-report-delivery";
 import {processDailyOperatorReports} from "@/modules/management/operator-report-delivery";
 import {processDailyActivities} from "@/modules/meetings/daily-server";
 import {processPasswordRecoveryQueue} from "@/modules/auth/password-recovery";
@@ -33,6 +34,7 @@ export async function POST(request: Request) {
     processScheduledBroadcasts(),
     processDailyOperatorReports(),
     processDailyOperatorReports(new Date(),"SERVICE"),
+    processDailyTeamReports(),
     processPasswordRecoveryQueue(),
     processWhatsAppSurveys(),
     processQueuedMeetingReports(),

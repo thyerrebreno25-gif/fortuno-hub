@@ -2,6 +2,7 @@ vi.mock("@/modules/management/background-cadence",()=>({runBackgroundMaintenance
 vi.mock("@/modules/integrations/health-monitor",()=>({integrationNotifications:vi.fn().mockResolvedValue([])}));
 vi.mock("server-only",()=>({}));
 vi.mock("@/modules/whatsapp/broadcast-schedule-worker",()=>({processScheduledBroadcasts:async()=>undefined}));
+vi.mock("@/modules/management/team-report-delivery",()=>({processDailyTeamReports:async()=>undefined}));
 vi.mock("@/modules/management/operator-report-delivery",()=>({processDailyOperatorReports:async()=>undefined}));
 vi.mock("@/modules/meetings/daily-server",()=>({processDailyActivities:async()=>undefined}));
 vi.mock("@/lib/prisma",()=>({prisma:{$queryRaw:async()=>[],managementSyncState:{upsert:vi.fn().mockResolvedValue({}),updateMany:vi.fn().mockResolvedValue({count:1})}}}));

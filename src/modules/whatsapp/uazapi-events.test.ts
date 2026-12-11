@@ -64,3 +64,14 @@ it("retains original content when a deletion arrives and isolates the connected 
  m.findMany.mockResolvedValueOnce([{id:"deleted-event",connection:{...connection,phone:"5511"},payload:{instanceId:"i",accountPhone:"5511",event:{kind:"messages_update",ids:["original"],status:"deleted",timestamp:Date.now()}},status:"PENDING",attempts:0,eventType:"messages_update"}]);
  await drainUazapiInbox();expect(m.raw).toHaveBeenCalledOnce();const sql=m.raw.mock.calls[0][0];expect(sql.strings.join("")).toContain("'{deletedAt}'");expect(sql.strings.join("")).not.toContain('"textBody"=');expect(sql.values).toContain("wa-account:c:5511");expect(m.update.mock.calls.at(-1)?.[0].data.status).toBe("COMPLETED");
 });
+
+it("retries a reaction when it arrives before its original message has been saved",async()=>{
+ m.message.mockResolvedValueOnce(null);
+ m.findMany.mockResolvedValueOnce([{id:"r",connection:{...connection,phone:"5511"},payload:{instanceId:"i",accountPhone:"5511",event:{kind:"reaction",id:"r",targetId:"original",chatId:"5522@s.whatsapp.net",sender:"5522@s.whatsapp.net",senderName:"Cliente",emoji:"👍",fromMe:false,timestamp:Date.now()}},status:"PENDING",attempts:0,eventType:"reaction"}]);
+ await drainUazapiInbox();expect(m.update.mock.calls.at(-1)?.[0].data.status).toBe("FAILED");expect(m.raw).not.toHaveBeenCalled();
+});
+it("finds reaction targets saved under a legacy instance id or the API message id",async()=>{
+ m.message.mockResolvedValueOnce({id:"original",ticketId:"t",providerMetadata:{}});
+ m.findMany.mockResolvedValueOnce([{id:"r",connection:{...connection,phone:"5511"},payload:{instanceId:"i",accountPhone:"5511",event:{kind:"reaction",id:"r",targetId:"original",chatId:"5522@s.whatsapp.net",sender:"5522@s.whatsapp.net",senderName:"Cliente",emoji:"",fromMe:false,timestamp:Date.now()}},status:"PENDING",attempts:0,eventType:"reaction"}]);
+ await drainUazapiInbox();expect(m.message.mock.calls[0][0].where.OR).toContainEqual({externalMessageId:{in:["uazapi:5511:original","uazapi:i:original"]}});expect(m.message.mock.calls[0][0].where.OR).toContainEqual({providerMetadata:{path:["apiMessageId"],equals:"original"}});expect(m.raw).toHaveBeenCalledOnce();expect(m.update.mock.calls.at(-1)?.[0].data.status).toBe("COMPLETED");
+});

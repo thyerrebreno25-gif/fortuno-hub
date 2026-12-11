@@ -60,6 +60,7 @@ if (!connectionString) {
     await client.query(await readFile(new URL("../prisma/migrations/20261204030000_email_history_cancel/migration.sql", import.meta.url), "utf8"));
     await client.query(await readFile(new URL("../prisma/migrations/20261208120000_operational_day_modules/migration.sql", import.meta.url), "utf8"));
     await client.query(await readFile(new URL("../prisma/migrations/20261208175000_obligations_tracking_start/migration.sql", import.meta.url), "utf8"));
+    await client.query(await readFile(new URL("../prisma/migrations/20261211160000_team_reports/migration.sql", import.meta.url), "utf8"));
     });
     console.log("Management storage ready.");
     try { await setupManagementSchedule(client); }

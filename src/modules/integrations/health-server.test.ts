@@ -18,3 +18,10 @@ it("isolates provider query failures instead of claiming recovery or blocking ot
  expect(result.items.find(i=>i.id==="gmail")?.status).toBe("UNKNOWN");expect(result.items.find(i=>i.id==="database")?.status).toBe("HEALTHY");
  expect(JSON.stringify(result)).not.toContain("SECRET");expect(result.items.find(i=>i.id==="reports")?.status).toBe("NOT_CONFIGURED");
 });
+
+it("monitors each squad delivery independently from management reports",async()=>{
+ m.raw.mockImplementation(async (sql:{strings:string[]})=>sql.strings.join("").includes('FROM "OperatorTeamReportConfig"')?[{team:"Elite do Fluxo",revision:"rev",enabled:true,updatedAt:new Date("2026-12-10T12:00Z"),spaceName:"spaces/team",configuredById:"master",destinationName:"Grupo EDF",status:"CONNECTED",delivery:{day:"2026-12-11",status:"FAILED",sentAt:null,lastError:"Falha"}}]:[]);
+ const result=await collectIntegrationHealth("org",new Date("2026-12-11T16:20Z"));
+ expect(result.items.find(i=>i.id==="team-reports:Elite do Fluxo")).toMatchObject({status:"ERROR",account:"Grupo EDF",critical:true});
+ expect(JSON.stringify(m.raw.mock.calls)).toContain("org");
+});

@@ -30,6 +30,15 @@ export async function probeCriticalConnections(organizationId:string){
    let lastError:string|null=null;
    try{const token=await reportChatAccessToken(organizationId,c.configuredById);await readReportSpace(token,c.spaceName);}catch{lastError="Não foi possível confirmar o acesso ao destino do relatório.";}
    await prisma.managementSyncState.upsert({where:{id},create:{id,origin:"integration-probe",lastFinishedAt:new Date(),lastError},update:{lastFinishedAt:new Date(),lastError}});
+  })(),
+  (async()=>{
+   const configs=await prisma.$queryRaw<Array<{team:string;configuredById:string;spaceName:string}>>(Prisma.sql`SELECT team,"configuredById","spaceName" FROM "OperatorTeamReportConfig" WHERE "organizationId"=${organizationId} AND enabled=true`);
+   await Promise.all(configs.map(async c=>{
+    const id="integration-team-report-probe:"+organizationId+":"+c.team;
+    let lastError:string|null=null;
+    try{const token=await reportChatAccessToken(organizationId,c.configuredById);await readReportSpace(token,c.spaceName);}catch{lastError="Não foi possível confirmar o acesso ao grupo do time.";}
+    await prisma.managementSyncState.upsert({where:{id},create:{id,origin:"integration-probe",lastFinishedAt:new Date(),lastError},update:{lastFinishedAt:new Date(),lastError}});
+   }));
   })()
  ]);
 }
