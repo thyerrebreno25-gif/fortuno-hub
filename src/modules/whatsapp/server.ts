@@ -1,6 +1,7 @@
 import { getWhatsAppPermission } from "@/modules/atendimento/auth";
 import { matchWhatsappGroup } from "./automatic-routing";
 import { currentWhatsAppAccount, accountMessageWhere } from "./account-scope";
+import {archivedAccountTicketWhere} from "./account-scope";
 import { prisma } from "@/lib/prisma";
 import {
   normalizeWhatsappIdentity,
@@ -103,11 +104,11 @@ export function whatsappTicketAddress(
   return whatsappChannelAddress(kind, externalId);
 }
 
-export async function resolveWhatsappTicketId(id: string, organizationId: string, database: Pick<typeof prisma, "serviceTicket" | "whatsAppConnection"> = prisma) {
+export async function resolveWhatsappTicketId(id: string, organizationId: string, database: Pick<typeof prisma, "serviceTicket" | "whatsAppConnection"> = prisma, options?:{allowDisconnected?:boolean}) {
   const account = await currentWhatsAppAccount(organizationId, database);
   let current = id;
   for (let depth = 0; depth < 5; depth++) {
-    const row = await database.serviceTicket.findFirst({ where: { id: current, ...account.where }, select: { mergedIntoId: true } });
+    const row = await database.serviceTicket.findFirst({ where: { id: current, ...(options?.allowDisconnected?archivedAccountTicketWhere(organizationId,account.connection):account.where) }, select: { mergedIntoId: true } });
     if (!row?.mergedIntoId) return current;
     current = row.mergedIntoId;
   }

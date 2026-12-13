@@ -5,7 +5,7 @@ import {Prisma} from "@/generated/prisma/client";
 import {prisma} from "@/lib/prisma";
 import {currentWhatsAppAccount} from "./account-scope";
 
-export type ConversationMessage={id:string;sourceTicketId?:string;clientRequestId?:string|null;reconciledEchoId?:string|null;direction:"INBOUND"|"OUTBOUND"|"INTERNAL";fromName:string|null;textBody:string|null;receivedAt:string;deliveryStatus:string|null;mentionTargets?:unknown;internalType?:string|null;call?:WhatsAppCall|null;forwarded?:boolean;audioTranscript?:string|null;deletedAt?:string|null;editedAt?:string|null;replyTo?:QuotedMessage|null;reaction?:{emoji:string;name:string}|null;customerReactions?:Array<{emoji:string;name:string}>;attachments:Array<{id:string;name:string;mimeType:string|null;size:number|null}>};
+export type ConversationMessage={id:string;sourceTicketId?:string;clientRequestId?:string|null;reconciledEchoId?:string|null;direction:"INBOUND"|"OUTBOUND"|"INTERNAL";fromName:string|null;textBody:string|null;receivedAt:string;deliveryStatus:string|null;mentionTargets?:unknown;internalType?:string|null;call?:WhatsAppCall|null;forwarded?:boolean;audioTranscript?:string|null;deletedAt?:string|null;editedAt?:string|null;replyTo?:QuotedMessage|null;reaction?:{emoji:string;name:string}|null;customerReactions?:Array<{emoji:string;name:string}>;attachments:Array<{id:string;name:string;mimeType:string|null;size:number|null;archiveStatus?:string|null;retainedUntil?:string|null}>};
 type Person={id:string;name:string|null;email:string};
 export type ConversationSnapshot={
   id:string;subject:string;senderName:string|null;senderEmail:string;source:string;snippet:string|null;status:string;
@@ -76,7 +76,7 @@ export async function readWhatsAppConversation(id:string,organizationId:string,b
           'forwarded',m."providerMetadata"?'forwardedFromMessageId','audioTranscript',m."providerMetadata"->>'audioTranscript','deletedAt',m."providerMetadata"->>'deletedAt','editedAt',m."providerMetadata"->>'editedAt',
           'reaction',m."providerMetadata"->'hubReaction',
           'customerReactions',COALESCE((SELECT jsonb_agg(r.value) FROM (SELECT value FROM jsonb_each(COALESCE(m."providerMetadata"->'customerReactions','{}'::jsonb)) WHERE value->>'emoji'<>'' LIMIT 20) r),'[]'::jsonb),
-          'attachments',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',a.id,'name',a.name,'mimeType',a."mimeType",'size',a.size) ORDER BY a."createdAt",a.id) FROM "ServiceAttachment" a WHERE a."messageId"=m.id),'[]'::jsonb)
+          'attachments',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',a.id,'name',a.name,'mimeType',a."mimeType",'size',a.size,'archiveStatus',ma.status,'retainedUntil',to_char(ma."retainUntil",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) ORDER BY a."createdAt",a.id) FROM "ServiceAttachment" a LEFT JOIN "WhatsAppMediaArchive" ma ON ma."attachmentId"=a.id WHERE a."messageId"=m.id),'[]'::jsonb)
         ) ORDER BY m."receivedAt" DESC,m.id DESC) FROM message_page m),'[]'::jsonb)
       ) AS payload FROM target t
   `);

@@ -2,6 +2,20 @@ import {randomUUID} from "node:crypto";
 import type {InlineEmailImage} from "./signature";
 export type EmailAttachment={name:string;mimeType:string;size:number;base64:string};
 const header=(value:string)=>value.replace(/[\r\n]+/g," ").trim();
+
+/** RFC 2047: headers must stay ASCII even when the subject contains UTF-8. */
+export function encodedEmailSubject(value:string){
+ const clean=header(value);
+ if(/^[\x20-\x7e]*$/.test(clean))return clean;
+ const words:string[]=[];let chunk="";
+ for(const character of clean){
+  if(Buffer.byteLength(chunk+character,"utf8")>42){words.push("=?UTF-8?B?"+Buffer.from(chunk,"utf8").toString("base64")+"?=");chunk="";}
+  chunk+=character;
+ }
+ if(chunk)words.push("=?UTF-8?B?"+Buffer.from(chunk,"utf8").toString("base64")+"?=");
+ return words.join("\r\n ");
+}
+
 const filename=(value:string)=>value.replace(/[\r\n"]/g,"_").slice(0,180);
 const base64Lines=(value:string)=>value.match(/.{1,76}/g)?.join("\r\n")||value;
 
@@ -10,7 +24,7 @@ const base64Lines=(value:string)=>value.match(/.{1,76}/g)?.join("\r\n")||value;
 export function buildEmailMime(input:{from:string;to:string;subject:string;messageId?:string;references?:string;text:string;html:string;attachments:EmailAttachment[];inlineImages?:InlineEmailImage[]}){
  const mixed=`fortuno_mixed_${randomUUID()}`,alternative=`fortuno_alt_${randomUUID()}`,related=`fortuno_related_${randomUUID()}`;
  const images=input.inlineImages||[];
- const lines=[`From: ${header(input.from)}`,`To: ${header(input.to)}`,`Subject: ${header(input.subject)}`,
+ const lines=[`From: ${header(input.from)}`,`To: ${header(input.to)}`,`Subject: ${encodedEmailSubject(input.subject)}`,
   ...(input.messageId?[`In-Reply-To: ${header(input.messageId)}`]:[]),...(input.references?[`References: ${header(input.references)}`]:[]),
   "MIME-Version: 1.0",`Content-Type: multipart/mixed; boundary="${mixed}"`,"",`--${mixed}`,`Content-Type: multipart/alternative; boundary="${alternative}"`,"",`--${alternative}`,'Content-Type: text/plain; charset="UTF-8"',"Content-Transfer-Encoding: 8bit","",input.text,"",`--${alternative}`];
  if(images.length)lines.push(`Content-Type: multipart/related; boundary="${related}"`,"",`--${related}`);

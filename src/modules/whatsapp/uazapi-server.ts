@@ -1,3 +1,4 @@
+import {openMediaStream,type RemoteMediaStream} from "./media-stream";
 import {mentionedNumbers} from "./mentions";
 import "server-only";
 import { prisma } from "@/lib/prisma";
@@ -67,7 +68,7 @@ export async function downloadUazapiMedia(organizationId: string, externalId: st
   if (cached) return cached.file;
   const pending = mediaPending.get(key);
   if (pending) return pending;
-  const download = recoverMedia(connection, parts.join(":"),origin);
+  const download = recoverMedia(connection, parts.join(":"),origin,fetchMedia);
   mediaPending.set(key, download);
   try {
     const file = await download;
@@ -77,24 +78,34 @@ export async function downloadUazapiMedia(organizationId: string, externalId: st
     return file;
   } finally { mediaPending.delete(key); }
 }
-async function recoverMedia(connection:NonNullable<Awaited<ReturnType<typeof whatsappConnection>>>,id:string,origin?:MediaOrigin):Promise<MediaFile>{
+async function recoverMedia<T>(connection:NonNullable<Awaited<ReturnType<typeof whatsappConnection>>>,id:string,origin:MediaOrigin|undefined,fetchFile:(connection:NonNullable<Awaited<ReturnType<typeof whatsappConnection>>>,id:string)=>Promise<T>):Promise<T>{
   const attempted=new Set([id]);
-  try{return await fetchMedia(connection,id);}catch(error){
+  try{return await fetchFile(connection,id);}catch(error){
     if(!providerNotFound(error))throw error;
     // Only resolve the exact authorized message in the same connected account/chat.
     if(origin?.chatId&&origin.messageId){
       if(id!==origin.messageId&&id.split(":").at(-1)===origin.messageId){
         attempted.add(origin.messageId);
-        try{return await fetchMedia(connection,origin.messageId);}catch(shortError){if(!providerNotFound(shortError))throw shortError;}
+        try{return await fetchFile(connection,origin.messageId);}catch(shortError){if(!providerNotFound(shortError))throw shortError;}
       }
       try{
         const result=object(await uazapiRequest(connection.serverUrl,decryptIntegrationSecret(connection.tokenEncrypted),"/message/find",{id:origin.messageId,chatid:origin.chatId,limit:2},{timeoutMs:5000}));
         const matches=(Array.isArray(result.messages)?result.messages:[]).map(object).filter(message=>text(message.chatid)===origin.chatId&&(text(message.messageid)===origin.messageId||text(message.id).split(":").at(-1)===origin.messageId));
-        if(matches.length===1){const canonicalId=text(matches[0].id,250);if(canonicalId&&!attempted.has(canonicalId))return await fetchMedia(connection,canonicalId);}
+        if(matches.length===1){const canonicalId=text(matches[0].id,250);if(canonicalId&&!attempted.has(canonicalId))return await fetchFile(connection,canonicalId);}
       }catch(recoveryError){if(!providerNotFound(recoveryError))throw recoveryError;}
     }
     throw new WhatsAppMediaUnavailableError();
   }
+}
+
+export async function downloadUazapiMediaStream(organizationId:string,externalId:string,origin:MediaOrigin,signal:AbortSignal,expected?:{id:string;phone:string}):Promise<RemoteMediaStream>{
+ const connection=await whatsappConnection(organizationId),[instance,...parts]=externalId.replace(/^uazapi:/,"").split(":");
+ if(!connection||connection.instanceId!==instance||!parts.length||expected&&(connection.id!==expected.id||connection.phone!==expected.phone))throw Error("Anexo de outra instância ou conexão indisponível.");
+ return recoverMedia(connection,parts.join(":"),origin,async(c,id)=>{
+  const result=object(await uazapiRequest(c.serverUrl,decryptIntegrationSecret(c.tokenEncrypted),"/message/download",{id,return_link:true,return_base64:false,generate_mp3:false}));
+  const url=text(result.fileURL,10000);if(!url)throw Error("A integração não confirmou o endereço do arquivo.");
+  return openMediaStream(url,signal);
+ });
 }
 async function fetchMedia(connection: NonNullable<Awaited<ReturnType<typeof whatsappConnection>>>, id: string): Promise<MediaFile> {
   const response = object(await uazapiRequest(connection.serverUrl, decryptIntegrationSecret(connection.tokenEncrypted), "/message/download", { id, return_base64: true, generate_mp3: false }));

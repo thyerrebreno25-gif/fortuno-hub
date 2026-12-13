@@ -8,6 +8,10 @@ export function accountTicketWhere(organizationId: string, account: WhatsAppAcco
   const available = account?.organizationId === organizationId && account.status === "CONNECTED" && account.phone && (!account.expiresAt || account.expiresAt > new Date());
   return { organizationId, source: "WHATSAPP_API", ...(available ? { recipientEmail: accountRecipient(account)! } : { id: { in: [] } }) };
 }
+/** Read an already stored file even when the same account is disconnected. */
+export function archivedAccountTicketWhere(organizationId:string,account:WhatsAppAccount|null):Prisma.ServiceTicketWhereInput{
+ return {organizationId,source:"WHATSAPP_API",...(account?.organizationId===organizationId&&account.phone?{recipientEmail:accountRecipient(account)!}:{id:{in:[]}})};
+}
 export async function currentWhatsAppAccount(organizationId: string, database: Pick<typeof prisma, "whatsAppConnection"> = prisma) {
   const connection = await database.whatsAppConnection.findUnique({ where: { organizationId }, select: { id: true, organizationId: true, instanceId: true, phone: true, status: true, expiresAt: true, webhookConfiguredAt: true } });
   const where = accountTicketWhere(organizationId, connection);

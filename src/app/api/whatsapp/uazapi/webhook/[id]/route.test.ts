@@ -1,5 +1,6 @@
 vi.mock("@/modules/whatsapp/uazapi-server",()=>({checkConnection:vi.fn(),whatsappConnection:vi.fn()}));
 import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@/modules/whatsapp/media-archive",()=>({processWhatsAppMediaArchives:vi.fn()}));
 const mocks = vi.hoisted(() => ({ find: vi.fn(), update: vi.fn(), enqueue: vi.fn(), drain: vi.fn(), after: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: { whatsAppConnection: { findUnique: mocks.find, update: mocks.update } } }));
 vi.mock("@/modules/whatsapp/uazapi-events", () => ({ enqueueUazapiHistory: vi.fn(async()=>0), enqueueUazapiEvent: mocks.enqueue, drainUazapiInbox: mocks.drain }));

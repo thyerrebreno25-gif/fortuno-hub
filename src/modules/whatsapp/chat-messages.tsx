@@ -21,7 +21,7 @@ import {ImageZoomViewer} from "./image-zoom-viewer";
 import {ConversationSearch,type ConversationSearchResult,type ConversationSearchLoader} from "./conversation-search";
 import { mediaKind } from "./media";
 import styles from "@/app/(platform)/whatsapp/whatsapp.module.css";
-type Attachment = { id: string; name: string; mimeType: string | null };
+type Attachment = { id: string; name: string; mimeType: string | null;archiveStatus?:string|null;retainedUntil?:string|null };
 type Message = { id: string; sourceTicketId?: string; clientRequestId?:string|null;reconciledEchoId?:string|null;direction: "INBOUND" | "OUTBOUND" | "INTERNAL"; fromName: string | null; textBody: string | null; receivedAt: string; deliveryStatus: string | null; mentionTargets?:unknown;internalType?:string|null; call?:WhatsAppCall|null;forwarded?:boolean;audioTranscript?:string|null;deletedAt?:string|null;editedAt?:string|null; replyTo?:QuotedMessage|null; reaction?:MessageReaction|null; customerReactions?:MessageReaction[]; attachments: Attachment[] };
 const delivery: Record<string, string> = { accepted: "Enviando", sent: "Enviada", delivered: "Entregue", read: "Lida", failed: "Falha no envio" };
 function AttachmentPreview({ conversationId, attachment, message, transcript }: { conversationId: string; attachment: Attachment; message: string;transcript?:string|null }) {
@@ -32,6 +32,7 @@ function AttachmentPreview({ conversationId, attachment, message, transcript }: 
   useEffect(()=>{if(!failed)return;const controller=new AbortController();void fetch(preview,{cache:"no-store",signal:controller.signal}).then(async response=>{if(!response.ok){const body=await response.json();if(!controller.signal.aborted&&typeof body.error==="string")setMediaError(body.error);}}).catch(()=>{});return()=>controller.abort();},[failed,preview]);
   const kind = mediaKind(attachment.mimeType, attachment.name, message);
   return <div className={styles.attachment}>
+    {attachment.archiveStatus&&<Text size="10px" c={attachment.archiveStatus==="UNAVAILABLE"?"orange":"dimmed"} title={attachment.retainedUntil?"Retenção mínima até "+new Date(attachment.retainedUntil).toLocaleDateString("pt-BR"):"O Hub está preservando uma cópia privada deste arquivo."}>{attachment.archiveStatus==="SAVED"?"Guardado no Hub":attachment.archiveStatus==="UNAVAILABLE"?"Cópia não preservada · arquivo indisponível na integração":"Preservando arquivo no Hub…"}</Text>}
     {!failed && kind === "image" && <><button type="button" className={styles.imageButton} onClick={() => setOpened(true)} aria-label="Ampliar imagem"><Image loading="lazy" decoding="async" src={preview} alt="Imagem da mensagem" fit="contain" className={styles.chatImage} onError={() => setFailed(true)} /></button><Modal opened={opened} onClose={() => setOpened(false)} title="Imagem da mensagem" size="min(1600px, calc(100vw - 32px))" yOffset={16} centered>{opened&&<ImageZoomViewer src={preview} download={src}/>}</Modal></>}
     {!failed && kind === "audio" && <audio controls preload="none" src={preview} className={styles.chatAudio} onError={() => setFailed(true)}>Seu navegador não suporta áudio.</audio>}
     {!failed && kind === "video" && <video controls preload="none" src={preview} className={styles.chatVideo} onError={() => setFailed(true)}><track kind="captions" />Seu navegador não suporta vídeo.</video>}

@@ -522,7 +522,7 @@ export async function POST(
                 mime,
               ),
             threadId:
-              ticket.externalThreadId,
+              sourceMessage.threadId || ticket.externalThreadId,
           }),
         },
       );
@@ -626,7 +626,7 @@ export async function POST(
                 null,
               gmailThreadId:
                 sent.threadId ||
-                ticket.externalThreadId,
+                sourceMessage.threadId || ticket.externalThreadId,
               attachments:
                 attachments.map(
                   (attachment) => ({

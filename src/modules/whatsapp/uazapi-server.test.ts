@@ -1,12 +1,13 @@
+vi.mock("./media-stream",()=>({openMediaStream:m.stream}));
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-const m = vi.hoisted(() => ({ update: vi.fn(), request: vi.fn(), find: vi.fn(), directory: vi.fn(), directorySync: vi.fn(), historySync: vi.fn() }));
+const m = vi.hoisted(() => ({ update: vi.fn(), request: vi.fn(), find: vi.fn(), directory: vi.fn(), directorySync: vi.fn(), historySync: vi.fn(), stream:vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: { whatsAppConnection: { update: m.update, findUnique: m.find }, whatsAppDirectoryEntry: { updateMany: m.directory }, whatsAppDirectorySync: { updateMany: m.directorySync }, whatsAppHistorySync: { updateMany: m.historySync } } }));
 vi.mock("./directory", () => ({ scheduleDirectorySync: vi.fn() }));
 vi.mock("./history-sync", () => ({ scheduleHistorySync: vi.fn() }));
 vi.mock("@/modules/purchase-invoices/server/crypto", () => ({ decryptIntegrationSecret: () => "private-token" }));
 vi.mock("./uazapi", async (original) => ({ ...await original<typeof import("./uazapi")>(), uazapiRequest: m.request }));
-import { checkConnection, configureWebhook, connectionView, sendUazapiText, sendUazapiMedia, sendUazapiReaction, changeUazapiMessage, type whatsappConnection,downloadUazapiMedia,WhatsAppMediaUnavailableError } from "./uazapi-server";
+import { checkConnection, configureWebhook, connectionView, sendUazapiText, sendUazapiMedia, sendUazapiReaction, changeUazapiMessage, type whatsappConnection,downloadUazapiMedia,downloadUazapiMediaStream,WhatsAppMediaUnavailableError } from "./uazapi-server";
 const connection = { id: "connection", instanceId: "instance", organizationId: "org", serverUrl: "https://free.uazapi.com", tokenEncrypted: "encrypted-secret", tokenHash: "private-hash", status: "DISCONNECTED", expiresAt: null } as NonNullable<Awaited<ReturnType<typeof whatsappConnection>>>;
 beforeEach(() => { vi.clearAllMocks(); m.update.mockResolvedValue({}); });
 describe("Uazapi server-side connection", () => {
@@ -89,3 +90,12 @@ describe('media recovery for an exact authorized message',()=>{
 });
 
 it('recovers a legacy composite media reference using the exact bare message id documented by Uazapi',async()=>{m.find.mockResolvedValue(connection);m.request.mockReset().mockRejectedValueOnce(Object.assign(new Error('not found'),{status:404})).mockResolvedValueOnce({base64Data:Buffer.from('image').toString('base64'),mimetype:'image/jpeg'});await expect(downloadUazapiMedia('org','uazapi:instance:owner:bare-original',{chatId:'123@g.us',messageId:'bare-original'})).resolves.toMatchObject({size:5});expect(m.request.mock.calls.map(call=>[call[2],call[3].id])).toEqual([['/message/download','owner:bare-original'],['/message/download','bare-original']]);});
+
+it("requests a temporary link and streams media without embedding the file or credentials in the URL",async()=>{
+ m.find.mockResolvedValue({...connection,status:"CONNECTED",phone:"5511"});m.request.mockResolvedValueOnce({fileURL:"https://media.example/original"});m.stream.mockResolvedValueOnce({body:"stream"});const signal=AbortSignal.timeout(1000);
+ await downloadUazapiMediaStream("org","uazapi:instance:msg",{chatId:"chat",messageId:"msg"},signal,{id:"connection",phone:"5511"});
+ expect(m.request.mock.calls[0][3]).toEqual({id:"msg",return_link:true,return_base64:false,generate_mp3:false});expect(m.stream).toHaveBeenCalledWith("https://media.example/original",signal);
+});
+it("refuses a media stream after a physical account switch",async()=>{
+ m.find.mockResolvedValue({...connection,status:"CONNECTED",phone:"different"});await expect(downloadUazapiMediaStream("org","uazapi:instance:msg",{chatId:"chat",messageId:"msg"},AbortSignal.timeout(1000),{id:"connection",phone:"5511"})).rejects.toThrow("outra instância");expect(m.request).not.toHaveBeenCalled();expect(m.stream).not.toHaveBeenCalled();
+});

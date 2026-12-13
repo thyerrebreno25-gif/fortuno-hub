@@ -1,3 +1,4 @@
+import {processWhatsAppMediaArchives} from "@/modules/whatsapp/media-archive";
 import {workerHeartbeatId} from "@/modules/integrations/health-server";
 import {processObligationDiscovery} from "@/modules/obligations/history";
 import {processObligationNotices} from "@/modules/obligations/notices";
@@ -42,6 +43,7 @@ export async function POST(request: Request) {
     // cadence. Only support synchronization uses the shared five-minute gate.
     pollGmailConnections(),
     processWhatsAppHistory(),
+    processWhatsAppMediaArchives(),
     runBackgroundMaintenance(async () => {
       const results = await Promise.allSettled([
         processDailyActivities(),

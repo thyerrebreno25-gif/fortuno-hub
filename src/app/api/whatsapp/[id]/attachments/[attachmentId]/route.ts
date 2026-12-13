@@ -1,6 +1,7 @@
 import {createHash} from "node:crypto";
 import {imageDownload} from "@/modules/whatsapp/image-download";
-import { currentWhatsAppAccount, accountMessageWhere } from "@/modules/whatsapp/account-scope";
+import {WHATSAPP_ARCHIVE_BUCKET,prioritizeWhatsAppArchive} from "@/modules/whatsapp/media-archive";
+import { currentWhatsAppAccount, accountMessageWhere,archivedAccountTicketWhere } from "@/modules/whatsapp/account-scope";
 import {createAdminClient} from "@/lib/supabase/admin";
 import {WHATSAPP_FILES_BUCKET,WHATSAPP_FILE_LIMIT} from "@/modules/whatsapp/outbound-files";
 import { NextResponse } from "next/server";
@@ -36,9 +37,9 @@ export async function GET(request: Request, context: Context) {
   }
 
   const { id, attachmentId } = await context.params;
-  const ticketId = await resolveWhatsappTicketId(id, member.organizationId);
+  const ticketId = await resolveWhatsappTicketId(id, member.organizationId,undefined,{allowDisconnected:true});
   const account=await currentWhatsAppAccount(member.organizationId);
-  const attachmentWhere={id:attachmentId,message:{ticketId,...accountMessageWhere(account.connection),ticket:account.where}};
+  const attachmentWhere={id:attachmentId,message:{ticketId,...accountMessageWhere(account.connection),ticket:archivedAccountTicketWhere(member.organizationId,account.connection)}};
   const attachment=await prisma.serviceAttachment.findFirst({where:attachmentWhere,select:{name:true,mimeType:true,externalAttachmentId:true,storagePath:true,message:{select:{providerMetadata:true}}}});
 
   if (!attachment || !attachment.externalAttachmentId && !attachment.storagePath) {
@@ -49,6 +50,13 @@ export async function GET(request: Request, context: Context) {
   }
 
   try {
+    const preview = new URL(request.url).searchParams.get("preview") === "1";
+    if(attachment.storagePath?.startsWith(member.organizationId+"/whatsapp-archive/")){
+      if(preview&&!/^(image\/(jpeg|png|webp|gif|avif)|audio\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+|application\/pdf)$/.test(attachment.mimeType||""))return NextResponse.json({error:"Este formato está disponível somente para download."},{status:415});
+      const result=await createAdminClient()?.storage.from(WHATSAPP_ARCHIVE_BUCKET).createSignedUrl(attachment.storagePath,120,preview?undefined:{download:attachment.name||"anexo-whatsapp"});
+      if(result?.error||!result?.data)throw Error("Não foi possível abrir a cópia privada do arquivo.");
+      return new Response(null,{status:307,headers:{Location:result.data.signedUrl,"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer"}});
+    }
     let file;
     if(attachment.storagePath){
       if(!attachment.storagePath.startsWith(`${member.organizationId}/`))throw new Error("Anexo indisponível nesta conversa.");
@@ -58,21 +66,20 @@ export async function GET(request: Request, context: Context) {
     }else{
       if (!attachment.externalAttachmentId?.startsWith("uazapi:")) throw new Error("Anexo da integração anterior. Consulte o arquivo no WhatsApp original.");
       const metadata=object(attachment.message?.providerMetadata);
+      await prioritizeWhatsAppArchive(attachmentId,member.organizationId).catch(()=>undefined);
       file = await downloadUazapiMedia(member.organizationId, attachment.externalAttachmentId,{chatId:text(metadata.chatId,150),messageId:text(metadata.messageId,200)});
     }
-    const preview = new URL(request.url).searchParams.get("preview") === "1";
     let safeMime = previewMime(file.body, file.mimeType || attachment.mimeType || "");
-    if(!attachment.storagePath&&safeMime?.startsWith("image/")){
-      // Keep a private copy of successfully recovered images instead of depending
-      // on the provider retaining the original indefinitely. Archive failures
-      // must not prevent an available file from opening.
+    if(!attachment.storagePath){
+      // Recovery on demand preserves every file type too. The independent queue
+      // saves unopened files; a temporary storage failure must not block this download.
       try{
         const storage=createAdminClient()?.storage.from(WHATSAPP_FILES_BUCKET);
         if(storage){
           const digest=createHash("sha256").update(attachmentId).update(file.body).digest("hex");
           const storagePath=`${member.organizationId}/whatsapp-received/${digest}/original`;
-          const saved=await storage.upload(storagePath,file.body,{contentType:safeMime,upsert:true});
-          if(!saved.error)await prisma.serviceAttachment.updateMany({where:{...attachmentWhere,externalAttachmentId:attachment.externalAttachmentId,storagePath:null},data:{storagePath,mimeType:safeMime,size:file.body.length}});
+          const saved=await storage.upload(storagePath,file.body,{contentType:safeMime||file.mimeType||attachment.mimeType||"application/octet-stream",upsert:true});
+          if(!saved.error)await prisma.serviceAttachment.updateMany({where:{...attachmentWhere,externalAttachmentId:attachment.externalAttachmentId,storagePath:null},data:{storagePath,mimeType:safeMime||file.mimeType||attachment.mimeType||"application/octet-stream",size:file.body.length}});
         }
       }catch{console.warn("Não foi possível preservar a cópia privada da imagem do WhatsApp.");}
     }

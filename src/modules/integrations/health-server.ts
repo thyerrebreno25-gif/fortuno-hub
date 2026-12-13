@@ -30,6 +30,16 @@ export async function collectIntegrationHealth(organizationId:string,now=new Dat
    const configs=await prisma.$queryRaw<Array<ReportConfig&{team:string;delivery:Delivery|null}>>(Prisma.sql`SELECT c.team,c.revision,c.enabled,c."updatedAt",c."spaceName",c."configuredById",c."destinationName",g.status,(SELECT row_to_json(d) FROM (SELECT day,status,"sentAt","lastError" FROM "OperatorTeamReportDelivery" WHERE "organizationId"=c."organizationId" AND team=c.team AND "configRevision"=c.revision ORDER BY day DESC LIMIT 1) d) AS delivery FROM "OperatorTeamReportConfig" c LEFT JOIN "OperatorReportGoogleConnection" g ON g."organizationId"=c."organizationId" AND g."userId"=c."configuredById" WHERE c."organizationId"=${organizationId}`);
    return Promise.all(configs.map(async c=>{const probe=await prisma.managementSyncState.findUnique({where:{id:"integration-team-report-probe:"+organizationId+":"+c.team},select:{lastError:true}});return {...row("team-reports:"+c.team,"Resumo das 13h · "+c.team,"Google Chat","Atividades e atendimento exclusivos do squad","/gestao/relatorio-diario",true),account:c.destinationName,...reportHealth({...c,kind:"SERVICE",connectionStatus:c.status,probeError:probe?.lastError,delivery:c.delivery||undefined},now)};}));
   }},
+
+  {base:row("whatsapp-media","Preservação dos anexos","Supabase Storage","Arquivos recebidos no WhatsApp · retenção mínima de seis meses","/whatsapp",true),load:async()=>{
+   const [stats]=await prisma.$queryRaw<Array<{saved:number;pending:number;failed:number;lagging:number;confirmedAt:Date|null}>>(Prisma.sql`SELECT
+    COUNT(*) FILTER(WHERE status='SAVED')::int AS saved,
+    COUNT(*) FILTER(WHERE status IN ('PENDING','PROCESSING','RETRY'))::int AS pending,
+    COUNT(*) FILTER(WHERE status='UNAVAILABLE' OR status='RETRY' AND attempts>=3)::int AS failed,
+    COUNT(*) FILTER(WHERE priority>=100 AND status IN ('PENDING','RETRY') AND "createdAt"<${new Date(+now-5*60000)})::int AS lagging,
+    MAX("archivedAt") AS "confirmedAt" FROM "WhatsAppMediaArchive" WHERE "organizationId"=${organizationId}`);
+   return [{...row("whatsapp-media","Preservação dos anexos","Supabase Storage","Arquivos recebidos no WhatsApp · retenção mínima de seis meses","/whatsapp",true),confirmedAt:iso(stats?.confirmedAt),status:stats?.failed||stats?.lagging?"ERROR":stats?.pending?"WARNING":stats?.saved?"HEALTHY":"CONFIGURED",detail:`${stats?.saved||0} arquivos preservados · ${stats?.pending||0} aguardando cópia · ${stats?.failed||0} com falha de preservação.${stats?.lagging?" Há arquivos novos aguardando cópia há mais de cinco minutos.":""}`} satisfies IntegrationHealth];
+  }},
   {base:row("whatsapp","Mensagens do WhatsApp","Uazapi","Central WhatsApp · entrada, saída e transmissões","/whatsapp",true),load:async()=>{
    const c=await prisma.whatsAppConnection.findUnique({where:{organizationId},select:{id:true,status:true,phone:true,lastCheckedAt:true,lastError:true,expiresAt:true,webhookConfiguredAt:true}});
    if(!c)return [];

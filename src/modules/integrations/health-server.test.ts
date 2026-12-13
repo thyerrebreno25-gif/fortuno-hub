@@ -25,3 +25,8 @@ it("monitors each squad delivery independently from management reports",async()=
  expect(result.items.find(i=>i.id==="team-reports:Elite do Fluxo")).toMatchObject({status:"ERROR",account:"Grupo EDF",critical:true});
  expect(JSON.stringify(m.raw.mock.calls)).toContain("org");
 });
+
+it("alerts on unpreserved or delayed media and scopes the queue to the organization",async()=>{
+ m.raw.mockImplementation(async(sql:{strings:string[];values:unknown[]})=>{if(sql.strings.join("").includes('FROM "WhatsAppMediaArchive"')){expect(sql.values).toContain("org");return [{saved:25,pending:2,failed:1,lagging:1,confirmedAt:now}];}return [];});
+ const result=await collectIntegrationHealth("org",now);expect(result.items.find(i=>i.id==="whatsapp-media")).toMatchObject({status:"ERROR",critical:true,href:"/whatsapp"});expect(result.items.find(i=>i.id==="whatsapp-media")?.detail).toContain("25 arquivos preservados");
+});

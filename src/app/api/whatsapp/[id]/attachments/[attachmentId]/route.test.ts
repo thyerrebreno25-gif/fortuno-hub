@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@/modules/whatsapp/media-archive",()=>({WHATSAPP_ARCHIVE_BUCKET:"whatsapp-archive",prioritizeWhatsAppArchive:async()=>{}}));
 vi.mock("@/modules/whatsapp/server", () => ({ resolveWhatsappTicketId: async (id: string) => id }));
-const m = vi.hoisted(() => ({ member: vi.fn(), permission: vi.fn(), find: vi.fn(), download: vi.fn(), stored: vi.fn(),upload:vi.fn(),archive:vi.fn() }));
-vi.mock("@/lib/prisma", () => ({ prisma: { whatsAppConnection: { findUnique: vi.fn(async () => ({ id: "conn", organizationId: "org", phone: "5511888888888", instanceId: "instance", status: "CONNECTED", expiresAt: null, webhookConfiguredAt: new Date() })) }, serviceAttachment: { findFirst: m.find,updateMany:m.archive } } }));
+const m = vi.hoisted(() => ({ member: vi.fn(), permission: vi.fn(), find: vi.fn(), download: vi.fn(), stored: vi.fn(),upload:vi.fn(),archive:vi.fn(),signed:vi.fn(),connection:vi.fn() }));
+vi.mock("@/lib/prisma", () => ({ prisma: { whatsAppConnection: { findUnique: m.connection }, serviceAttachment: { findFirst: m.find,updateMany:m.archive } } }));
 vi.mock("@/modules/atendimento/auth", () => ({ getServiceCenterMember: m.member, getWhatsAppPermission: m.permission }));
 vi.mock("@/modules/whatsapp/uazapi-server", () => ({ downloadUazapiMedia: m.download,WhatsAppMediaUnavailableError:class extends Error{readonly code="WHATSAPP_MEDIA_UNAVAILABLE";constructor(){super("Arquivo indisponível na API do WhatsApp.");}} }));
-vi.mock("@/lib/supabase/admin",()=>({createAdminClient:()=>({storage:{from:()=>({download:m.stored,upload:m.upload})}})}));
+vi.mock("@/lib/supabase/admin",()=>({createAdminClient:()=>({storage:{from:()=>({download:m.stored,upload:m.upload,createSignedUrl:m.signed})}})}));
 import { GET } from "./route";
 import {WhatsAppMediaUnavailableError} from "@/modules/whatsapp/uazapi-server";
 const context = { params: Promise.resolve({ id: "ticket", attachmentId: "attachment" }) };
-beforeEach(() => { vi.clearAllMocks(); m.member.mockResolvedValue({ organizationId: "org", role: "MASTER" }); m.permission.mockResolvedValue({ canView: true }); m.upload.mockResolvedValue({error:null});m.archive.mockResolvedValue({count:1}); m.find.mockResolvedValue({ name: "AudioMessage", mimeType: null, externalAttachmentId: "uazapi:i:msg" }); m.download.mockResolvedValue({ body: new TextEncoder().encode("OggS123456"), mimeType: "", size: 10 }); });
+beforeEach(() => { vi.clearAllMocks(); m.connection.mockResolvedValue({id:"conn",organizationId:"org",phone:"5511888888888",instanceId:"instance",status:"CONNECTED",expiresAt:null}); m.member.mockResolvedValue({ organizationId: "org", role: "MASTER" }); m.permission.mockResolvedValue({ canView: true }); m.upload.mockResolvedValue({error:null});m.archive.mockResolvedValue({count:1}); m.find.mockResolvedValue({ name: "AudioMessage", mimeType: null, externalAttachmentId: "uazapi:i:msg" }); m.download.mockResolvedValue({ body: new TextEncoder().encode("OggS123456"), mimeType: "", size: 10 }); });
 describe("Authorized WhatsApp media previews", () => {
   it("serves inline audio with the correct MIME and partial content for seeking", async () => {
     const response = await GET(new Request("https://hub/file?preview=1", { headers: { Range: "bytes=4-7" } }), context);
@@ -45,3 +46,10 @@ it('returns an actionable media error and passes only the scoped original refere
 
 it('archives a recovered image privately and scopes the saved reference to the same account and attachment',async()=>{m.download.mockResolvedValueOnce({body:new Uint8Array([255,216,255,0]),mimeType:'image/jpeg',size:4});const response=await GET(new Request('https://hub/file?preview=1'),context);expect(response.status).toBe(200);expect(m.upload.mock.calls[0][0]).toMatch(/^org\/whatsapp-received\/[a-f0-9]{64}\/original$/);expect(m.archive.mock.calls[0][0]).toMatchObject({where:{id:'attachment',storagePath:null,externalAttachmentId:'uazapi:i:msg',message:{ticketId:'ticket',ticket:{organizationId:'org',recipientEmail:'wa-account:conn:5511888888888'}}},data:{mimeType:'image/jpeg',size:4}});});
 it('still opens an available image if private archiving is unavailable',async()=>{m.download.mockResolvedValueOnce({body:new Uint8Array([255,216,255,0]),mimeType:'image/jpeg',size:4});m.upload.mockResolvedValueOnce({error:{message:'unavailable'}});const response=await GET(new Request('https://hub/file?preview=1'),context);expect(response.status).toBe(200);expect(m.archive).not.toHaveBeenCalled();});
+
+it("opens a preserved PDF while the original provider is disconnected, without reading the provider or buffering the object",async()=>{
+ m.connection.mockResolvedValueOnce({id:"conn",organizationId:"org",phone:"5511888888888",status:"DISCONNECTED",expiresAt:new Date(0)});
+ m.find.mockResolvedValueOnce({name:"comprovante.pdf",mimeType:"application/pdf",storagePath:"org/whatsapp-archive/hash/original",externalAttachmentId:"uazapi:old:msg"});
+ m.signed.mockResolvedValueOnce({data:{signedUrl:"https://storage.example/private-signed"},error:null});
+ const response=await GET(new Request("https://hub/file"),context);expect(response.status).toBe(307);expect(response.headers.get("location")).toBe("https://storage.example/private-signed");expect(response.headers.get("cache-control")).toBe("private, no-store");expect(m.signed).toHaveBeenCalledWith("org/whatsapp-archive/hash/original",120,{download:"comprovante.pdf"});expect(m.download).not.toHaveBeenCalled();expect(m.stored).not.toHaveBeenCalled();
+});
