@@ -155,3 +155,34 @@
   .bubble { max-width: 88%; }
   .composerArea { padding: 10px 12px 12px; }
 }
+
+/* Chat compacto, com uma área de conversa estável e controles sob demanda. */
+.page {height:calc(100dvh - 108px);min-height:440px;grid-template-columns:248px minmax(0,1fr);}
+.chatHeader{padding:10px 16px;flex-shrink:0;}
+.contextButton{max-width:68%;min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.contextButton :global(.mantine-Button-label){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.messages{min-height:0;flex:1;}
+.empty{min-height:100%;padding:32px 18px;}
+.empty h2{font-size:25px;}
+.empty p{max-width:420px;}
+.composerArea{flex-shrink:0;padding:10px 16px 12px;}
+.suggestions{display:flex;gap:6px;overflow-x:auto;margin-bottom:9px;scrollbar-width:thin;padding-bottom:2px;}
+.suggestions button{flex:0 0 auto;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid var(--fortuno-line);border-radius:18px;background:var(--fortuno-surface);color:var(--fortuno-muted-ink);padding:6px 10px;font:inherit;font-size:11px;cursor:pointer;}
+.suggestions button:hover{background:var(--fortuno-muted);color:var(--fortuno-ink);}
+.embedded .chatHeader{padding:7px 10px;}
+.embedded .empty{padding:22px 16px;min-height:100%;}
+.embedded .empty h2{font-size:21px;}
+.embedded .empty :global(.mantine-ThemeIcon-root){width:44px;height:44px;border-radius:14px;}
+.embedded .empty svg{width:25px;height:25px;}
+.embedded .messageText{font-size:13px;line-height:1.55;}
+.embedded .messages{padding:0 10px;}
+.embedded .messageRow{gap:6px;}
+.embedded .messageRow> :global(.mantine-ThemeIcon-root){display:none;}
+.embedded .bubble{max-width:96%;padding:11px;}
+.embedded .composerArea{padding:8px 10px;}
+.embedded .suggestions button{max-width:275px;}
+@media(max-width:48em){.page{height:calc(100dvh - 88px);min-height:360px;}.history{display:none;}}
+
+.suggestions{flex-wrap:wrap;overflow:visible;}
+.suggestions button{white-space:normal;text-align:left;max-width:100%;font-size:11px;padding:5px 9px;}
+.embedded .suggestions button{max-width:100%;}

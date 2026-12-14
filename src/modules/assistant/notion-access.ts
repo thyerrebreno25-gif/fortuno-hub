@@ -1,3 +1,4 @@
+import {notionViewRestrictsClient} from "./notion-scope";
 import { prisma } from "@/lib/prisma";
 import { getRolePermissions } from "@/modules/permissions/permissions";
 import { notionFetch, notionToken, readNotionBlocks } from "@/modules/notion/server";
@@ -67,7 +68,7 @@ export async function getClientNotionAccess(member: AssistantMember, clientId: s
           for (const raw of list(views.results).slice(0, 3)) {
             const view = await read(`/views/${string(object(raw).id)}`);
             const constraints = [view.filter, ...Object.entries(object(view.quick_filters)).filter(([, value]) => Object.keys(object(value)).length).map(([property, condition]) => ({ property, ...object(condition) }))].filter((condition) => Object.keys(object(condition)).length);
-            if (constraints.length) await collectSource(string(view.data_source_id), constraints, string(view.name) || block.text, url);
+            if (constraints.length&&notionViewRestrictsClient({and:constraints},pageId!,client.name)) await collectSource(string(view.data_source_id), constraints, string(view.name) || block.text, url);
             else notices.push(`A lista ${block.text} não tem restrição de cliente salva; consulte a origem.`);
           }
         }

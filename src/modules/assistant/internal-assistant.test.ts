@@ -31,7 +31,7 @@ describe("assistente sem OpenAI", () => {
     expect(result.text).toContain("Sistemas"); expect(result.consultedClientIds).toEqual(["client1"]);
   });
   it("pede cliente e período quando faltam, sem fabricar relatório", async () => {
-    expect((await runInternalAssistant({ ...input, client: null, prompt: "Relatório financeiro no mês passado" })).text).toContain("Selecione o cliente");
+    expect((await runInternalAssistant({ ...input, client: null, prompt: "Relatório financeiro no mês passado" })).text).toContain("nome ou CNPJ");
     expect((await runInternalAssistant({ ...input, prompt: "Relatório financeiro deste cliente" })).text).toContain("Informe um período válido");
     expect(execute).not.toHaveBeenCalled();
   });

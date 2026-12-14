@@ -1,17 +1,20 @@
+vi.mock("@/modules/api-usage/server",()=>({aiProviderPolicy:vi.fn(async()=>({enabled:true,model:"gpt-6-luna",fallbackToInternal:true,dailyRequestLimit:50,revision:1})),openAIFetch:vi.fn((_scope:unknown,path:string,init:RequestInit)=>fetch("https://api.openai.com/v1/"+path,init))}));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openAIRequestError } from "@/modules/assistant/openai-errors";
 
 const mocks = vi.hoisted(() => ({
   db: { assistantConversation: { findFirst: vi.fn(), update: vi.fn() }, assistantMessage: { create: vi.fn() }, $transaction: vi.fn() },
-  member: vi.fn(), client: vi.fn(), run: vi.fn(), inspect: vi.fn(), upload: vi.fn(), ticket: vi.fn(), execute: vi.fn(),
+  member: vi.fn(), client: vi.fn(), clients:vi.fn(), reserve:vi.fn(), permissions:vi.fn(), run: vi.fn(), inspect: vi.fn(), upload: vi.fn(), ticket: vi.fn(), execute: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mocks.db }));
-vi.mock("@/modules/assistant/auth", () => ({ getAssistantMember: mocks.member, findAssistantClient: mocks.client }));
+vi.mock("@/modules/assistant/auth", () => ({ getAssistantMember: mocks.member, findAssistantClient: mocks.client, listAssistantClients:mocks.clients }));
 vi.mock("@/modules/assistant/files", () => ({ inspectAssistantFile: mocks.inspect, uploadAssistantFileToOpenAI: mocks.upload }));
 vi.mock("@/modules/assistant/tools", () => ({ createAssistantSupportTicket: mocks.ticket, executeAssistantTool: mocks.execute }));
 vi.mock("@/modules/assistant/openai", async () => ({
   OpenAIRequestError: (await import("@/modules/assistant/openai-errors")).OpenAIRequestError, runFortunoAssistant: mocks.run,
 }));
+vi.mock("@/modules/assistant/ai-budget",()=>({reserveAssistantAI:mocks.reserve}));
+vi.mock("@/modules/permissions/permissions",()=>({getRolePermissions:mocks.permissions}));
 import { POST } from "./route";
 
 const usage = { model: "gpt-5.6-luna", requests: 1, inputTokens: 100, outputTokens: 20, totalTokens: 120, cachedInputTokens: 0, requestIds: ["req_test"] };
@@ -21,6 +24,7 @@ let conversation: { id: string; title: string; clientId: string | null; client: 
 beforeEach(() => {
   vi.resetAllMocks(); vi.stubEnv("OPENAI_API_KEY", "fake-test-key"); vi.spyOn(console, "warn").mockImplementation(() => {});
   conversation = { id: "c1", title: "Nova conversa", clientId: null, client: null, messages: [] };
+  mocks.clients.mockResolvedValue([]);mocks.reserve.mockResolvedValue(undefined);mocks.permissions.mockResolvedValue({NOTION:{canView:true},CLIENTS:{canView:true},OPERATIONS:{canView:true}});
   mocks.member.mockResolvedValue(member); mocks.db.assistantConversation.findFirst.mockImplementation(async () => conversation);
   mocks.client.mockResolvedValue({ id: "client1", name: "Cliente" });
   mocks.db.assistantMessage.create.mockImplementation(async ({ data }) => ({ id: data.role === "USER" ? "user-msg" : "assistant-msg", ...data }));
@@ -82,7 +86,7 @@ describe("contexto e diagnóstico persistidos da assistente", () => {
   it("permanece funcional sem uma chave OpenAI e sem consumo da API", async () => {
     vi.stubEnv("OPENAI_API_KEY", "");
     const body = await (await send()).json();
-    expect(body.assistantMessage.content).toContain("Atendi pelo modo interno");
+    expect(body.assistantMessage.content).toContain("Posso consultar");
     expect(mocks.run).not.toHaveBeenCalled(); expect(body.assistantMessage.metadata.openAiUsage).toBeUndefined();
   });
   it("não lê histórico nem envia informações sem autenticação", async () => {
@@ -114,4 +118,44 @@ describe("contexto e diagnóstico persistidos da assistente", () => {
     expect((await send([], "OTHER")).status).toBe(400);
     expect(mocks.run).not.toHaveBeenCalled(); expect(mocks.db.assistantMessage.create).not.toHaveBeenCalled();
   });
+});
+
+describe("modo automático econômico",()=>{
+ it("responde pela base mesmo com OpenAI configurada",async()=>{
+  const body=await (await send([],"AUTO","Como importar uma fatura?")).json();
+  expect(body.assistantMessage.metadata.executionMode).toBe("INTERNAL");
+  expect(mocks.run).not.toHaveBeenCalled();expect(mocks.reserve).not.toHaveBeenCalled();expect(mocks.upload).not.toHaveBeenCalled();
+ });
+ it("identifica cliente no texto sem seletor e mantém contexto para seguimento",async()=>{
+  mocks.clients.mockResolvedValue([{id:"hb",name:"HB RODRIGUES LTDA"}]);
+  mocks.execute.mockResolvedValue({metric:"BALANCE",accountBalances:[{name:"Banco",balance:500}],queriedAt:"2026-12-14",notice:"Saldo atual"});
+  const body=await (await send([],"AUTO","Qual o saldo da HB Rodrigues?")).json();
+  expect(body.resolvedClient.id).toBe("hb");expect(mocks.execute).toHaveBeenCalledWith(expect.anything(),"get_client_financial_position",expect.stringContaining('"client_id":"hb"'));
+  expect(mocks.run).not.toHaveBeenCalled();
+  expect(mocks.db.assistantConversation.update.mock.calls[0][0].data.clientId).toBe("hb");
+ });
+ it("cliente ambíguo não consulta o anterior nem chama IA",async()=>{
+  conversation.clientId="old";conversation.client={id:"old",name:"Anterior"};
+  mocks.clients.mockResolvedValue([{id:"p1",name:"PL SERVICOS - 22"},{id:"p2",name:"PL SERVICOS - 03"}]);
+  const body=await (await send([],"AUTO","Qual saldo PL Servicos?")).json();
+  expect(body.assistantMessage.content).toContain("mais de um cliente");
+  expect(mocks.execute).not.toHaveBeenCalled();expect(mocks.run).not.toHaveBeenCalled();
+ });
+ it("não envia fatura reconhecida para OpenAI",async()=>{
+  mocks.inspect.mockResolvedValue({name:"fatura.pdf",type:"application/pdf",size:1,readerIntent:{reader:"INVOICE",href:"/faturas",label:"Faturas"}});
+  const body=await (await send([new File(["x"],"fatura.pdf")],"AUTO","Leia a fatura")).json();
+  expect(body.assistantMessage.content).toContain("Faturas");
+  expect(mocks.upload).not.toHaveBeenCalled();expect(mocks.run).not.toHaveBeenCalled();
+ });
+ it("pergunta fora do catálogo pode usar IA e reserva cota antes da chamada",async()=>{
+  await send([],"AUTO","Analise estes padrões novos não catalogados");
+  expect(mocks.reserve).toHaveBeenCalledTimes(1);expect(mocks.run).toHaveBeenCalledTimes(1);
+  expect(mocks.reserve.mock.invocationCallOrder[0]).toBeLessThan(mocks.run.mock.invocationCallOrder[0]);
+ });
+ it("cota esgotada não chama IA, e consulta interna continua funcionando",async()=>{
+  mocks.reserve.mockRejectedValue(new Error("limite diário"));
+  const body=await (await send([],"AUTO","Analise estes padrões novos não catalogados")).json();
+  expect(body.assistantMessage.content).toContain("limite diário");expect(mocks.run).not.toHaveBeenCalled();
+  await send([],"AUTO","Como importar uma fatura?");expect(mocks.run).not.toHaveBeenCalled();
+ });
 });

@@ -85,7 +85,7 @@ export async function processMeetingReport(meetingId:string){
    let work=saved.success&&saved.data.hash===hash?saved.data:{hash,inputs:splitReportText(JSON.stringify({referenceAt:now.toISOString(),...reportSource(meeting,report.includeRecordings)},null,2),40000),outputs:[] as ReportSummary[],index:0,level:0,retryCount:0};
    for(let step=0;step<2;step++){
     let output:ReportSummary;
-    try{output=await summarizeMeetingPart(work.inputs[work.index],work.level>0);}
+    try{output=await summarizeMeetingPart(work.inputs[work.index],work.level>0,{organizationId:meeting.organizationId,feature:"MEETING_SUMMARY"});}
     catch(error){
      if(error instanceof OpenAIRequestError&&error.details.kind==="rate_limit"&&work.retryCount<3){
       await prisma.meetingReport.updateMany({where:owned,data:{status:"PENDING",error:error.message,work:{...work,retryCount:work.retryCount+1} as Prisma.InputJsonValue,claimedAt:null,nextRunAt:new Date(Date.now()+Math.max(60,error.details.retryAfterSeconds||60)*1000)}});return;

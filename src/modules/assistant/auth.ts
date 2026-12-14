@@ -18,7 +18,7 @@ export async function getMemberForModule(module: ModuleCode): Promise<AssistantM
   if (error || !user) return null;
 
   const member = await prisma.organizationMember.findFirst({
-    where: { userId: user.id },
+    where: { userId: user.id, active: true },
     orderBy: { createdAt: "asc" },
     select: {
       id: true,
@@ -26,7 +26,7 @@ export async function getMemberForModule(module: ModuleCode): Promise<AssistantM
       organizationId: true,
       role: true,
       isTeamLeader: true,
-      teamMembers: { select: { userId: true } },
+      teamMembers: { where:{active:true}, select: { userId: true } },
       user: { select: { id: true, name: true, email: true } },
     },
   });
@@ -83,4 +83,8 @@ export async function findAssistantClient(
     },
     select: { id: true, name: true, document: true },
   });
+}
+
+export async function listAssistantClients(member: AssistantMember) {
+ return prisma.client.findMany({where:{organizationId:member.organizationId,active:true,...assistantClientAccessWhere(member)},orderBy:{name:"asc"},take:2001,select:{id:true,name:true,document:true}});
 }

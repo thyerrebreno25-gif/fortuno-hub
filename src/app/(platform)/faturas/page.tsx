@@ -1,4 +1,5 @@
 "use client";
+import {useAssistantHandoff} from "@/modules/assistant/file-handoff";
 import { FilterPanel } from "@/components/filter-panel";
 import { useUsageClient } from "@/modules/usage/client-context";
 import { FinancialExportHistory } from "@/components/conta-azul/financial-export-history";
@@ -165,6 +166,7 @@ export default function FaturasPage() {
   const [password, setPassword] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
+  useAssistantHandoff("INVOICE",row=>{setFiles(row.files);if(row.clientId)setClientId(row.clientId);setBank(row.bank);});
   const [useCostCenters, setUseCostCenters] = useState(false);
   const [useLineAccounts, setUseLineAccounts] = useState(false);
   const [defaultAccountId, setDefaultAccountId] = useState<string | null>(null);

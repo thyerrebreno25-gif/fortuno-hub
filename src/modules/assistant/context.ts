@@ -1,3 +1,4 @@
+import {MODULE_CODES,type ModuleCode} from "@/modules/permissions/catalog";
 export const ASSISTANT_HISTORY_MESSAGES = 8;
 export const ASSISTANT_HISTORY_CHARS = 12_000;
 export const ASSISTANT_TOOL_RESULT_CHARS = 12_000;
@@ -97,3 +98,19 @@ export function buildAssistantHistory(messages: AssistantHistoryMessage[]) {
   while (history[0]?.role === "assistant") history.shift();
   return history;
 }
+
+export function historyRequiredModules(messages:Array<{metadata?:unknown}>):ModuleCode[]{
+ const map:Record<string,ModuleCode>={tasks:"OPERATIONS",email:"SERVICE_CENTER",whatsapp:"WHATSAPP",obligations:"OBLIGATIONS",onboarding:"ONBOARDING",audit:"AUDIT",people:"COLLABORATORS",calendar:"CALENDAR",imports:"IMPORTS",notices:"NOTICES",mapping:"OPERATIONAL_MAPPING",history:"HISTORY",connections:"SETTINGS",reports:"REPORTS",daily:"DAILY_ACTIVITIES",campaigns:"CAMPAIGNS",support:"SUPPORT"};
+ const result=new Set<ModuleCode>();
+ for(const message of messages){const data=record(message.metadata); for(const event of Array.isArray(data.toolEvents)?data.toolEvents:[]){const tool=record(event),args=record(tool.arguments); if(tool.ok===false)continue;
+ if(tool.name==="query_hub"&&typeof args.area==="string"&&map[args.area])result.add(map[args.area]);
+ if(tool.name==="audit_client_financials"){result.add("OPERATIONS");result.add("AUDIT");result.add("IMPORTS");}
+ if(tool.name==="get_client_notion_access")result.add("NOTION");
+ if(["get_client_overview","get_client_conta_azul_catalog","audit_client_financials","get_client_financial_position"].includes(String(tool.name)))result.add("CLIENTS");
+ }for(const code of Array.isArray(data.requiredModules)?data.requiredModules:[])if(MODULE_CODES.includes(code as ModuleCode))result.add(code as ModuleCode);
+ }return [...result];
+}
+
+export function historyScopeClientIds(messages:Array<{metadata?:unknown}>){return [...new Set(messages.flatMap(message=>{const ids=record(message.metadata).scopeClientIds;return Array.isArray(ids)?ids.filter((id):id is string=>typeof id==="string"):[];}))];}
+export function assistantAccessScope(member:{role:string;isTeamLeader?:boolean;teamMemberUserIds?:string[]}){return JSON.stringify([member.role,Boolean(member.isTeamLeader),[...(member.teamMemberUserIds||[])].sort()]);}
+export function historyScopeChanged(messages:Array<{metadata?:unknown}>,scope:string){return messages.some(message=>{const previous=record(message.metadata).accessScope;return typeof previous==="string"&&previous!==scope;});}

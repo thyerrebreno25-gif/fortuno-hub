@@ -1,3 +1,6 @@
+import {openAIFetch} from "@/modules/api-usage/server";
+import type {AIUsageScope} from "@/modules/api-usage/model";
+import {assistantFileIntent,type ReaderIntent} from "./file-intent";
 import { parseAcquirerWorkbook } from "@/modules/acquirers/parse-acquirer-workbook";
 import { openAIRequestError } from "./openai-errors";
 
@@ -12,6 +15,7 @@ export type AssistantUploadedFile = {
   analysis?: Record<string, unknown>;
   unsupportedAcquirerLayout?: boolean;
   parserError?: string;
+  readerIntent?: ReaderIntent;
 };
 
 function round(value: number) {
@@ -24,6 +28,7 @@ export async function inspectAssistantFile(file: File, prompt: string) {
     size: file.size,
     type: file.type || "application/octet-stream",
   };
+  metadata.readerIntent = assistantFileIntent(file.name,prompt)||undefined;
   if (!SPREADSHEET_PATTERN.test(file.name) || !ACQUIRER_TERMS.test(prompt)) return metadata;
 
   try {
@@ -78,11 +83,11 @@ export async function inspectAssistantFile(file: File, prompt: string) {
   return metadata;
 }
 
-export async function uploadAssistantFileToOpenAI(file: File, apiKey: string) {
+export async function uploadAssistantFileToOpenAI(file: File, apiKey: string,scope:AIUsageScope) {
   const form = new FormData();
   form.append("purpose", "user_data");
   form.append("file", file, file.name);
-  const response = await fetch("https://api.openai.com/v1/files", {
+  const response = await openAIFetch(scope,"files", {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}` },
     body: form,

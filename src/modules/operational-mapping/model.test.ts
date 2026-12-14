@@ -1,3 +1,4 @@
+vi.mock("@/modules/api-usage/server",()=>({aiProviderPolicy:vi.fn(async()=>({enabled:true,model:"gpt-6-luna"})),openAIFetch:vi.fn((_scope:unknown,path:string,init:RequestInit)=>fetch("https://api.openai.com/v1/"+path,init))}));
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { newNode, removeNode, cloneForToBe, graphSchema, emptyMapping, mappingInputSchema } from "./model";
 import { organizeMapping, parseOrganizedFlow } from "./ai";
@@ -34,13 +35,13 @@ describe("mapeamento operacional", () => {
   it("trata falta de configuração, recusa e resposta incompleta sem inventar fluxo", async () => {
     const input = { clientId: null, title: "Teste", description: "Descrição do processo para a organização", objective: "", mode: "asIs" as const, current: graph };
     vi.stubEnv("OPENAI_API_KEY", "");
-    await expect(organizeMapping(input)).rejects.toThrow("não está configurada");
+    await expect(organizeMapping(input,{organizationId:"org",feature:"PROCESS_MAPPING"})).rejects.toThrow("não está configurada");
     vi.stubEnv("OPENAI_API_KEY", "test-key");
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ status: "incomplete" }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    await expect(organizeMapping(input)).rejects.toThrow("não concluiu");
+    await expect(organizeMapping(input,{organizationId:"org",feature:"PROCESS_MAPPING"})).rejects.toThrow("não concluiu");
     fetchMock.mockResolvedValue(new Response("{}", { status: 429 }));
-    await expect(organizeMapping(input)).rejects.toThrow("limite");
+    await expect(organizeMapping(input,{organizationId:"org",feature:"PROCESS_MAPPING"})).rejects.toThrow("limite");
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

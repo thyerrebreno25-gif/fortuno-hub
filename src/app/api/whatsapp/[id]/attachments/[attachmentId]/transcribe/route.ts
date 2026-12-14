@@ -1,3 +1,4 @@
+import {openAIFetch} from "@/modules/api-usage/server";
 import {NextResponse} from "next/server";
 import {Prisma} from "@/generated/prisma/client";
 import {prisma} from "@/lib/prisma";
@@ -26,7 +27,7 @@ export async function POST(request:Request,context:{params:Promise<{id:string;at
   const audio=await file.blob();if(audio.size>25000000)throw new Error("AUDIO_TOO_LARGE");
   await prisma.serviceTicketHistory.create({data:{ticketId:id,userId:member.userId,type:"WHATSAPP_AUDIO_TRANSCRIPTION",message:"Transcrição solicitada para áudio da conversa.",metadata:{messageId:message.id}}});
   const form=new FormData();form.append("file",audio,"audio."+({"audio/mpeg":"mp3","audio/mp4":"m4a","audio/webm":"webm","audio/wav":"wav"}[audio.type]||"ogg"));form.append("model",process.env.OPENAI_WHATSAPP_TRANSCRIPTION_MODEL||process.env.OPENAI_MEETING_TRANSCRIPTION_MODEL||"gpt-transcribe");form.append("language","pt");
-  const response=await fetch("https://api.openai.com/v1/audio/transcriptions",{method:"POST",headers:{Authorization:`Bearer ${key}`},body:form,signal:AbortSignal.timeout(45000)});
+  const response=await openAIFetch({organizationId:member.organizationId,userId:member.userId,feature:"WHATSAPP_TRANSCRIPTION"},"audio/transcriptions",{method:"POST",headers:{Authorization:`Bearer ${key}`},body:form,signal:AbortSignal.timeout(45000)});
   if(!response.ok)throw new Error(response.status===429?"AI_LIMIT":"AI_FAILED");
   const result=await response.json();if(typeof result.text!=="string"||!result.text.trim())throw new Error("NO_SPEECH");
   const text=result.text.trim().slice(0,50000);

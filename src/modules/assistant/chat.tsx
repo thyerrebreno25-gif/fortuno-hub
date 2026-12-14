@@ -1,13 +1,17 @@
 "use client";
+import {assistantSuggestions,ASSISTANT_AREAS} from "./capabilities";
+import {resolveClientMention} from "./client-resolution";
+import {assistantFileIntent,explicitReaderIntent,type ReaderIntent} from "./file-intent";
+import {saveAssistantHandoff} from "./file-handoff";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActionIcon,
-  Alert,
+  Menu,
+  Collapse,
   Badge,
   Button,
-  Switch,
   FileButton,
   Group,
   Loader,
@@ -25,7 +29,9 @@ import { notifications } from "@mantine/notifications";
 import {
   IconArchive,
   IconBrain,
-  IconBuildingBank,
+  IconSettings,
+  IconHistory,
+  IconBuilding,
   IconFileAnalytics,
   IconMessageCirclePlus,
   IconPaperclip,
@@ -75,29 +81,13 @@ type Conversation = {
 
 type Bootstrap = {
   configured: boolean;
+  model:string;dailyAiLimit:number;
   canLearnCategories: boolean;
   currentUser: { name: string; role: string };
   clients: ClientOption[];
   conversations: ConversationSummary[];
 };
 
-const starterPrompts = [
-  {
-    icon: <IconBuildingBank size={18} />,
-    title: "Visão do cliente",
-    text: "Resuma a situação operacional e as últimas atividades deste cliente.",
-  },
-  {
-    icon: <IconFileAnalytics size={18} />,
-    title: "Auditoria preliminar",
-    text: "Faça uma auditoria financeira preliminar deste cliente no mês atual. Consulte o Conta Azul e informe fontes, período, divergências e limitações.",
-  },
-  {
-    icon: <IconSparkles size={18} />,
-    title: "Ajuda no Fortuno",
-    text: "Explique como funciona o envio de uma fatura categorizada para o Conta Azul.",
-  },
-];
 
 function formatTime(value: string) {
   return new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
@@ -118,6 +108,10 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
   const [message, setMessage] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [useExternalAI, setUseExternalAI] = useState(false);
+  const [contextOpened,setContextOpened]=useState(false);
+  const [historyOpened,setHistoryOpened]=useState(false);
+  const [readerHints,setReaderHints]=useState<Record<string,Record<string,ReaderIntent>> >({});
+  const [sentFiles,setSentFiles]=useState<Record<string,File[]>>({});
   const viewport = useRef<HTMLDivElement>(null);
 
   const loadConversation = useCallback(async (id: string) => {
@@ -149,6 +143,7 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
         const data = await readPayload(await fetch("/api/assistant/bootstrap", { cache: "no-store" })) as Bootstrap;
         if (!active) return;
         setBootstrap(data);
+        setUseExternalAI(data.configured);
         setConversations(data.conversations);
         if (data.conversations[0]) {
           await loadConversation(data.conversations[0].id);
@@ -214,15 +209,25 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
     }
   }
 
-  async function sendMessage(text = message) {
+  async function sendMessage(text = message,formatMessageId?:string) {
     if (!conversation || sending || (!text.trim() && files.length === 0)) return;
     const form = new FormData();
     form.append("message", text.trim());
-    form.append("mode", useExternalAI ? "AI" : "INTERNAL");
-    files.forEach((file) => form.append("files", file));
+    form.append("mode", useExternalAI ? "AUTO" : "INTERNAL");
+    if(formatMessageId)form.append("formatMessageId",formatMessageId);
+    if(!formatMessageId){
+      if(files.some(file=>file.size>15*1024*1024)){notifications.show({color:"red",message:"Cada arquivo deve ter até 15 MB."});return;}
+      const local=files.filter(file=>Boolean(assistantFileIntent(file.name,text)));
+      const remote=files.filter(file=>!local.includes(file));
+      if(remote.reduce((sum,file)=>sum+file.size,0)>3.5*1024*1024){notifications.show({color:"orange",message:"Para análise no chat, anexe até 3,5 MB no total. Para arquivos maiores, informe o tipo do documento para encaminhar diretamente ao leitor."});return;}
+      form.append("localFiles",JSON.stringify(local.map(({name,size,type})=>({name,size,type}))));
+      remote.forEach(file=>form.append("files",file));
+    }
     setSending(true);
     try {
       const payload = await readPayload(await fetch(`/api/assistant/conversations/${conversation.id}/messages`, { method: "POST", body: form }));
+      if(!formatMessageId&&files.length)setSentFiles(current=>Object.fromEntries([...Object.entries(current).slice(-2),[payload.userMessage.id,[...files]]]));
+      if(Array.isArray(payload.assistantMessage.metadata?.fileRoutes)){const hints:Record<string,ReaderIntent>={};for(const hint of payload.assistantMessage.metadata.fileRoutes){const route=explicitReaderIntent(hint.reader,hint.file_name);if(route)hints[hint.file_name]=route;}setReaderHints(current=>({...current,[payload.userMessage.id]:hints}));}
       // Ferramentas podem inserir cartões de revisão entre as mensagens do chat.
       await loadConversation(conversation.id);
       setConversations((current) => current.map((item) => item.id === conversation.id ? {
@@ -240,6 +245,12 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
     }
   }
 
+  async function openReader(file:File,prompt:string,forced?:ReaderIntent){
+    const intent=forced||assistantFileIntent(file.name,prompt);if(!intent)return;
+    try{const id=await saveAssistantHandoff({files:[file],clientId:conversation?.clientId||null,bank:intent.bank||null,reader:intent.reader});window.location.assign(intent.href+"?assistantFile="+encodeURIComponent(id)+(conversation?.clientId?"&clientId="+encodeURIComponent(conversation.clientId):""));}
+    catch{notifications.show({color:"red",message:"Não foi possível preparar o arquivo neste navegador. Anexe-o diretamente no leitor."});}
+  }
+
   if (loading) return <FortunoLoading withinPanel={embedded} variant="panel" label="Carregando"/>;
 
   return (
@@ -251,7 +262,7 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
             <Title order={3}>Assistente</Title>
           </div>
           <Tooltip label="Nova conversa">
-            <ActionIcon size="lg" variant="light" disabled={sending} onClick={() => void createConversation(conversation?.clientId)} aria-label="Nova conversa">
+            <ActionIcon size="lg" variant="light" disabled={sending} onClick={() => void createConversation(null)} aria-label="Nova conversa">
               <IconMessageCirclePlus size={20} />
             </ActionIcon>
           </Tooltip>
@@ -269,51 +280,31 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
       </aside>
 
       <section className={styles.chat}>
-        {embedded && <Group p="xs" wrap="nowrap"><Select aria-label="Histórico da assistente" placeholder="Histórico de conversas" style={{ flex: 1 }} value={conversation?.id || null} disabled={sending} onChange={(id) => id && void loadConversation(id)} data={conversations.map((item) => ({ value: item.id, label: item.title }))} /><ActionIcon variant="light" aria-label="Nova conversa" disabled={sending} onClick={() => void createConversation(conversation?.clientId)}><IconMessageCirclePlus size={19} /></ActionIcon></Group>}
         <header className={styles.chatHeader}>
-          <Group justify="space-between" align="flex-end" wrap="wrap">
-            <div className={styles.clientSelect}>
-              <Text size="xs" fw={800} mb={6}>Cliente da conversa</Text>
-              <Select
-                searchable
-                clearable
-                placeholder="Perguntas gerais sobre a plataforma"
-                value={conversation?.clientId || null}
-                onChange={(value) => void changeClient(value)}
-                data={(bootstrap?.clients || []).map((client) => ({
-                  value: client.id,
-                  label: `${client.name}${client.contaAzulConnected ? " • Conta Azul conectado" : ""}`,
-                }))}
-                disabled={sending}
-              />
-            </div>
-            <Group gap="xs" wrap="wrap">
-              <Switch label="Usar IA externa" checked={useExternalAI} onChange={(event) => setUseExternalAI(event.currentTarget.checked)} disabled={sending || !bootstrap?.configured} />
-              {selectedClient && <Badge color={selectedClient.contaAzulConnected ? "green" : "gray"}>{selectedClient.contaAzulConnected ? "Conta Azul conectado" : "Sem conexão"}</Badge>}
-              <Tooltip label="Arquivar conversa">
-                <ActionIcon variant="subtle" color="gray" disabled={sending} onClick={() => void archiveConversation()} aria-label="Arquivar conversa"><IconArchive size={19} /></ActionIcon>
-              </Tooltip>
+          <Group justify="space-between" wrap="nowrap">
+            <Tooltip label="O cliente é identificado pela mensagem. Clique para ajustar o contexto."><Button size="compact-xs" variant="subtle" color="gray" leftSection={<IconBuilding size={15}/>} onClick={()=>setContextOpened(v=>!v)} className={styles.contextButton}>{selectedClient?.name||"Cliente automático"}</Button></Tooltip>
+            <Group gap={4} wrap="nowrap">
+              {embedded&&<ActionIcon variant="subtle" color="gray" aria-label="Histórico de conversas" onClick={()=>setHistoryOpened(v=>!v)}><IconHistory size={18}/></ActionIcon>}
+              {embedded&&<ActionIcon variant="subtle" aria-label="Nova conversa" disabled={sending} onClick={()=>void createConversation(null)}><IconMessageCirclePlus size={18}/></ActionIcon>}
+              <Menu position="bottom-end"><Menu.Target><ActionIcon variant="subtle" color="gray" aria-label="Opções da assistente"><IconSettings size={18}/></ActionIcon></Menu.Target><Menu.Dropdown>
+                <Menu.Label>{bootstrap?.configured?"OpenAI configurada · até "+bootstrap.dailyAiLimit+" perguntas IA/dia":"OpenAI não configurada"}</Menu.Label>
+                <Menu.Item disabled={!bootstrap?.configured||sending} onClick={()=>setUseExternalAI(true)}>Automático {useExternalAI?"✓":""}</Menu.Item>
+                <Menu.Item disabled={sending} onClick={()=>setUseExternalAI(false)}>Somente base interna {!useExternalAI?"✓":""}</Menu.Item>
+                {["MASTER","ADMIN"].includes(bootstrap?.currentUser.role||"")&&<Menu.Item onClick={()=>void (async()=>{try{const result=await readPayload(await fetch("/api/assistant/connection",{method:"POST"}));notifications.show({color:"green",title:"OpenAI",message:result.message});}catch(error){notifications.show({color:"red",title:"OpenAI",message:error instanceof Error?error.message:"Falha ao verificar a conexão."});}})()}>Verificar conexão OpenAI</Menu.Item>}
+                <Menu.Divider/><Menu.Item disabled={sending} leftSection={<IconArchive size={16}/>} onClick={()=>void archiveConversation()}>Arquivar conversa</Menu.Item>
+              </Menu.Dropdown></Menu>
             </Group>
           </Group>
+          <Collapse expanded={contextOpened}><Select mt="xs" searchable clearable aria-label="Ajustar cliente da conversa" placeholder="Opcional: escolher outro cliente" value={conversation?.clientId||null} onChange={value=>void changeClient(value)} data={(bootstrap?.clients||[]).map(c=>({value:c.id,label:c.name}))} disabled={sending}/></Collapse>
+          {embedded&&<Collapse expanded={historyOpened}><Select mt="xs" aria-label="Histórico da assistente" placeholder="Escolha uma conversa" value={conversation?.id||null} onChange={id=>{if(id){void loadConversation(id);setHistoryOpened(false);}}} data={conversations.map(c=>({value:c.id,label:c.title}))} disabled={sending}/></Collapse>}
         </header>
-
-        <Alert color={useExternalAI ? "orange" : "blue"} title={useExternalAI ? "IA externa ativada" : "Modo interno • sem OpenAI"} mx="lg" mt="md">
-          {useExternalAI ? "Esta opção utiliza a API da OpenAI e está sujeita aos limites da conta." : "Respostas prontas sobre o Fortuno, cadastro de clientes e relatórios financeiros por consulta direta. Para aprender categorias, importe uma fatura na página de Faturas. Perguntas fora desses fluxos podem usar a IA externa, se você ativar a opção."}
-        </Alert>
 
         <ScrollArea viewportRef={viewport} className={styles.messages}>
           {!conversation?.messages.length ? (
             <div className={styles.empty}>
               <ThemeIcon size={64} radius={20} variant="light"><IconBrain size={34} /></ThemeIcon>
               <Title order={2} mt="md">Como posso ajudar?</Title>
-              <div className={styles.starters}>
-                {starterPrompts.map((starter) => (
-                  <button key={starter.title} type="button" className={styles.starter} onClick={() => void sendMessage(starter.text)}>
-                    <ThemeIcon variant="light" size="md">{starter.icon}</ThemeIcon>
-                    <span><strong>{starter.title}</strong><small>{starter.text}</small></span>
-                  </button>
-                ))}
-              </div>
+              <Text c="dimmed" size="sm" ta="center" mt="xs">Pergunte sobre sua operação ou mencione um cliente pelo nome.</Text>
             </div>
           ) : (
             <Stack gap="lg" py="xl">
@@ -322,8 +313,10 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
                   {item.role === "ASSISTANT" && <ThemeIcon size={34} radius="xl" variant="light"><IconBrain size={19} /></ThemeIcon>}
                   <Paper className={`${styles.bubble} ${item.role === "USER" ? styles.userBubble : styles.assistantBubble}`} radius="lg" p="md">
                     <Text className={styles.messageText}>{item.content}</Text>
-                    {item.metadata?.executionMode === "INTERNAL" && <Badge size="xs" variant="light" mt="sm">Base interna • sem OpenAI</Badge>}
-                    {item.metadata?.internalLinks && <Group gap="xs" mt="sm">{item.metadata.internalLinks.filter((link) => ["/faturas", "/adquirentes", "/extratos", "/notas-fiscais"].includes(link.href) || safeNotionUrl(link.href)).map((link) => <Button key={link.href} component="a" href={link.href} target={safeNotionUrl(link.href) ? "_blank" : undefined} rel="noreferrer" size="xs" variant="light">{link.label}</Button>)}</Group>}
+                    {item.metadata?.executionMode === "INTERNAL" && <Badge size="xs" variant="light" mt="sm">Consulta direta</Badge>}
+                    {item.metadata?.internalLinks && <Group gap="xs" mt="sm">{item.metadata.internalLinks.filter((link) => [...ASSISTANT_AREAS.map(area=>area.path),"/gestao","/extratos","/adquirentes"].includes(link.href) || safeNotionUrl(link.href)).map((link) => <Button key={link.href} component="a" href={link.href} target={safeNotionUrl(link.href) ? "_blank" : undefined} rel="noreferrer" size="xs" variant="light">{link.label}</Button>)}</Group>}
+                    {item.role==="ASSISTANT"&&item.metadata?.executionMode==="INTERNAL"&&bootstrap?.configured&&useExternalAI&&<Button size="compact-xs" variant="subtle" mt="xs" disabled={sending} leftSection={<IconSparkles size={13}/>} onClick={()=>void sendMessage("Elabore a apresentação da resposta consultada, preservando todos os dados.",item.id)}>Elaborar com IA</Button>}
+                    {item.role==="USER"&&sentFiles[item.id]?.map((file,index)=>{const intent=readerHints[item.id]?.[file.name]||assistantFileIntent(file.name,item.content);return intent?<Button key={index} size="xs" variant="light" mt="xs" onClick={()=>void openReader(file,item.content,intent)}>Abrir em {intent.label}</Button>:null;})}
                     {item.metadata?.reportTitle && <Button size="xs" variant="light" mt="sm" leftSection={<IconFileAnalytics size={15} />} onClick={() => {
                       const url = URL.createObjectURL(new Blob([item.content], { type: "text/plain;charset=utf-8" }));
                       const anchor = document.createElement("a"); anchor.href = url; anchor.download = `${item.metadata!.reportTitle!.replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 150)}.txt`;
@@ -351,6 +344,7 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
         </ScrollArea>
 
         <footer className={styles.composerArea}>
+          {!sending&&<div className={styles.suggestions} aria-label="Sugestões de perguntas">{assistantSuggestions(message).map(question=><button key={question} type="button" onClick={()=>{const resolution=resolveClientMention(message,bootstrap?.clients||[],selectedClient);setMessage(question+(resolution.kind==="resolved"?" Cliente: "+resolution.client.name+".":""));}}>{question}</button>)}</div>}
           {files.length > 0 && (
             <Group gap={8} mb="xs">
               {files.map((file, index) => (
@@ -367,7 +361,8 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
               autosize
               minRows={1}
               maxRows={6}
-              placeholder={selectedClient ? `Pergunte sobre ${selectedClient.name}…` : "Pergunte sobre o Fortuno Hub…"}
+              placeholder="Escreva sua pergunta ou anexe um arquivo…"
+              aria-label="Mensagem para a assistente"
               value={message}
               onChange={(event) => setMessage(event.currentTarget.value)}
               onKeyDown={(event) => {
@@ -381,7 +376,7 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
             />
             <Button className={styles.sendButton} px="sm" disabled={sending || (!message.trim() && files.length === 0)} loading={sending} onClick={() => void sendMessage()} aria-label="Enviar mensagem"><IconSend size={19} /></Button>
           </div>
-          <Text size="xs" c="dimmed" ta="center" mt={8}>{useExternalAI ? "IA externa ativada: utiliza a OpenAI." : "Modo interno: nenhuma chamada à OpenAI."} Confirme valores e conclusões antes de executar ações financeiras.</Text>
+          <Text size="xs" c="dimmed" ta="center" mt={8}>{useExternalAI ? "Automático · consultas diretas primeiro" : "Base interna · sem consumo de IA"}</Text>
         </footer>
       </section>
     </div>

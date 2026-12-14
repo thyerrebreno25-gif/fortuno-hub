@@ -1,3 +1,5 @@
+import {aiProviderPolicy} from "@/modules/api-usage/server";
+import {assistantDailyLimit} from "@/modules/assistant/ai-budget";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getRolePermissions } from "@/modules/permissions/permissions";
@@ -42,8 +44,11 @@ export async function GET() {
     }),
   ]);
 
+  const aiPolicy=await aiProviderPolicy(member.organizationId);
   return NextResponse.json({
-    configured: Boolean(process.env.OPENAI_API_KEY?.trim()),
+    configured: aiPolicy.enabled&&Boolean(process.env.OPENAI_API_KEY?.trim()),
+    model:aiPolicy.model,
+    dailyAiLimit:assistantDailyLimit(),
     canLearnCategories: permissions.ASSISTANT.canEdit && permissions.CLIENTS.canEdit,
     currentUser: {
       id: member.userId,

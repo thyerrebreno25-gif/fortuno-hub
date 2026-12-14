@@ -1,4 +1,5 @@
 "use client";
+import {useAssistantHandoff} from "@/modules/assistant/file-handoff";
 
 import { useMemo, useRef, useState } from "react";
 import { ActionIcon, Alert, Badge, Button, Card, Center, Checkbox, Group, NumberInput, Paper, PasswordInput, Progress, ScrollArea, Select, SimpleGrid, Stack, Table, Text, ThemeIcon, Title } from "@mantine/core";
@@ -28,6 +29,7 @@ export default function ExtratosPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [bank, setBank] = useState<string | null>("SICREDI");
   const [file, setFile] = useState<File | null>(null);
+  useAssistantHandoff("STATEMENT",row=>{setFile(row.files[0]||null);setBank(null);});
   const [password, setPassword] = useState("");
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState("");

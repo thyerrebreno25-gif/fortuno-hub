@@ -12,6 +12,6 @@ export async function POST(request: Request) {
     const recent = await prisma.auditLog.count({ where: { userId: member.userId, action: "MAPPING_AI_REQUEST", createdAt: { gte: new Date(Date.now() - 60000) } } });
     if (recent >= 5) throw new MappingError("Aguarde um minuto antes de solicitar outra organização.", 429);
     await prisma.auditLog.create({ data: { userId: member.userId, action: "MAPPING_AI_REQUEST", entity: "OperationalMapping" } });
-    return NextResponse.json(await organizeMapping(input));
+    return NextResponse.json(await organizeMapping(input,{organizationId:member.organizationId,userId:member.userId,feature:"PROCESS_MAPPING"}));
   } catch (error) { return mappingFailure(error); }
 }

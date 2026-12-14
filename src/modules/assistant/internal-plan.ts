@@ -17,6 +17,13 @@ function validDate(value: string) {
 
 export function internalPeriod(prompt: string, now = new Date()): InternalPeriod | undefined {
   const text = internalText(prompt);
+  const day = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
+  if (/\b(?:hoje|ontem|amanha)\b/.test(text)) {
+    const mentions=[...text.matchAll(/\b(hoje|ontem|amanha)\b/g)]; if(mentions.length!==1)return undefined;
+    const offset=mentions[0][1]==="ontem"?-1:mentions[0][1]==="amanha"?1:0;
+    const value=new Date(new Date(day+"T12:00:00Z").getTime()+offset*86400000).toISOString().slice(0,10);return {start:value,end:value};
+  }
+  if (/\bproximos 7 dias\b/.test(text)) return {start:day,end:new Date(new Date(day+"T12:00:00Z").getTime()+6*86400000).toISOString().slice(0,10)};
   const previous = /\bmes (?:passado|anterior)\b|\bultimo mes\b/.test(text);
   const currentMonth = /\bmes (?:atual|corrente)\b|\b(?:este|esse|neste|nesse) mes\b/.test(text);
   if (previous && currentMonth) return undefined;

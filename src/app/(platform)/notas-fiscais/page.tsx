@@ -1,4 +1,5 @@
 "use client";
+import {useAssistantHandoff} from "@/modules/assistant/file-handoff";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 /* eslint-disable react-hooks/set-state-in-effect */
 
@@ -126,6 +127,8 @@ function roundedMoney(value: number) {
 export default function NotasFiscaisPage() {
   const [clients, setClients] = useState<Option[]>([]);
   const [clientId, setClientId] = useState<string | null>(null);
+  const [assistantFiles,setAssistantFiles]=useState<File[]>([]);
+  useAssistantHandoff("PURCHASE",row=>{setAssistantFiles(row.files);if(row.clientId)setClientId(row.clientId);});
   useUsageClient(clientId);
   const [data, setData] = useState<Bootstrap | null>(null);
   const [loading, setLoading] = useState(false);
@@ -422,6 +425,7 @@ export default function NotasFiscaisPage() {
       </div>
 
       <Stack gap="md">
+        {assistantFiles.length>0&&<Paper withBorder p="md"><Group justify="space-between"><Text size="sm">Arquivo da Assistente: {assistantFiles.map(file=>file.name).join(", ")}</Text><Button disabled={!clientId||!data?.permission.canImport} loading={uploading} onClick={()=>void importXml(assistantFiles)}>Ler XML da Assistente</Button></Group></Paper>}
         <Paper withBorder radius="lg" p="lg">
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
             <div>

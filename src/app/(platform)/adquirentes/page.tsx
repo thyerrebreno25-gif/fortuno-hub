@@ -1,4 +1,5 @@
 "use client";
+import {useAssistantHandoff} from "@/modules/assistant/file-handoff";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { FilterPanel } from "@/components/filter-panel";
 import { useUsageClient } from "@/modules/usage/client-context";
@@ -289,6 +290,7 @@ export default function AdquirentesPage() {
   const [processingError, setProcessingError] = useState<string | null>(null);
   const [categoriesLoading, setCategoriesLoading] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  useAssistantHandoff("ACQUIRER",row=>{setFile(row.files[0]||null);if(row.clientId)setClientId(row.clientId);});
   const [manualPaymentDate, setManualPaymentDate] = useState("2026-07-10");
   const [search, setSearch] = useState("");
   const [lines, setLines] = useState<ConvertedLine[]>([]);

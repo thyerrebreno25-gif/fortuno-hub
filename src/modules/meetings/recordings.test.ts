@@ -1,9 +1,10 @@
+vi.mock("@/modules/api-usage/server",()=>({aiProviderPolicy:vi.fn(async()=>({enabled:true,model:"gpt-6-luna",fallbackToInternal:true,dailyRequestLimit:50,revision:1})),openAIFetch:vi.fn((_scope:unknown,path:string,init:RequestInit)=>fetch("https://api.openai.com/v1/"+path,init))}));
 import {beforeEach,afterEach,it,expect,vi} from "vitest";
 const m=vi.hoisted(()=>({claim:vi.fn(),recording:vi.fn(),update:vi.fn(),download:vi.fn(),storage:vi.fn()}));
 vi.mock("@/lib/prisma",()=>({prisma:{meetingRecording:{updateMany:m.claim,findUniqueOrThrow:m.recording,update:m.update}}}));
 vi.mock("@/lib/supabase/admin",()=>({createAdminClient:m.storage}));
 import {transcribeRecording} from "./recordings";
-beforeEach(()=>{vi.clearAllMocks();vi.stubEnv("OPENAI_API_KEY","test");m.claim.mockResolvedValue({count:1});m.recording.mockResolvedValue({id:"audio",name:"Reunião.mp4",storagePath:"org/meeting/audio.mp4"});m.download.mockResolvedValue({data:new Blob(["synthetic-audio"],{type:"video/mp4"}),error:null});m.storage.mockReturnValue({storage:{from:()=>({download:m.download})}});});
+beforeEach(()=>{vi.clearAllMocks();vi.stubEnv("OPENAI_API_KEY","test");m.claim.mockResolvedValue({count:1});m.recording.mockResolvedValue({id:"audio",name:"Reunião.mp4",storagePath:"org/meeting/audio.mp4",uploadedById:"u",meeting:{organizationId:"org"}});m.download.mockResolvedValue({data:new Blob(["synthetic-audio"],{type:"video/mp4"}),error:null});m.storage.mockReturnValue({storage:{from:()=>({download:m.download})}});});
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();});
 it("transcribes the privately stored recording and persists its full text",async()=>{const fetch=vi.fn().mockResolvedValue(Response.json({text:"Texto integral da reunião."}));vi.stubGlobal("fetch",fetch);await transcribeRecording("audio");expect(m.download).toHaveBeenCalledWith("org/meeting/audio.mp4");expect(m.update).toHaveBeenCalledWith({where:{id:"audio"},data:{status:"DONE",transcript:"Texto integral da reunião.",error:null}});expect(fetch.mock.calls[0][1].body.get("model")).toBe("gpt-transcribe");});
 it("does not send duplicate requests for audio already being transcribed",async()=>{const fetch=vi.fn();vi.stubGlobal("fetch",fetch);m.claim.mockResolvedValue({count:0});await transcribeRecording("audio");expect(fetch).not.toHaveBeenCalled();expect(m.download).not.toHaveBeenCalled();});

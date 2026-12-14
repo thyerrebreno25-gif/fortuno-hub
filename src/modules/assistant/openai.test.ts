@@ -1,14 +1,15 @@
+vi.mock("@/modules/api-usage/server",()=>({aiProviderPolicy:vi.fn(async()=>({enabled:true,model:"gpt-6-luna",fallbackToInternal:true,dailyRequestLimit:50,revision:1})),openAIFetch:vi.fn((_scope:unknown,path:string,init:RequestInit)=>fetch("https://api.openai.com/v1/"+path,init))}));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("./tools", () => ({ ASSISTANT_TOOL_DEFINITIONS: [], executeAssistantTool: vi.fn() }));
-import { runFortunoAssistant, OpenAIRequestError } from "./openai";
+vi.mock("./tools", () => ({ ASSISTANT_TOOL_DEFINITIONS: [{name:"search_clients"},{name:"audit_client_financials"},{name:"create_support_ticket"}], executeAssistantTool: vi.fn() }));
+import { runFortunoAssistant, formatFortunoAnswer, OpenAIRequestError } from "./openai";
 import { executeAssistantTool } from "./tools";
 import type { AssistantMember } from "./auth";
 const member: AssistantMember = { id: "m", userId: "u", organizationId: "o", role: "OPERATOR", isTeamLeader: false,
   teamMemberUserIds: [], user: { id: "u", name: "Teste", email: "test@example.test" } };
 beforeEach(() => { vi.resetAllMocks(); vi.stubEnv("OPENAI_API_KEY", "fake-test-key"); });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
-function request(history?: Parameters<typeof runFortunoAssistant>[0]["history"]) {
-  return runFortunoAssistant({ context: { member, conversationId: "c" }, prompt: "Teste", files: [], previousResponseId: "old", history });
+function request(history?: Parameters<typeof runFortunoAssistant>[0]["history"],prompt="Teste") {
+  return runFortunoAssistant({ context: { member, conversationId: "c" }, prompt, files: [], previousResponseId: "old", history });
 }
 function response(body: unknown, headers?: HeadersInit) { return new Response(JSON.stringify(body), { headers }); }
 function toolCall(id: string, name = "audit_client_financials", args = '{"client_id":"client1"}') {
@@ -63,7 +64,7 @@ describe("contexto e consultas limitados por pergunta", () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(toolCall("one", "create_support_ticket", '{"subject":"Teste","priority":"LOW"}'))
       .mockResolvedValueOnce(toolCall("two", "create_support_ticket", '{"priority":"LOW","subject":"Teste"}'))
       .mockResolvedValueOnce(response({ id: "final", output_text: "Chamado criado." }));
-    vi.stubGlobal("fetch", fetchMock); await request();
+    vi.stubGlobal("fetch", fetchMock); await request(undefined,"Crie um chamado de suporte");
     expect(executeAssistantTool).toHaveBeenCalledTimes(1);
     expect(JSON.parse(payload(fetchMock, 2).input[0].output).reused).toBe(true);
     expect(payload(fetchMock, 2).tool_choice).toBe("none");
@@ -77,7 +78,7 @@ describe("contexto e consultas limitados por pergunta", () => {
         input_tokens: 150, output_tokens: 15, total_tokens: 165,
       } }, { "x-request-id": "req_two" }));
     vi.stubGlobal("fetch", fetchMock);
-    expect((await request()).usage).toEqual({ model: "gpt-5.6-luna", requests: 2, inputTokens: 250,
+    expect((await request()).usage).toEqual({ model: "gpt-6-luna", requests: 2, inputTokens: 250,
       outputTokens: 25, totalTokens: 275, cachedInputTokens: 20, requestIds: ["req_one", "req_two"] });
   });
   it("mantém consumo parcial ao falhar numa continuação sem reenviar", async () => {
@@ -113,4 +114,15 @@ describe("contexto e consultas limitados por pergunta", () => {
     expect(outputs.reduce((sum, item) => sum + item.output.length, 0)).toBeLessThanOrEqual(24000);
     expect(payload(fetchMock, fetchMock.mock.calls.length - 1).tool_choice).toBe("none");
   });
+});
+
+describe("apresentação opcional de resposta interna",()=>{
+ it("faz só uma chamada sem ferramentas com o modelo escolhido e limite de saída",async()=>{
+  const remote=vi.fn<typeof fetch>().mockResolvedValue(response({id:"formatted",output_text:"R$ 100 · consulta parcial",usage:{input_tokens:80,output_tokens:10}}));vi.stubGlobal("fetch",remote);
+  const result=await formatFortunoAnswer("R$ 100 · consulta parcial",{member,conversationId:"c"});
+  const sent=payload(remote,0);
+  expect(result.usage).toMatchObject({model:"gpt-6-luna",requests:1,inputTokens:80});
+  expect(sent).toMatchObject({model:"gpt-6-luna",store:false,max_output_tokens:1200,reasoning:{effort:"none"}});
+  expect(sent.tools).toBeUndefined();expect(remote).toHaveBeenCalledTimes(1);
+ });
 });

@@ -1,4 +1,5 @@
 "use client";
+import {ApiUsagePanel} from "@/modules/api-usage/panel";
 import {ConnectionsPanel} from "@/modules/integrations/connections-panel";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 /* eslint-disable react-hooks/set-state-in-effect */
@@ -158,7 +159,7 @@ function formatDate(value: string) {
 
 export default function ConfiguracoesPage() {
   const [settingsTab,setSettingsTab]=useState<string|null>("organization");
-  useEffect(()=>{if(new URLSearchParams(window.location.search).get("tab")==="connections")setSettingsTab("connections");},[]);
+  useEffect(()=>{const tab=new URLSearchParams(window.location.search).get("tab");if(tab==="connections"||tab==="apis")setSettingsTab(tab);},[]);
   const [data, setData] = useState<SettingsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -562,10 +563,12 @@ export default function ConfiguracoesPage() {
           <Tabs.Tab value="audit" leftSection={<IconActivity size={16} />}>
             Auditoria
           </Tabs.Tab>
+          {data.currentUser.canAdminister&&<Tabs.Tab value="apis" leftSection={<IconActivity size={16}/>}>APIs de IA</Tabs.Tab>}
           {data.currentUser.canAdminister&&<Tabs.Tab value="connections" leftSection={<IconActivity size={16}/>}>Conexões</Tabs.Tab>}
         </Tabs.List>
 
         {data.currentUser.canAdminister&&<Tabs.Panel value="connections" pt="lg">{settingsTab==="connections"&&<ConnectionsPanel/>}</Tabs.Panel>}
+        {data.currentUser.canAdminister&&<Tabs.Panel value="apis" pt="lg">{settingsTab==="apis"&&<ApiUsagePanel/>}</Tabs.Panel>}
         <Tabs.Panel value="organization" pt="lg">
           <SimpleGrid cols={{ base: 1, xl: 2 }}>
             <Paper withBorder radius="lg" p="lg">

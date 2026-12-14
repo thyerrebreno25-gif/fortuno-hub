@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { findAssistantClient, getAssistantMember } from "@/modules/assistant/auth";
+import { findAssistantClient, getAssistantMember, listAssistantClients } from "@/modules/assistant/auth";
 import { publicHistoryMetadata } from "@/modules/assistant/category-history";
-import { historyClientIds, historyUsesNotion } from "@/modules/assistant/context";
+import { historyClientIds, historyUsesNotion, historyRequiredModules, historyScopeClientIds, assistantAccessScope, historyScopeChanged } from "@/modules/assistant/context";
 import { getRolePermissions } from "@/modules/permissions/permissions";
 
 type Context = { params: Promise<{ id: string }> };
@@ -28,6 +28,11 @@ export async function GET(_request: Request, context: Context) {
     },
   });
   if (!conversation) return NextResponse.json({ error: "Conversa não encontrada." }, { status: 404 });
+  if(historyScopeChanged(conversation.messages,assistantAccessScope(member)))return NextResponse.json({error:"O acesso desta conversa foi alterado. Inicie uma nova conversa."},{status:403});
+  const scopeIds=historyScopeClientIds(conversation.messages);
+  if(scopeIds.length){const available=new Set((await listAssistantClients(member)).map(c=>c.id));if(scopeIds.some(id=>!available.has(id)))return NextResponse.json({error:"Há clientes de uma consulta anterior fora da carteira atual. Inicie uma nova conversa."},{status:403});}
+  const currentPermissions=await getRolePermissions(member.organizationId,member.role);
+  if(historyRequiredModules(conversation.messages).some(module=>!currentPermissions[module].canView))return NextResponse.json({error:"Seu acesso a uma área consultada nesta conversa foi alterado. Inicie uma nova conversa."},{status:403});
   if (historyUsesNotion(conversation.messages) && !(await getRolePermissions(member.organizationId, member.role)).NOTION.canView) return NextResponse.json({ error: "Seu perfil não tem mais acesso ao conteúdo do Notion desta conversa." }, { status: 403 });
   const clientIds = [...new Set([...(conversation.clientId ? [conversation.clientId] : []), ...historyClientIds(conversation.messages)])];
   for (const clientId of clientIds) {

@@ -1,0 +1,53 @@
+import {beforeEach,afterEach,describe,it,expect,vi} from "vitest";
+const m=vi.hoisted(()=>({query:vi.fn(),execute:vi.fn(),txquery:vi.fn(),txexecute:vi.fn(),transaction:vi.fn()}));
+vi.mock("@/lib/prisma",()=>({prisma:{$queryRaw:m.query,$executeRaw:m.execute,$transaction:m.transaction}}));
+import {aiProviderPolicy,openAIFetch} from "./server";
+import {aiDayRange,estimatedTokenUSD,openAIUsage,safeRateLimits} from "./model";
+const scope={organizationId:"org1",userId:"u1",feature:"ASSISTANT" as const};
+const policy={provider:"OPENAI",enabled:true,model:"gpt-6-luna",dailyRequestLimit:50,fallbackToInternal:true,automaticSwitch:false,revision:1};
+beforeEach(()=>{vi.resetAllMocks();m.query.mockResolvedValue([policy]);m.txquery.mockResolvedValueOnce([policy]).mockResolvedValueOnce([{count:0}]);m.execute.mockResolvedValue(1);m.txexecute.mockResolvedValue(1);m.transaction.mockImplementation(fn=>fn({$queryRaw:m.txquery,$executeRaw:m.txexecute}));});
+afterEach(()=>vi.unstubAllGlobals());
+describe("medição e controle de APIs",()=>{
+ it("registra consumo real e cotas, sem guardar prompt, chave ou resposta",async()=>{
+  const remote=vi.fn().mockResolvedValue(Response.json({model:"gpt-6-luna",output_text:"CONTEUDO_PRIVADO",usage:{input_tokens:100,output_tokens:20,input_tokens_details:{cached_tokens:30}}},{headers:{"x-request-id":"req1","x-ratelimit-remaining-requests":"9"}}));
+  vi.stubGlobal("fetch",remote);
+  const result=await openAIFetch(scope,"responses",{method:"POST",headers:{Authorization:"Bearer CHAVE_PRIVADA"},body:JSON.stringify({model:"gpt-6-luna",input:"PERGUNTA_PRIVADA"})});
+  expect((await result.json()).output_text).toBe("CONTEUDO_PRIVADO");
+  const stored=JSON.stringify([m.txexecute.mock.calls,m.execute.mock.calls]);
+  expect(stored).not.toMatch(/PERGUNTA_PRIVADA|CHAVE_PRIVADA|CONTEUDO_PRIVADO/);
+  expect(stored).toContain("req1");expect(stored).toContain("SUCCESS");
+  expect(stored).toContain("x-ratelimit-remaining-requests");
+  expect(remote).toHaveBeenCalledTimes(1);
+ });
+ it("desativação bloqueia novas chamadas antes da rede",async()=>{
+  m.txquery.mockReset().mockResolvedValue([{...policy,enabled:false}]);const remote=vi.fn();vi.stubGlobal("fetch",remote);
+  await expect(openAIFetch(scope,"responses",{})).rejects.toThrow("desativada");expect(remote).not.toHaveBeenCalled();expect(m.txexecute).toHaveBeenCalledTimes(1);
+ });
+ it("limite é reservado sob trava e não tenta outro provedor pago",async()=>{
+  m.txquery.mockReset().mockResolvedValueOnce([{...policy,dailyRequestLimit:1}]).mockResolvedValueOnce([{count:1}]);const remote=vi.fn();vi.stubGlobal("fetch",remote);
+  await expect(openAIFetch(scope,"responses",{})).rejects.toThrow("limite diário");expect(remote).not.toHaveBeenCalled();expect(m.execute).not.toHaveBeenCalled();
+ });
+ it("falha de rede não é repetida e não aparece como consumo confirmado de tokens",async()=>{
+  const remote=vi.fn().mockRejectedValue(new Error("network"));vi.stubGlobal("fetch",remote);
+  await expect(openAIFetch(scope,"responses",{})).rejects.toThrow("network");
+  expect(remote).toHaveBeenCalledTimes(1);expect(JSON.stringify(m.execute.mock.calls)).toContain("NETWORK_ERROR");
+ });
+ it("diagnóstico de modelo pode funcionar com provedor pausado sem gerar texto",async()=>{
+  m.txquery.mockReset().mockResolvedValue([{...policy,enabled:false}]);const remote=vi.fn().mockResolvedValue(Response.json({id:"gpt-6-luna"}));vi.stubGlobal("fetch",remote);
+  await openAIFetch({...scope,feature:"CONNECTION_CHECK"},"models/gpt-6-luna",{method:"GET"});
+  expect(remote.mock.calls[0][0]).toBe("https://api.openai.com/v1/models/gpt-6-luna");expect(m.txquery).toHaveBeenCalledTimes(1);
+ });
+ it("não aceita endpoints arbitrários nem organização ausente",async()=>{
+  const remote=vi.fn();vi.stubGlobal("fetch",remote);
+  await expect(openAIFetch(scope,"../../anything",{})).rejects.toThrow("Endpoint");
+  await expect(openAIFetch({...scope,organizationId:""},"responses",{})).rejects.toThrow("organização");expect(remote).not.toHaveBeenCalled();
+ });
+ it("não presume saldo financeiro ou uso de tokens ausente",()=>{
+  expect(openAIUsage({})).toMatchObject({inputTokens:null,outputTokens:null,cachedInputTokens:null});
+  expect(safeRateLimits(new Headers({Authorization:"secret","set-cookie":"secret","x-ratelimit-limit-tokens":"60000"}))).toEqual({"x-ratelimit-limit-tokens":"60000"});
+  expect(estimatedTokenUSD("gpt-6-luna",1000000,1000000,0)).toBeCloseTo(.6);
+  expect(estimatedTokenUSD("other",1,1,0)).toBeNull();
+  expect(()=>aiDayRange("2026-02-31")).toThrow();
+ });
+ it("usa a política da organização e o modelo solicitado",async()=>expect(await aiProviderPolicy("org1")).toMatchObject({model:"gpt-6-luna",enabled:true}));
+});
