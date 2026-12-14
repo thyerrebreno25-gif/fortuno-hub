@@ -3,7 +3,7 @@ import {z} from "zod";
 import {prisma} from "@/lib/prisma";
 import {apiUsageMember} from "@/modules/api-usage/access";
 import {aiProviderPolicy} from "@/modules/api-usage/server";
-import {AI_FEATURES,AI_PROVIDERS,DEFAULT_AI_MODEL,COMPLIMENTARY_MODEL,COMPLIMENTARY_QUOTAS,QUOTA_MARGIN,complimentaryDayRange,aiDay,aiDayRange} from "@/modules/api-usage/model";
+import {AI_FEATURES,AI_PROVIDERS,DEFAULT_AI_MODEL,COMPLIMENTARY_QUOTAS,QUOTA_MARGIN,complimentaryDayRange,aiDay,aiDayRange} from "@/modules/api-usage/model";
 const numeric=(value:unknown)=>value===null||value===undefined?null:Number(value||0);
 export async function GET(request:Request){
  const member=await apiUsageMember();if(!member)return NextResponse.json({error:"Sem permissão para gerenciar APIs de IA."},{status:403});
@@ -28,7 +28,7 @@ export async function GET(request:Request){
  const usage=groups.map(normalize),prior=legacy[0]?normalize(legacy[0]):null;
  const used=usage.filter(row=>row.feature!=="CONNECTION_CHECK").reduce((sum,row)=>sum+Number(row.requests||0),0);
  return NextResponse.json({day,page,history:history.slice(0,50).map(normalize),hasMore:history.length>50,groups:usage,legacy:prior,
-  budget:{asOf:new Date().toISOString(),resetAt:freeRange.end.toISOString(),paidResetAt:paidRange.end.toISOString(),primaryModel:COMPLIMENTARY_MODEL,secondaryModel:DEFAULT_AI_MODEL,quota:COMPLIMENTARY_QUOTAS,margin:QUOTA_MARGIN,largeUsed:Number(budgetRows[0]?.large||0),smallUsed:Number(budgetRows[0]?.small||0),paidUsedUSD:Number(budgetRows[0]?.paid||0)},policy,providers:AI_PROVIDERS.map(row=>({...row,configured:row.id==="OPENAI"&&Boolean(process.env.OPENAI_API_KEY?.trim()),enabled:row.id==="OPENAI"&&policy.enabled})),
+  budget:{asOf:new Date().toISOString(),resetAt:freeRange.end.toISOString(),paidResetAt:paidRange.end.toISOString(),primaryModel:policy.complimentaryModel||"",secondaryModel:DEFAULT_AI_MODEL,quota:COMPLIMENTARY_QUOTAS,margin:QUOTA_MARGIN,largeUsed:Number(budgetRows[0]?.large||0),smallUsed:Number(budgetRows[0]?.small||0),paidUsedUSD:Number(budgetRows[0]?.paid||0)},policy,providers:AI_PROVIDERS.map(row=>({...row,configured:row.id==="OPENAI"&&Boolean(process.env.OPENAI_API_KEY?.trim()),enabled:row.id==="OPENAI"&&policy.enabled})),
   activeProvider:policy.enabled&&process.env.OPENAI_API_KEY?.trim()?"OPENAI":null,
   availableInternalRequests:Math.max(0,policy.dailyRequestLimit-used-Number(prior?.requests||0)),latestLimits:latest[0]||null,
   notice:"Registros novos representam chamadas reais instrumentadas no Hub. Dados anteriores disponíveis abrangem somente o consumo que a Assistente já registrava. Cotas do provedor podem incluir outras aplicações; o saldo financeiro não é inferido por limites de requisições."

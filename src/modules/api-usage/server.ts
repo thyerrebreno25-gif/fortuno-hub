@@ -1,7 +1,7 @@
 import {prisma} from "@/lib/prisma";
 import {DEFAULT_AI_POLICY,aiDay,aiDayRange,openAIUsage,safeRateLimits,chooseAIRoute,complimentaryDayRange,estimatedTokenUSD,type AIProviderPolicy,type AIUsageScope} from "./model";
 export async function aiProviderPolicy(organizationId:string):Promise<AIProviderPolicy>{
- const [row]=await prisma.$queryRaw<AIProviderPolicy[]>`SELECT provider,enabled,model,"dailyRequestLimit","fallbackToInternal","automaticSwitch",revision,"complimentaryEnabled","paidFallbackEnabled","dailyPaidTextLimitUSD","offerConfirmedAt" FROM "HubAIProvider" WHERE "organizationId"=${organizationId} AND provider='OPENAI'`;
+ const [row]=await prisma.$queryRaw<AIProviderPolicy[]>`SELECT provider,enabled,model,"dailyRequestLimit","fallbackToInternal","automaticSwitch",revision,"complimentaryModel","modelAvailability","modelsCheckedAt","complimentaryEnabled","paidFallbackEnabled","dailyPaidTextLimitUSD","offerConfirmedAt" FROM "HubAIProvider" WHERE "organizationId"=${organizationId} AND provider='OPENAI'`;
  return row?{...DEFAULT_AI_POLICY,...row,provider:"OPENAI",dailyPaidTextLimitUSD:Number(row.dailyPaidTextLimitUSD??.25)}:{...DEFAULT_AI_POLICY};
 }
 type Payload=Record<string,unknown>;
@@ -14,7 +14,7 @@ async function reserve(scope:AIUsageScope,endpoint:string,requestedModel:string|
  const id=crypto.randomUUID(),range=aiDayRange(aiDay()),freeRange=complimentaryDayRange();
  return prisma.$transaction(async tx=>{
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"ai-provider:"+scope.organizationId}))`;
-  const [stored]=await tx.$queryRaw<AIProviderPolicy[]>`SELECT provider,enabled,model,"dailyRequestLimit","fallbackToInternal","automaticSwitch",revision,"complimentaryEnabled","paidFallbackEnabled","dailyPaidTextLimitUSD" FROM "HubAIProvider" WHERE "organizationId"=${scope.organizationId} AND provider='OPENAI'`;
+  const [stored]=await tx.$queryRaw<AIProviderPolicy[]>`SELECT provider,enabled,model,"dailyRequestLimit","fallbackToInternal","automaticSwitch",revision,"complimentaryModel","modelAvailability","modelsCheckedAt","complimentaryEnabled","paidFallbackEnabled","dailyPaidTextLimitUSD" FROM "HubAIProvider" WHERE "organizationId"=${scope.organizationId} AND provider='OPENAI'`;
   const policy={...DEFAULT_AI_POLICY,...stored};
   if(!policy.enabled&&scope.feature!=="CONNECTION_CHECK")throw new Error("OpenAI desativada em Configurações > APIs de IA. As consultas internas continuam disponíveis.");
   if(scope.feature!=="CONNECTION_CHECK"){
@@ -25,7 +25,7 @@ async function reserve(scope:AIUsageScope,endpoint:string,requestedModel:string|
   if(endpoint==="responses"&&payload){
    if(policy.complimentaryEnabled&&/\b(?:senha|password|api[_ -]?key|access[_ -]?token|refresh[_ -]?token)\s*[:=]\s*\S+/i.test(JSON.stringify(payload).replace(/[\\"]/g,"")))throw Error("Conteúdo com credenciais deve permanecer na consulta interna; não foi enviado à IA compartilhada.");
    const [used]=await tx.$queryRaw<Array<{large:number;small:number;paid:string}>>`SELECT
-    COALESCE(SUM(COALESCE("inputTokens"+"outputTokens","reservedTokens")) FILTER (WHERE "startedAt">=${freeRange.start} AND "startedAt"<${freeRange.end} AND ("complimentaryGroup"='LARGE' OR ("billingRoute"='UNCLASSIFIED' AND model LIKE 'gpt-5.4-mini%'))),0)::text AS large,
+    COALESCE(SUM(COALESCE("inputTokens"+"outputTokens","reservedTokens")) FILTER (WHERE "startedAt">=${freeRange.start} AND "startedAt"<${freeRange.end} AND ("complimentaryGroup"='LARGE' OR ("billingRoute"='UNCLASSIFIED' AND (model LIKE 'gpt-5.4-mini%' OR model LIKE 'gpt-4.1-mini%' OR model LIKE 'gpt-5.6-luna%' OR model LIKE 'gpt-5.6-terra%')))),0)::text AS large,
     COALESCE(SUM(COALESCE("inputTokens"+"outputTokens","reservedTokens")) FILTER (WHERE "startedAt">=${freeRange.start} AND "startedAt"<${freeRange.end} AND ("complimentaryGroup"='SMALL' OR ("billingRoute"='UNCLASSIFIED' AND model LIKE 'gpt-6-luna%'))),0)::text AS small,
     COALESCE(SUM(COALESCE("standardCostUSD","reservedUSD")) FILTER (WHERE "billingRoute"='PAID' AND "startedAt">=${range.start} AND "startedAt"<${range.end}),0)::text AS paid
     FROM "HubAIRequest" WHERE "organizationId"=${scope.organizationId} AND provider='OPENAI'`;
@@ -46,11 +46,11 @@ async function reserve(scope:AIUsageScope,endpoint:string,requestedModel:string|
 }
 export async function openAIFetch(scope:AIUsageScope,path:string,init:RequestInit){
  if(!scope?.organizationId)throw new Error("Não foi possível identificar a organização para a consulta de IA.");
- if(!/^(responses|files|audio\/transcriptions|models\/[a-zA-Z0-9_.-]+)$/.test(path))throw new Error("Endpoint de IA não permitido.");
+ if(!/^(responses|files|audio\/transcriptions|models(?:\/[a-zA-Z0-9_.-]+)?)$/.test(path))throw new Error("Endpoint de IA não permitido.");
  let model:string|null=path.startsWith("models/")?path.slice(7):null,payload:Payload|null=null;
  if(typeof init.body==="string"){try{payload=JSON.parse(init.body);model=typeof payload?.model==="string"?payload.model:null;}catch{}}
  else if(init.body instanceof FormData){const value=init.body.get("model");model=typeof value==="string"?value:null;}
- const reservation=await reserve(scope,path.startsWith("models/")?"models":path,model,payload),started=Date.now();
+ const reservation=await reserve(scope,path==="models"||path.startsWith("models/")?"models":path,model,payload),started=Date.now();
  if(path==="responses"&&payload)init={...init,body:JSON.stringify({...payload,model:reservation.model,service_tier:"default"})};
  try{
   const response=await fetch("https://api.openai.com/v1/"+path,init);

@@ -54,10 +54,10 @@ describe("medição e controle de APIs",()=>{
 
 describe("roteamento da oferta e orçamento",()=>{
  it("usa a cota maior antes dos créditos e registra o modelo efetivo",async()=>{
-  m.txquery.mockReset().mockResolvedValue([]).mockResolvedValueOnce([{...policy,complimentaryEnabled:true}]).mockResolvedValueOnce([{count:0}]).mockResolvedValueOnce([{large:0,small:0,paid:"0"}]);
-  const remote=vi.fn().mockResolvedValue(Response.json({id:"resp_test",model:"gpt-5.4-mini-2026-03-17",usage:{input_tokens:10,output_tokens:5}}));vi.stubGlobal("fetch",remote);
+  m.txquery.mockReset().mockResolvedValue([]).mockResolvedValueOnce([{...policy,complimentaryEnabled:true,complimentaryModel:"gpt-5.6-terra"}]).mockResolvedValueOnce([{count:0}]).mockResolvedValueOnce([{large:0,small:0,paid:"0"}]);
+  const remote=vi.fn().mockResolvedValue(Response.json({id:"resp_test",model:"gpt-5.6-terra",usage:{input_tokens:10,output_tokens:5}}));vi.stubGlobal("fetch",remote);
   await openAIFetch(scope,"responses",{body:JSON.stringify({model:"gpt-6-luna",input:"Explique em uma frase o que é uma lista.",max_output_tokens:100})});
-  expect(JSON.parse(remote.mock.calls[0][1].body)).toMatchObject({model:"gpt-5.4-mini",service_tier:"default"});
+  expect(JSON.parse(remote.mock.calls[0][1].body)).toMatchObject({model:"gpt-5.6-terra",service_tier:"default"});
   expect(JSON.stringify(m.txexecute.mock.calls)).toContain("COMPLIMENTARY_ESTIMATE");
   expect(JSON.stringify(m.execute.mock.calls)).toContain("resp_test");
  });

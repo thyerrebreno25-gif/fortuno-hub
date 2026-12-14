@@ -7,7 +7,7 @@ export const AI_FEATURES={
 } as const;
 export type AIFeature=keyof typeof AI_FEATURES;
 export type AIUsageScope={organizationId:string;userId?:string;feature:AIFeature};
-export type AIProviderPolicy={provider:"OPENAI";enabled:boolean;model:string;dailyRequestLimit:number;fallbackToInternal:boolean;automaticSwitch:boolean;revision:number;complimentaryEnabled?:boolean;paidFallbackEnabled?:boolean;dailyPaidTextLimitUSD?:number|string;offerConfirmedAt?:string|null};
+export type AIProviderPolicy={provider:"OPENAI";enabled:boolean;model:string;dailyRequestLimit:number;fallbackToInternal:boolean;automaticSwitch:boolean;revision:number;complimentaryEnabled?:boolean;paidFallbackEnabled?:boolean;dailyPaidTextLimitUSD?:number|string;complimentaryModel?:string;modelAvailability?:string[];modelsCheckedAt?:string|null;offerConfirmedAt?:string|null};
 export const DEFAULT_AI_POLICY:AIProviderPolicy={provider:"OPENAI",enabled:true,model:DEFAULT_AI_MODEL,dailyRequestLimit:50,fallbackToInternal:true,automaticSwitch:false,revision:0,complimentaryEnabled:false,paidFallbackEnabled:true,dailyPaidTextLimitUSD:0.25};
 export const AI_PROVIDERS=[{id:"OPENAI",name:"OpenAI",implemented:true},{id:"GEMINI",name:"Google Gemini",implemented:false},{id:"ANTHROPIC",name:"Anthropic Claude",implemented:false}] as const;
 export function aiDayRange(day:string){
@@ -27,12 +27,12 @@ export function openAIUsage(body:unknown){
  const count=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)&&v>=0?Math.floor(v):null;
  return {inputTokens:count(usage.input_tokens),outputTokens:count(usage.output_tokens),cachedInputTokens:count(detail.cached_tokens),audioSeconds:count(usage.seconds),model:typeof data.model==="string"?data.model.slice(0,120):null};
 }
-export const COMPLIMENTARY_MODEL="gpt-5.4-mini";
+export const COMPLIMENTARY_MODEL="gpt-5.6-terra";
 export const COMPLIMENTARY_QUOTAS={LARGE:2500000,SMALL:250000} as const;
 export const QUOTA_MARGIN=0.9;
 export function complimentaryDayRange(now=new Date()){const start=new Date(now.toISOString().slice(0,10)+"T00:00:00Z");return {start,end:new Date(+start+86400000)};}
 export function estimatedTokenUSD(model:string|null,input:number|null,output:number|null,cached:number|null){
- const rates=model?.startsWith("gpt-5.4-mini")?[.75,.075,4.5]:model?.startsWith("gpt-6-luna")?[.1,.01,.5]:null;
+ const rates=model?.startsWith("gpt-5.6-terra")?[2,.2,12]:model?.startsWith("gpt-5.6-luna")?[.2,.02,1.2]:model?.startsWith("gpt-5.4-mini")?[.75,.075,4.5]:model?.startsWith("gpt-6-luna")?[.1,.01,.5]:null;
  if(!rates||input===null||output===null)return null;
  return (Math.max(0,input-(cached||0))*rates[0]+(cached||0)*rates[1]+output*rates[2])/1e6;
 }
@@ -40,7 +40,8 @@ export type AIRoute={model:string;billingRoute:"COMPLIMENTARY_ESTIMATE"|"PAID";g
 export function chooseAIRoute(policy:AIProviderPolicy,used:{LARGE:number;SMALL:number;paidUSD:number},inputBound:number,outputBound:number):AIRoute{
  const reservedTokens=inputBound+outputBound;
  if(policy.complimentaryEnabled){
-  for(const [group,model] of [["LARGE",COMPLIMENTARY_MODEL],["SMALL",DEFAULT_AI_MODEL]] as const){
+  for(const [group,model] of [["LARGE",policy.complimentaryModel||""],["SMALL",DEFAULT_AI_MODEL]] as const){
+   if(!model)continue;
    if(used[group]+reservedTokens<=COMPLIMENTARY_QUOTAS[group]*QUOTA_MARGIN)return {model,billingRoute:"COMPLIMENTARY_ESTIMATE",group,reservedTokens,reservedUSD:0};
   }
  }
@@ -48,4 +49,13 @@ export function chooseAIRoute(policy:AIProviderPolicy,used:{LARGE:number;SMALL:n
  const model=DEFAULT_AI_MODEL,reservedUSD=estimatedTokenUSD(model,inputBound,outputBound,0)!;
  if(used.paidUSD+reservedUSD>Number(policy.dailyPaidTextLimitUSD??.25)+1e-9)throw Error("O teto diário de uso pago em texto do Hub foi atingido ou esta pergunta excede o saldo reservado. As consultas internas continuam disponíveis.");
  return {model,billingRoute:"PAID",group:null,reservedTokens,reservedUSD};
+}
+
+export function selectComplimentaryModel(ids:string[]){
+ for(const family of ["gpt-5.6-terra","gpt-5.4-mini"]){
+  if(ids.includes(family))return family;
+  const snapshot=ids.filter(id=>id.startsWith(family+"-")&&/\d{4}-\d{2}-\d{2}$/.test(id)).sort().at(-1);
+  if(snapshot)return snapshot;
+ }
+ return "";
 }
