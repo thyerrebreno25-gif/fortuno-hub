@@ -1,8 +1,8 @@
 import {aiProviderPolicy,openAIFetch} from "@/modules/api-usage/server";
-import type {AIUsageScope} from "@/modules/api-usage/model";
+import {COMPLIMENTARY_MODEL,type AIUsageScope} from "@/modules/api-usage/model";
 import {openAIRequestError} from "./openai-errors";
 export async function checkAssistantOpenAI(scope:AIUsageScope){
- const key=process.env.OPENAI_API_KEY?.trim(),model=(await aiProviderPolicy(scope.organizationId)).model;
+ const key=process.env.OPENAI_API_KEY?.trim(),policy=await aiProviderPolicy(scope.organizationId),model=policy.complimentaryEnabled?COMPLIMENTARY_MODEL:policy.model;
  if(!key)throw new Error("A chave da OpenAI ainda não está configurada no ambiente do Hub.");
  const response=await openAIFetch(scope,"models/"+encodeURIComponent(model),{headers:{Authorization:"Bearer "+key},cache:"no-store",signal:AbortSignal.timeout(10000)});
  const body=await response.json().catch(()=>({})) as {id?:string;error?:{code?:string;type?:string;message?:string}};

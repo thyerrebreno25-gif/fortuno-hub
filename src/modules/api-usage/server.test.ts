@@ -5,7 +5,7 @@ import {aiProviderPolicy,openAIFetch} from "./server";
 import {aiDayRange,estimatedTokenUSD,openAIUsage,safeRateLimits} from "./model";
 const scope={organizationId:"org1",userId:"u1",feature:"ASSISTANT" as const};
 const policy={provider:"OPENAI",enabled:true,model:"gpt-6-luna",dailyRequestLimit:50,fallbackToInternal:true,automaticSwitch:false,revision:1};
-beforeEach(()=>{vi.resetAllMocks();m.query.mockResolvedValue([policy]);m.txquery.mockResolvedValueOnce([policy]).mockResolvedValueOnce([{count:0}]);m.execute.mockResolvedValue(1);m.txexecute.mockResolvedValue(1);m.transaction.mockImplementation(fn=>fn({$queryRaw:m.txquery,$executeRaw:m.txexecute}));});
+beforeEach(()=>{vi.resetAllMocks();m.query.mockResolvedValue([policy]);m.txquery.mockResolvedValue([]).mockResolvedValueOnce([policy]).mockResolvedValueOnce([{count:0}]);m.execute.mockResolvedValue(1);m.txexecute.mockResolvedValue(1);m.transaction.mockImplementation(fn=>fn({$queryRaw:m.txquery,$executeRaw:m.txexecute}));});
 afterEach(()=>vi.unstubAllGlobals());
 describe("medição e controle de APIs",()=>{
  it("registra consumo real e cotas, sem guardar prompt, chave ou resposta",async()=>{
@@ -50,4 +50,27 @@ describe("medição e controle de APIs",()=>{
   expect(()=>aiDayRange("2026-02-31")).toThrow();
  });
  it("usa a política da organização e o modelo solicitado",async()=>expect(await aiProviderPolicy("org1")).toMatchObject({model:"gpt-6-luna",enabled:true}));
+});
+
+describe("roteamento da oferta e orçamento",()=>{
+ it("usa a cota maior antes dos créditos e registra o modelo efetivo",async()=>{
+  m.txquery.mockReset().mockResolvedValue([]).mockResolvedValueOnce([{...policy,complimentaryEnabled:true}]).mockResolvedValueOnce([{count:0}]).mockResolvedValueOnce([{large:0,small:0,paid:"0"}]);
+  const remote=vi.fn().mockResolvedValue(Response.json({id:"resp_test",model:"gpt-5.4-mini-2026-03-17",usage:{input_tokens:10,output_tokens:5}}));vi.stubGlobal("fetch",remote);
+  await openAIFetch(scope,"responses",{body:JSON.stringify({model:"gpt-6-luna",input:"Explique em uma frase o que é uma lista.",max_output_tokens:100})});
+  expect(JSON.parse(remote.mock.calls[0][1].body)).toMatchObject({model:"gpt-5.4-mini",service_tier:"default"});
+  expect(JSON.stringify(m.txexecute.mock.calls)).toContain("COMPLIMENTARY_ESTIMATE");
+  expect(JSON.stringify(m.execute.mock.calls)).toContain("resp_test");
+ });
+ it("bloqueia antes da rede quando a reserva excede US$0,25",async()=>{
+  m.txquery.mockReset().mockResolvedValue([]).mockResolvedValueOnce([{...policy,complimentaryEnabled:true}]).mockResolvedValueOnce([{count:0}]).mockResolvedValueOnce([{large:2250000,small:225000,paid:".2499"}]);
+  const remote=vi.fn();vi.stubGlobal("fetch",remote);
+  await expect(openAIFetch(scope,"responses",{body:JSON.stringify({model:"gpt-6-luna",input:"texto",max_output_tokens:1500})})).rejects.toThrow("teto diário");
+  expect(remote).not.toHaveBeenCalled();
+ });
+ it("não reaproveita cadeia sem reserva de contexto e não envia credenciais compartilhadas",async()=>{
+  m.txquery.mockReset().mockResolvedValue([]).mockResolvedValueOnce([{...policy,complimentaryEnabled:true}]).mockResolvedValueOnce([{count:0}]);
+  const remote=vi.fn();vi.stubGlobal("fetch",remote);
+  await expect(openAIFetch(scope,"responses",{body:JSON.stringify({model:"gpt-6-luna",input:"senha: segredo",max_output_tokens:100})})).rejects.toThrow("credenciais");
+  expect(remote).not.toHaveBeenCalled();
+ });
 });

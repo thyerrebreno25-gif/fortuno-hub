@@ -64,6 +64,7 @@ if (!connectionString) {
     await client.query(await readFile(new URL("../prisma/migrations/20261211170000_whatsapp_media_archive/migration.sql", import.meta.url), "utf8"));
     await client.query(await readFile(new URL("../prisma/migrations/20261213220000_email_compose/migration.sql", import.meta.url), "utf8"));
     await client.query(await readFile(new URL("../prisma/migrations/20261214103000_ai_provider_usage/migration.sql", import.meta.url), "utf8"));
+    await client.query(await readFile(new URL("../prisma/migrations/20261214120000_ai_complimentary_budget/migration.sql", import.meta.url), "utf8"));
     });
     console.log("Management storage ready.");
     try { await setupManagementSchedule(client); }

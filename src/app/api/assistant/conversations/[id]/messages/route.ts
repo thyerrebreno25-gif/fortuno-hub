@@ -89,6 +89,7 @@ export async function POST(request: Request, context: Context) {
   const clarification=resolution.kind==="ambiguous"?"Encontrei mais de um cliente: "+resolution.candidates.map(c=>c.name).join("; ")+". Informe o nome completo ou CNPJ para escolher corretamente.":resolution.kind==="none"&&resolution.explicit?"Não localizei esse cliente dentro do seu acesso. Informe o nome completo ou CNPJ.":null;
   // Automático prioriza a base. Arquivos reconhecidos nunca são enviados à OpenAI.
   const aiPolicy=await aiProviderPolicy(member.organizationId);
+  if(formatSource&&historyUsesNotion([formatSource]))return NextResponse.json({error:"Acessos do Notion ficam na resposta interna; esse conteúdo não é encaminhado à IA compartilhada."},{status:400});
   const apiKey = aiPolicy.enabled&&mode !== "INTERNAL" ? process.env.OPENAI_API_KEY?.trim() : undefined;
   const inspected: AssistantUploadedFile[] = [];
   const ticketCodes: string[] = [];
@@ -154,11 +155,12 @@ export async function POST(request: Request, context: Context) {
       reply=formatSource?"A IA não está configurada. A resposta consultada continua disponível acima.":internalResult!.text;
       toolEvents=internalResult?.toolEvents||[];consultedClientIds=internalResult?.consultedClientIds||[];
     }else{
+      if(aiPolicy.complimentaryEnabled&&files.length)throw new Error("Use o leitor interno para documentos nesta configuração de compartilhamento; os anexos não foram enviados à OpenAI.");
       await reserveAssistantAI(member,userMessage.id,resolvedClient?.id||null);
       for(let index=0;index<files.length;index++){
         if(!inspected[index].readerIntent&&inspected[index].analysis?.supported!==true)inspected[index].openAiFileId=await uploadAssistantFileToOpenAI(files[index],apiKey,{organizationId:member.organizationId,userId:member.userId,feature:"ASSISTANT_FILES"});
       }
-      const result=await runFortunoAssistant({context:{member,conversationId:conversation.id},prompt,client:resolvedClient,files:inspected,history});
+      const result=await runFortunoAssistant({context:{member,conversationId:conversation.id},prompt,client:resolvedClient,files:inspected,history:historyUsesNotion(history)?[]:history});
       reply=result.text;responseId=result.responseId;toolEvents=result.toolEvents;openAiUsage=result.usage;consultedClientIds=result.consultedClientIds;internalResult=undefined;
     }
   } catch (error) {
