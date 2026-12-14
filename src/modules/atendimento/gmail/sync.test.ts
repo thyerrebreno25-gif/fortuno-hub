@@ -110,3 +110,30 @@ it("expired live history does not restart a cancelled historical recovery", asyn
   expect(m.fetch).toHaveBeenCalledTimes(3);
   expect(m.fetch.mock.calls.some(call => call[1].includes("newer_than"))).toBe(false);
 });
+
+it("does not contact Gmail before the scheduled start, even through a forced sync",async()=>{
+ vi.useFakeTimers();vi.setSystemTime(new Date("2026-12-14T02:58:59Z"));
+ try{m.connection.findUniqueOrThrow.mockResolvedValueOnce({...connection,metadata:{receivingStartsAt:"2026-12-14T02:59:00Z"}});
+ expect(await syncGmailConnection(connection,undefined,{forceHead:true})).toMatchObject({processed:0,scheduled:true});expect(m.token).not.toHaveBeenCalled();expect(m.fetch).not.toHaveBeenCalled();
+ }finally{vi.useRealTimers();}
+});
+it("paginates the first eligible inbox and rejects older messages in both the head and deltas",async()=>{
+ vi.useFakeTimers();vi.setSystemTime(new Date("2026-12-14T03:00:00Z"));
+ try{
+ const cutoff=Date.parse("2026-12-14T02:59:00Z");
+ m.connection.findUniqueOrThrow.mockResolvedValueOnce({...connection,externalId:null,historyImportCancelledAt:new Date(),metadata:{receivingStartsAt:new Date(cutoff).toISOString(),inboxBackfillComplete:true}});
+ m.message.findFirst.mockResolvedValue(null);m.ticket.findUnique.mockResolvedValue({id:"t",status:"NEW",lastMessageAt:new Date(cutoff-1000)});
+ m.route.mockResolvedValue({});m.transaction.mockImplementation(async run=>run({serviceTicket:{update:vi.fn()},serviceTicketHistory:{updateMany:vi.fn()},serviceMessage:{upsert:vi.fn().mockResolvedValue({id:"new"})}}));
+ m.fetch.mockImplementation(async(_token,path:string)=>{
+  if(path==="/profile")return {historyId:"100"};
+  if(path.startsWith("/history?"))return {historyId:"101",history:[{messagesAdded:[{message:{id:"old-delta"}}]}]};
+  if(path.startsWith("/messages?"))return path.includes("pageToken")?{messages:[{id:"boundary"}]}:{messages:[{id:"old-head"}],nextPageToken:"page2"};
+  const id=path.includes("boundary")?"boundary":"old";
+  return {id,threadId:"thread",labelIds:["INBOX"],internalDate:String(id==="boundary"?cutoff:cutoff-1),payload:{headers:[{name:"From",value:"sender@example.test"}]}};
+ });
+ expect(await syncGmailConnection(connection)).toMatchObject({processed:1,historyId:"101",recovering:false});
+ expect(m.route).toHaveBeenCalledOnce();
+ expect(m.fetch.mock.calls.filter(c=>c[1].startsWith("/messages?")).every(c=>new URL("https://gmail.test"+c[1]).searchParams.get("q")?.includes("after:"))).toBe(true);
+ expect(m.fetch.mock.calls.some(c=>c[1].includes("pageToken=page2"))).toBe(true);
+ }finally{vi.useRealTimers();}
+});

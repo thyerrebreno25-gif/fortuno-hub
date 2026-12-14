@@ -144,7 +144,7 @@ export async function GET(request: Request) {
   const folderScope=mailboxScope({...scope,view:"GENERAL",clientId:"",box:"",search:""});
   const common = { ...(folderScope.AND?{AND:folderScope.AND}:{}),organizationId: member.organizationId, ...emailChannel, ...activeMailbox, ...(assignedToId ? {assignedToId} : !canManageTeam ? {assignedToId:member.userId} : {}) };
 
-  const [tickets, general, mine, unassigned, waiting, resolved, spam, teamCounts, archived, clientGroups, total, trash] =
+  const [tickets, general, mine, unassigned, waiting, resolved, spam, teamCounts, archived, clientGroups, total, trash, sent] =
     await Promise.all([
       prisma.serviceTicket.findMany({
         where,
@@ -213,6 +213,7 @@ export async function GET(request: Request) {
       prisma.serviceTicket.groupBy({by:["clientId","routingArea","status"],where:mailboxScope({...scope,clientId:"",box:""}),_count:{_all:true}}),
       prisma.serviceTicket.count({where}),
       prisma.serviceTicket.count({where:{...common,...trashedMailbox}}),
+      prisma.serviceTicket.count({where:mailboxScope({...scope,view:"SENT",clientId:"",box:"",search:""})}),
     ]);
 
   const byMember = Object.fromEntries(
@@ -228,7 +229,7 @@ export async function GET(request: Request) {
   return NextResponse.json({
     tickets:mail, page, pageSize, total,
     clientCounts,boxCounts,
-    stats: { general, mine, unassigned, waiting, resolved, spam, byMember, archived, trash },
+    stats: { general, mine, unassigned, waiting, resolved, spam, byMember, archived, trash, sent },
   });
 }
 

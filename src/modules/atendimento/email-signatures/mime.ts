@@ -21,10 +21,11 @@ const base64Lines=(value:string)=>value.match(/.{1,76}/g)?.join("\r\n")||value;
 
 // Shared by replies and future new-message composition. CID images are related
 // to the HTML alternative, and are separate from the operator's attachments.
-export function buildEmailMime(input:{from:string;to:string;subject:string;messageId?:string;references?:string;text:string;html:string;attachments:EmailAttachment[];inlineImages?:InlineEmailImage[]}){
+export function buildEmailMime(input:{from:string;to:string;cc?:string;bcc?:string;outboundMessageId?:string;subject:string;messageId?:string;references?:string;text:string;html:string;attachments:EmailAttachment[];inlineImages?:InlineEmailImage[]}){
  const mixed=`fortuno_mixed_${randomUUID()}`,alternative=`fortuno_alt_${randomUUID()}`,related=`fortuno_related_${randomUUID()}`;
  const images=input.inlineImages||[];
  const lines=[`From: ${header(input.from)}`,`To: ${header(input.to)}`,`Subject: ${encodedEmailSubject(input.subject)}`,
+  ...(input.cc?[`Cc: ${header(input.cc)}`]:[]),...(input.bcc?[`Bcc: ${header(input.bcc)}`]:[]),...(input.outboundMessageId?[`Message-ID: ${header(input.outboundMessageId)}`]:[]),
   ...(input.messageId?[`In-Reply-To: ${header(input.messageId)}`]:[]),...(input.references?[`References: ${header(input.references)}`]:[]),
   "MIME-Version: 1.0",`Content-Type: multipart/mixed; boundary="${mixed}"`,"",`--${mixed}`,`Content-Type: multipart/alternative; boundary="${alternative}"`,"",`--${alternative}`,'Content-Type: text/plain; charset="UTF-8"',"Content-Transfer-Encoding: 8bit","",input.text,"",`--${alternative}`];
  if(images.length)lines.push(`Content-Type: multipart/related; boundary="${related}"`,"",`--${related}`);
@@ -35,6 +36,10 @@ export function buildEmailMime(input:{from:string;to:string;subject:string;messa
  }
  if(images.length)lines.push(`--${related}--`,"");
  lines.push(`--${alternative}--`);
- for(const attachment of input.attachments)lines.push("",`--${mixed}`,`Content-Type: ${header(attachment.mimeType)}; name="${filename(attachment.name)}"`,`Content-Disposition: attachment; filename="${filename(attachment.name)}"`,"Content-Transfer-Encoding: base64","",base64Lines(attachment.base64));
+ for(const attachment of input.attachments){
+  const originalName=filename(attachment.name),asciiName=originalName.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^\x20-\x7e]/g,"_");
+  const extended="UTF-8''"+encodeURIComponent(originalName);
+  lines.push("",`--${mixed}`,`Content-Type: ${header(attachment.mimeType)}; name="${asciiName}"; name*=${extended}`,`Content-Disposition: attachment; filename="${asciiName}"; filename*=${extended}`,"Content-Transfer-Encoding: base64","",base64Lines(attachment.base64));
+ }
  lines.push("",`--${mixed}--`,"");return lines.join("\r\n");
 }

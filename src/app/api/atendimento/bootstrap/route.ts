@@ -1,3 +1,4 @@
+import {canUseEmailAdministration} from "@/modules/atendimento/email-administration";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
@@ -60,6 +61,7 @@ export async function GET() {
       name: member.user.name || member.user.email,
       email: member.user.email,
       role: member.role,
+      canConfigureEmails:canUseEmailAdministration(member.role,permission),
       canManage:
         permission.canManage ||
         SERVICE_CENTER_MANAGER_ROLES.has(member.role),

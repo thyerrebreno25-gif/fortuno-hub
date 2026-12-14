@@ -1,3 +1,4 @@
+import {canUseEmailAdministration} from "@/modules/atendimento/email-administration";
 import { emailChannel } from "@/modules/atendimento/email-channel";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -12,7 +13,7 @@ export async function DELETE(request: Request) {
     const member = await getServiceCenterMember();
     if (!member) return NextResponse.json({ error: "Sessão inválida." }, { status: 401 });
     const permission = await getServiceCenterPermission(member.organizationId, member.role);
-    if (!permission.canManage) return NextResponse.json({ error: "Sem permissão para excluir a caixa da equipe." }, { status: 403 });
+    if (!permission.canManage||!canUseEmailAdministration(member.role,permission)) return NextResponse.json({ error: "Sem permissão para excluir a caixa da equipe." }, { status: 403 });
     const body = await request.json().catch(() => null);
     if (body?.confirmation !== "EXCLUIR ARQUIVADOS") return NextResponse.json({ error: "Confirme a exclusão definitiva dos arquivados." }, { status: 400 });
     const now = new Date();
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
   const member = await getServiceCenterMember();
   if (!member) return NextResponse.json({ error: "Sessão inválida." }, { status: 401 });
   const permission = await getServiceCenterPermission(member.organizationId, member.role);
-  if (!permission.canManage) return NextResponse.json({ error: "Sem permissão para limpar a caixa da equipe." }, { status: 403 });
+  if (!permission.canManage||!canUseEmailAdministration(member.role,permission)) return NextResponse.json({ error: "Sem permissão para limpar a caixa da equipe." }, { status: 403 });
   const body = await request.json().catch(() => null);
   if (!["archive", "restore"].includes(body?.action)) return NextResponse.json({ error: "Ação inválida." }, { status: 400 });
   const count = await prisma.$transaction(async (tx) => {

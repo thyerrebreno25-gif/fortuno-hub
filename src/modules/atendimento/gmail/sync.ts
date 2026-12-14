@@ -1,3 +1,4 @@
+import {gmailReceivingStart,gmailReceivingQuery,gmailMessageAllowed} from "./receiving-policy";
 import {extractEmailAddresses,routingFromHeaders} from "../email-routing-context";
 import { rerouteGmailTickets } from "../routing/reprocess";
 import type { Prisma } from "@/generated/prisma/client";
@@ -169,6 +170,7 @@ async function ingestGmailMessage(
   const gmailMessageId = message.id, gmailThreadId = message.threadId;
   if ((message.labelIds || []).some((label: string) => ["SENT", "DRAFT", "SPAM", "TRASH"].includes(label))) return false;
 
+  if(!gmailMessageAllowed(connection.metadata,message.internalDate))return false;
   const payload = message.payload as GmailPart;
 
   const from = parseAddress(
@@ -377,7 +379,7 @@ export async function syncGmailConnection(connection:GmailConnectionLike,_notifi
  await prisma.managementSyncState.upsert({where:{id},create:{id,origin:"gmail"},update:{}});
  const lease=await prisma.managementSyncState.updateMany({where:{id,OR:[{leaseUntil:null},{leaseUntil:{lt:now}}]},data:{leaseUntil:new Date(+now+300000),lastStartedAt:now}});
  if(!lease.count)return {processed:0,alreadyRunning:true};
- try{const current=await prisma.emailConnection.findUniqueOrThrow({where:{id:connection.id}});if(!current.active)return {processed:0};const result=await syncMailbox(current,options);await prisma.managementSyncState.update({where:{id},data:{lastFinishedAt:new Date(),lastError:null}});return result;}
+ try{const current=await prisma.emailConnection.findUniqueOrThrow({where:{id:connection.id}});if(!current.active)return {processed:0};const startsAt=gmailReceivingStart(current.metadata);if(startsAt&&startsAt>now)return {processed:0,scheduled:true,startsAt:startsAt.toISOString()};const result=await syncMailbox(current,options);await prisma.managementSyncState.update({where:{id},data:{lastFinishedAt:new Date(),lastError:null}});return result;}
  catch(error){const message=error instanceof GmailApiError&&[401,403].includes(error.status)?"O Google recusou a autorização da caixa. Reconecte o Gmail para retomar o recebimento.":"Não foi possível consultar o Gmail. Nova tentativa automática em até 1 minuto.";await prisma.managementSyncState.update({where:{id},data:{lastFinishedAt:new Date(),lastError:message}});throw new Error(message);}
  finally{await prisma.managementSyncState.update({where:{id},data:{leaseUntil:null}});}
 }
@@ -390,8 +392,11 @@ async function syncMailbox(connection:GmailConnectionLike,options:{currentOnly?:
  const head=async()=>{
   // Capture before listing: later arrivals remain in the history delta.
   const baseline=String((await gmailFetch(token,"/profile")).historyId||"");if(!/^\d+$/.test(baseline))throw Error("Histórico Gmail inválido.");
-  const page=await gmailFetch(token,"/messages?"+new URLSearchParams({q:"in:inbox",maxResults:"50"}));
-  for(const item of page.messages||[]){if(Date.now()>deadline)return null;if(item.id)await ingest(item.id);}
+  let pageToken:string|undefined;
+  do{const page=await gmailFetch(token,"/messages?"+new URLSearchParams({q:gmailReceivingQuery(connection.metadata),maxResults:"50",...(pageToken?{pageToken}:{})}));
+   for(const item of page.messages||[]){if(Date.now()>deadline)return null;if(item.id)await ingest(item.id);}
+   pageToken=gmailReceivingStart(connection.metadata)?page.nextPageToken:undefined;
+  }while(pageToken);
   return baseline;
  };
  if(options.forceHead||!cursor){const baseline=await head();if(!baseline)return {processed,recovering:true};if(!cursor)cursor=baseline;}
@@ -402,7 +407,7 @@ async function syncMailbox(connection:GmailConnectionLike,options:{currentOnly?:
  // Never advance before every delta message was safely ingested.
  metadata={...metadata,liveHistoryId:liveCursor};
  await prisma.emailConnection.update({where:{id:connection.id},data:{externalId:liveCursor,lastSyncAt:new Date(),metadata}});
- if(options.currentOnly||connection.historyImportCancelledAt||metadata.inboxBackfillComplete===true)return {processed,historyId:liveCursor,recovering:!connection.historyImportCancelledAt&&metadata.inboxBackfillComplete!==true};
+ if(options.currentOnly||gmailReceivingStart(metadata)||connection.historyImportCancelledAt||metadata.inboxBackfillComplete===true)return {processed,historyId:liveCursor,recovering:!connection.historyImportCancelledAt&&metadata.inboxBackfillComplete!==true};
  const historyAllowed=async()=>{const state=await prisma.emailConnection.findUnique({where:{id:connection.id},select:{active:true,historyImportCancelledAt:true}});return Boolean(state?.active&&!state.historyImportCancelledAt);};
  if(!await historyAllowed())return {processed,historyId:liveCursor,recovering:false};
  // Historical import has its own page token and can never hold up current mail.
@@ -417,7 +422,7 @@ async function syncMailbox(connection:GmailConnectionLike,options:{currentOnly?:
 }
 export async function pollGmailConnections(organizationId?:string,force=false,options:{currentOnly?:boolean}={}){
  const cutoff=new Date(Date.now()-55000),connections=await prisma.emailConnection.findMany({where:{provider:"GMAIL",active:true,...(organizationId?{organizationId}:{})},orderBy:{lastSyncAt:{sort:"asc",nulls:"first"}}});
- const deadline=Date.now()+150000;let processed=0,failed=0,alreadyRunning=0,recovering=0;
- for(const connection of connections){if(Date.now()>deadline)break;const state=await prisma.managementSyncState.findUnique({where:{id:"gmail-"+connection.id}});if(!force&&(state?.lastStartedAt||state?.lastFinishedAt)&&(state.lastStartedAt||state.lastFinishedAt)!>cutoff)continue;try{const result=await syncGmailConnection(connection,undefined,{currentOnly:options.currentOnly||force,forceHead:force});processed+=result.processed;if("alreadyRunning" in result&&result.alreadyRunning)alreadyRunning++;if("recovering" in result&&result.recovering)recovering++;}catch{failed++;}}
- return {processed,failed,alreadyRunning,recovering,connections:connections.length};
+ const deadline=Date.now()+150000;let processed=0,failed=0,alreadyRunning=0,recovering=0,scheduled=0;
+ for(const connection of connections){if(Date.now()>deadline)break;const startsAt=gmailReceivingStart(connection.metadata);if(startsAt&&startsAt>new Date()){scheduled++;continue;}const state=await prisma.managementSyncState.findUnique({where:{id:"gmail-"+connection.id}});if(!force&&(state?.lastStartedAt||state?.lastFinishedAt)&&(state.lastStartedAt||state.lastFinishedAt)!>cutoff)continue;try{const result=await syncGmailConnection(connection,undefined,{currentOnly:options.currentOnly||force,forceHead:force});processed+=result.processed;if("alreadyRunning" in result&&result.alreadyRunning)alreadyRunning++;if("recovering" in result&&result.recovering)recovering++;if("scheduled" in result&&result.scheduled)scheduled++;}catch{failed++;}}
+ return {processed,failed,alreadyRunning,recovering,scheduled,connections:connections.length};
 }

@@ -1,3 +1,4 @@
+import {canUseEmailAdministration} from "@/modules/atendimento/email-administration";
 import {routingFromStoredMessage} from "@/modules/atendimento/email-routing-context";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
@@ -13,7 +14,7 @@ function failure(error: unknown, message: string) { if (error instanceof TriageI
     return NextResponse.json({ error: error.message }, { status: 400 }); if (error instanceof SyntaxError || error instanceof Error && error.name === "ZodError")
     return NextResponse.json({ error: "Confira o formato e os identificadores das regras." }, { status: 400 }); return NextResponse.json({ error: message }, { status: 503 }); }
 async function access() { const member = await getServiceCenterMember(); if (!member?.active)
-    return null; const p = await getServiceCenterPermission(member.organizationId, member.role); return p.canView && p.canEdit && (p.canManage || SERVICE_CENTER_MANAGER_ROLES.has(member.role)) ? member : null; }
+    return null; const p = await getServiceCenterPermission(member.organizationId, member.role); return canUseEmailAdministration(member.role,p) && p.canView && p.canEdit && (p.canManage || SERVICE_CENTER_MANAGER_ROLES.has(member.role)) ? member : null; }
 const fingerprint = (policy: unknown) => createHash("sha256").update(JSON.stringify({ ...policy as object, mode: "SIMULATION" })).digest("hex");
 async function validate(raw: unknown, org: string) { const policy = triagePolicySchema.parse(raw); const ids = policy.rules.filter(r => r.approved && r.kind === "CLIENT").map(r => r.clientId); const clients = await prisma.client.findMany({ where: { organizationId: org, active: true, id: { in: ids.filter((id): id is string => Boolean(id)) } }, select: { id: true } }); const allowed = new Set(clients.map(c => c.id)); for (const r of policy.rules) {
     if (!r.approved)

@@ -14,3 +14,5 @@ it.each(['ACCOUNTS_RECEIVABLE','ACCOUNTS_PAYABLE'])('removes resolved tickets fr
  const general=mailboxScope(base);expect(general.status).toEqual({not:'SPAM'});expect(general.AND).toBeUndefined();
  const completed=mailboxScope({...base,view:'RESOLVED'});expect(completed.status).toBe('RESOLVED');expect(completed.AND).toBeUndefined();
 });
+
+it("keeps a creator’s sent conversations accessible even without a client in their portfolio",()=>{const scope=mailboxScope({organizationId:"org",userId:"creator",canManage:false,view:"SENT",portfolio:"MINE"});expect(scope.history).toMatchObject({some:{type:"GMAIL_NEW_MESSAGE_SENT",userId:"creator"}});expect(scope.assignedToId).toBeUndefined();expect(scope.AND).toBeUndefined();expect(scope.organizationId).toBe("org");});

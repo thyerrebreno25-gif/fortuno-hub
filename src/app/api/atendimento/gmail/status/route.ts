@@ -1,3 +1,5 @@
+import {gmailReceivingStart} from "@/modules/atendimento/gmail/receiving-policy";
+import {canUseEmailAdministration} from "@/modules/atendimento/email-administration";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getServiceCenterMember, getServiceCenterPermission } from "@/modules/atendimento/auth";
@@ -14,9 +16,11 @@ export async function GET() {
   });
   const sync = connection ? await prisma.managementSyncState.findUnique({ where: { id: "gmail-" + connection.id }, select: { lastError: true, lastStartedAt: true, lastFinishedAt: true, leaseUntil: true } }) : null;
   const metadata = connection?.metadata && typeof connection.metadata === "object" && !Array.isArray(connection.metadata) ? connection.metadata : {};
+  const receivingStartsAt=gmailReceivingStart(metadata)?.toISOString()||null;
+  const scheduled=Boolean(receivingStartsAt&&new Date(receivingStartsAt)>new Date());
   const historyCancelled = Boolean(connection?.historyImportCancelledAt);
   const recovering = Boolean(connection && !historyCancelled && metadata.inboxBackfillComplete !== true);
   const safe = connection ? { ...connection, metadata: undefined } : null;
   const watchActive = Boolean(connection?.watchExpiresAt && connection.watchExpiresAt.getTime() > Date.now());
-  return NextResponse.json({ sync, recovering, historyCancelled, watchActive, connected: Boolean(connection), connection: safe, canManage: permission.canManage });
+  return NextResponse.json({ sync, recovering, historyCancelled, watchActive, receivingStartsAt, scheduled, connected: Boolean(connection), connection: safe, canManage: permission.canManage&&canUseEmailAdministration(member.role,permission) });
 }

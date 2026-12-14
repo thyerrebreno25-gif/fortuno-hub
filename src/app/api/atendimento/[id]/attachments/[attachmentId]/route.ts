@@ -1,3 +1,4 @@
+import {createAdminClient} from "@/lib/supabase/admin";
 import { emailChannel } from "@/modules/atendimento/email-channel";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -87,6 +88,7 @@ export async function GET(_request: Request, context: Context) {
       select: {
         name: true,
         mimeType: true,
+        storagePath:true,
         externalAttachmentId: true,
         message: {
           select: {
@@ -99,6 +101,11 @@ export async function GET(_request: Request, context: Context) {
       },
     });
 
+    if(attachment?.storagePath?.startsWith(member.organizationId+"/email-outbox/")){
+      const stored=await createAdminClient()?.storage.from("email-outbox").createSignedUrl(attachment.storagePath,120,{download:attachment.name});
+      if(stored?.error||!stored?.data)return NextResponse.json({error:"Não foi possível abrir o anexo privado."},{status:503});
+      return new Response(null,{status:307,headers:{Location:stored.data.signedUrl,"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer"}});
+    }
     if (!attachment || !attachment.message.externalMessageId) {
       return NextResponse.json(
         { error: "O arquivo não está disponível no Gmail." },

@@ -1,3 +1,4 @@
+import {canUseEmailAdministration} from "@/modules/atendimento/email-administration";
 import {NextResponse} from "next/server";
 import {prisma} from "@/lib/prisma";
 import {getServiceCenterMember,getServiceCenterPermission,SERVICE_CENTER_MANAGER_ROLES} from "@/modules/atendimento/auth";
@@ -6,7 +7,7 @@ import {emailMetrics} from "@/modules/atendimento/email-analytics";
 import type {Prisma} from "@/generated/prisma/client";
 export async function GET(request:Request){
  const member=await getServiceCenterMember();if(!member)return NextResponse.json({error:"Sessão inválida."},{status:401});
- const permission=await getServiceCenterPermission(member.organizationId,member.role);if(!permission.canView||!(permission.canManage||SERVICE_CENTER_MANAGER_ROLES.has(member.role)))return NextResponse.json({error:"Painel restrito à gestão."},{status:403});
+ const permission=await getServiceCenterPermission(member.organizationId,member.role);if(!canUseEmailAdministration(member.role,permission)||!permission.canView||!(permission.canManage||SERVICE_CENTER_MANAGER_ROLES.has(member.role)))return NextResponse.json({error:"Painel restrito à gestão."},{status:403});
  const params=new URL(request.url).searchParams, today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'});
  const to=params.get('to')||today,from=params.get('from')||new Date(Date.now()-29*86400000).toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'});
  const start=new Date(from+'T00:00:00-03:00'),end=new Date(to+'T23:59:59.999-03:00');

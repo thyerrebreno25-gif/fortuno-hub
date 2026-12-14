@@ -4,7 +4,7 @@ vi.mock("@/modules/atendimento/auth", () => ({ getServiceCenterMember: mocks.mem
 vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: async (run: (tx: unknown) => unknown) => run({ serviceTicket: { findMany: mocks.findMany, deleteMany: mocks.deleteMany, count: mocks.count }, auditLog: { create: mocks.audit }, serviceTicketHistory: { createMany: mocks.createMany, updateMany: mocks.updateMany } }) } }));
 import { POST, DELETE } from "./route";
 const request = (action: string) => new Request("https://example.test/api/atendimento/archive", { method: "POST", body: JSON.stringify({ action }) });
-beforeEach(() => { vi.clearAllMocks(); mocks.member.mockResolvedValue({ userId: "u", organizationId: "org", role: "MASTER" }); mocks.permission.mockResolvedValue({ canManage: true }); mocks.findMany.mockResolvedValue([{ id: "ticket" }]); mocks.updateMany.mockResolvedValue({ count: 1 }); mocks.deleteMany.mockResolvedValue({count:1});mocks.count.mockResolvedValue(0); });
+beforeEach(() => { vi.clearAllMocks(); mocks.member.mockResolvedValue({ userId: "u", organizationId: "org", role: "MASTER" }); mocks.permission.mockResolvedValue({ canView:true,canManage: true }); mocks.findMany.mockResolvedValue([{ id: "ticket" }]); mocks.updateMany.mockResolvedValue({ count: 1 }); mocks.deleteMany.mockResolvedValue({count:1});mocks.count.mockResolvedValue(0); });
 it("requires a signed-in manager", async () => {
   mocks.member.mockResolvedValueOnce(null);
   expect((await POST(request("archive"))).status).toBe(401);
@@ -60,3 +60,5 @@ it("returns a JSON error for a timed-out batch without reporting success",async(
 it("finishes an empty archive without a fake deletion or audit record",async()=>{
   mocks.findMany.mockResolvedValueOnce([]);const body=await(await DELETE(deletion())).json();expect(body).toMatchObject({count:0,remaining:0});expect(mocks.deleteMany).not.toHaveBeenCalled();expect(mocks.audit).not.toHaveBeenCalled();
 });
+
+it("blocks operators even with a legacy manage permission",async()=>{mocks.member.mockResolvedValue({organizationId:"org",role:"OPERATOR"});expect((await POST(request("archive"))).status).toBe(403);expect((await DELETE(new Request("https://hub.test/archive",{method:"DELETE",body:JSON.stringify({confirmation:"EXCLUIR ARQUIVADOS"})}))).status).toBe(403);expect(mocks.deleteMany).not.toHaveBeenCalled();});

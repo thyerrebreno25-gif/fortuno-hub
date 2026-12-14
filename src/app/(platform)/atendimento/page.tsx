@@ -1,4 +1,5 @@
 "use client";
+import {EmailCompose} from "@/modules/atendimento/components/email-compose";
 import {ClientPortfolioControls} from "@/modules/atendimento/components/client-portfolio-controls";
 import {isMyEmailClient,toggleEmailClient,type ClientPortfolio} from "@/modules/atendimento/client-portfolio";
 import {emailBoxes,type EmailBox} from "@/modules/atendimento/email-boxes";
@@ -35,6 +36,8 @@ import {
   Title,
 } from "@mantine/core";
 import {
+  IconPencil,
+  IconSend,
   IconCircleCheck,
   IconClock,
   IconInbox,
@@ -74,6 +77,7 @@ type Any = Record<string, any>;
 
 const views = [
   ["GENERAL", "Caixa de entrada", "general", IconInbox],
+  ["SENT", "Enviados", "sent", IconSend],
   ["WAITING", "Aguardando", "waiting", IconClock],
   ["RESOLVED", "Concluídos", "resolved", IconCircleCheck],
   ["SPAM", "Spam", "spam", IconTrash],
@@ -83,6 +87,7 @@ const views = [
 
 export default function AtendimentoPage() {
   const [triageOpen,setTriageOpen]=useState(false);
+  const [composeOpen,setComposeOpen]=useState(false);
   const [checkedIds,setCheckedIds]=useState<string[]>([]);
   const [clientAssignment,setClientAssignment]=useState<string[]|null>(null);
   const [assignmentClient,setAssignmentClient]=useState<string|null>(null);
@@ -445,7 +450,7 @@ export default function AtendimentoPage() {
         }
       }
       await listLoader.current();
-      setSyncNotice(result.alreadyRunning?"A sincronização continua em andamento; a caixa foi atualizada com o que já chegou.":result.processed?result.processed+" novo(s) e-mail(s) recebido(s).":"Caixa atualizada agora. Nenhum e-mail novo encontrado.");
+      setSyncNotice(result.message|| (result.alreadyRunning?"A sincronização continua em andamento; a caixa foi atualizada com o que já chegou.":result.processed?result.processed+" novo(s) e-mail(s) recebido(s).":"Caixa atualizada agora. Nenhum e-mail novo encontrado."));
     }catch(error){setSyncNotice("");setError(error instanceof Error?error.message:"Não foi possível atualizar os e-mails.");}finally{setRefreshing(false);}
   }
 
@@ -470,24 +475,25 @@ export default function AtendimentoPage() {
         </Stack>
       </Modal>
       <header className={styles.mailHeader}>
-        <Group gap="sm" wrap="nowrap"><ThemeIcon size={36} radius="md" variant="light"><IconMail size={22}/></ThemeIcon><Title order={2} className={styles.mailTitle}>E-mails</Title></Group>
+        <Group gap="sm" wrap="nowrap"><ThemeIcon size={36} radius="md" variant="light"><IconMail size={22}/></ThemeIcon><Title order={2} className={styles.mailTitle}>E-mails</Title>{bootstrap.permission?.canCreate&&<Button size="md" leftSection={<IconPencil size={19}/>} onClick={()=>setComposeOpen(true)}>Escrever</Button>}</Group>
         <TextInput className={styles.mailSearch} aria-label="Pesquisar e-mails" placeholder="Pesquisar assunto, remetente ou cliente" leftSection={<IconSearch size={18}/>} value={search} onChange={event=>{setCheckedIds([]);invalidateList();closeReading();setSearch(event.currentTarget.value);setPage(1);}} maxLength={200}/>
         <Group gap={5} wrap="nowrap">
-          {bootstrap.currentUser?.canManage&&<Tooltip label={analyticsOpen?"Voltar à caixa":"Análise de e-mails"}><ActionIcon variant={analyticsOpen?"light":"subtle"} size="lg" aria-label="Análise de e-mails" onClick={()=>setAnalyticsOpen(value=>!value)}><IconChartBar size={21}/></ActionIcon></Tooltip>}
-          <Menu position="bottom-end" width={255} shadow="md"><Menu.Target><ActionIcon size="lg" variant="subtle" aria-label="Opções dos e-mails"><IconDotsVertical size={21}/></ActionIcon></Menu.Target><Menu.Dropdown>
+          {bootstrap.currentUser?.canConfigureEmails&&<Tooltip label={analyticsOpen?"Voltar à caixa":"Análise de e-mails"}><ActionIcon variant={analyticsOpen?"light":"subtle"} size="lg" aria-label="Análise de e-mails" onClick={()=>setAnalyticsOpen(value=>!value)}><IconChartBar size={21}/></ActionIcon></Tooltip>}
+          {bootstrap.currentUser?.canConfigureEmails&&<Menu position="bottom-end" width={255} shadow="md"><Menu.Target><ActionIcon size="lg" variant="subtle" aria-label="Opções dos e-mails"><IconDotsVertical size={21}/></ActionIcon></Menu.Target><Menu.Dropdown>
             <Menu.Item onClick={()=>setConnectionOpen(true)}>Conexão Gmail</Menu.Item>{bootstrap.currentUser?.canManage&&bootstrap.permission?.canEdit&&<Menu.Item onClick={()=>setTriageOpen(true)}>Triagem inteligente de e-mails</Menu.Item>}
             {bootstrap.currentUser?.canManage&&bootstrap.permission?.canEdit&&<Menu.Item disabled={classifying} onClick={()=>void identifyClients()}>Identificar clientes dos e-mails</Menu.Item>}
             {bootstrap.permission?.canManage&&<><Menu.Divider/><Menu.Item disabled={saving} onClick={()=>setArchiveAction(view==="ARCHIVED"?"restore":"archive")}>{view==="ARCHIVED"?"Restaurar arquivados":"Arquivar todos os e-mails"}</Menu.Item>{view==="ARCHIVED"&&<Menu.Item disabled={saving} color="red" onClick={()=>{setDeleteConfirmation("");setArchiveAction("delete");}}>Excluir todos os arquivados</Menu.Item>}</>}
             {bootstrap.permission?.canCreate&&bootstrap.currentUser?.canManage&&<><Menu.Divider/><Menu.Item onClick={()=>setNewOpen(true)}>Simular e-mail para teste</Menu.Item></>}
-          </Menu.Dropdown></Menu>
+          </Menu.Dropdown></Menu>}
         </Group>
       </header>
       {archiveProgress&&<Alert color="blue" icon={<Loader size="xs"/>}><Text size="sm">Excluindo arquivados: {archiveProgress.deleted} confirmado(s) · {archiveProgress.remaining} restante(s). Mantenha esta página aberta até concluir.</Text></Alert>}
       {archiveNotice&&<Alert color="teal" withCloseButton onClose={()=>setArchiveNotice("")}>{archiveNotice}</Alert>}
       {classificationNotice&&<Alert color="teal" withCloseButton onClose={()=>setClassificationNotice("")}>{classificationNotice}</Alert>}
       {error&&<Alert color="red" withCloseButton onClose={()=>setError("")}>{error}</Alert>}
-      <EmailTriageManager opened={triageOpen} onClose={()=>setTriageOpen(false)}/><Modal opened={connectionOpen} onClose={()=>setConnectionOpen(false)} title="Conexão Gmail" size="lg"><GmailConnectionCard/></Modal>
-      {analyticsOpen&&bootstrap.currentUser?.canManage?<div className={styles.analyticsWorkspace}><EmailAnalyticsPanel clients={clientOptions}/></div>:<>
+      <EmailCompose opened={composeOpen} onClose={()=>setComposeOpen(false)} clients={clientOptions} onSent={message=>{setArchiveNotice(message);chooseFolder("SENT");}}/>
+      <EmailTriageManager opened={triageOpen} onClose={()=>setTriageOpen(false)}/><Modal opened={connectionOpen&&Boolean(bootstrap.currentUser?.canConfigureEmails)} onClose={()=>setConnectionOpen(false)} title="Conexão Gmail" size="lg"><GmailConnectionCard/></Modal>
+      {analyticsOpen&&bootstrap.currentUser?.canConfigureEmails?<div className={styles.analyticsWorkspace}><EmailAnalyticsPanel clients={clientOptions}/></div>:<>
       <div className={styles.mailToolbar}>
         <Group gap={5} wrap="nowrap">
           {selectedId&&<Tooltip label="Voltar à lista de e-mails"><ActionIcon size="lg" variant="subtle" aria-label="Voltar à lista de e-mails" onClick={closeReading}><IconArrowLeft size={20}/></ActionIcon></Tooltip>}

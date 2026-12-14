@@ -1,3 +1,4 @@
+import {gmailReceivingStart} from "@/modules/atendimento/gmail/receiving-policy";
 import "server-only";
 import {Prisma} from "@/generated/prisma/client";
 import {prisma} from "@/lib/prisma";
@@ -12,9 +13,9 @@ export async function collectIntegrationHealth(organizationId:string,now=new Dat
  // Only public status fields are selected. Tokens never leave server probes.
  const sources=[
   {base:row("gmail","Recebimento de e-mails","Gmail","Central de e-mails · entrada e respostas","/atendimento",true),load:async()=>{
-   const connections=await prisma.emailConnection.findMany({where:{organizationId,provider:"GMAIL"},select:{id:true,email:true,active:true,createdAt:true,lastSyncAt:true,watchExpiresAt:true},orderBy:{createdAt:"asc"}});
+   const connections=await prisma.emailConnection.findMany({where:{organizationId,provider:"GMAIL"},select:{id:true,email:true,active:true,createdAt:true,lastSyncAt:true,watchExpiresAt:true,metadata:true},orderBy:{createdAt:"asc"}});
    const states=connections.length?await prisma.managementSyncState.findMany({where:{id:{in:connections.map(c=>"gmail-"+c.id)}},select:{id:true,lastError:true}}):[];
-   return connections.map(c=>({...row("gmail:"+c.id,"Caixa de e-mail","Gmail","Central de e-mails · recebimento","/atendimento",true),account:c.email,confirmedAt:iso(c.lastSyncAt),...gmailHealth({...c,lastError:states.find(s=>s.id==="gmail-"+c.id)?.lastError},now)}));
+   return connections.map(c=>({...row("gmail:"+c.id,"Caixa de e-mail","Gmail","Central de e-mails · recebimento","/atendimento",true),account:c.email,confirmedAt:iso(c.lastSyncAt),...gmailHealth({...c,receivingStartsAt:gmailReceivingStart(c.metadata),lastError:states.find(s=>s.id==="gmail-"+c.id)?.lastError},now)}));
   }},
   {base:row("reports","Envios de relatórios","Google Chat","Relatórios automáticos · 08h e 13h","/gestao/relatorio-diario",true),load:async()=>{
    const [config]=await prisma.$queryRaw<ReportConfig[]>(Prisma.sql`SELECT c.revision,c.enabled,c."updatedAt",c."spaceName",c."configuredById",c."destinationName",g.status FROM "OperatorReportConfig" c LEFT JOIN "OperatorReportGoogleConnection" g ON g."organizationId"=c."organizationId" AND g."userId"=c."configuredById" WHERE c."organizationId"=${organizationId}`);

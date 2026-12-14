@@ -9,3 +9,5 @@ it('scopes analytics to email channels, organization and the selected client and
 it('keeps archived emails in analysis without fetching their bodies and rejects reversed dates',async()=>{await get();expect(m.groups.mock.calls[0][0].where.history).toBeUndefined();m.groups.mockClear();expect((await GET(new Request('https://hub.test/api/atendimento/analytics?from=2026-11-03&to=2026-10-01'))).status).toBe(400);expect(m.groups).not.toHaveBeenCalled();});
 
 it('rejects calendar dates that would otherwise roll into another month',async()=>{expect((await GET(new Request('https://hub.test/api/atendimento/analytics?from=2026-02-30&to=2026-03-05'))).status).toBe(400);expect(m.groups).not.toHaveBeenCalled();});
+
+it("blocks analytics for an operator with legacy manage permission",async()=>{m.member.mockResolvedValue({organizationId:"org",role:"OPERATOR"});m.permission.mockResolvedValue({canView:true,canManage:true});expect((await get()).status).toBe(403);expect(m.groups).not.toHaveBeenCalled();});

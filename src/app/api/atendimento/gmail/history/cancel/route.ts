@@ -1,3 +1,4 @@
+import {canUseEmailAdministration} from "@/modules/atendimento/email-administration";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getServiceCenterMember, getServiceCenterPermission } from "@/modules/atendimento/auth";
@@ -6,7 +7,7 @@ export async function POST() {
   const member = await getServiceCenterMember();
   if (!member?.active) return NextResponse.json({ error: "Sessão inválida." }, { status: 401 });
   const permission = await getServiceCenterPermission(member.organizationId, member.role);
-  if (!permission.canView || !permission.canManage) return NextResponse.json({ error: "Somente a gestão pode cancelar a recuperação do histórico." }, { status: 403 });
+  if (!permission.canView || !permission.canManage || !canUseEmailAdministration(member.role,permission)) return NextResponse.json({ error: "Somente a gestão pode cancelar a recuperação do histórico." }, { status: 403 });
   // Independent column: a worker's metadata checkpoint cannot undo this choice.
   try {
     const connection = await prisma.emailConnection.findFirst({

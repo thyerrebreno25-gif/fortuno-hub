@@ -33,3 +33,5 @@ it("distinguishes paused reports, revoked authorization and a failed destination
  expect(reportHealth({...config,connectionStatus:"RECONNECT"},now).status).toBe("ERROR");
  expect(reportHealth({...config,probeError:"unavailable"},now).status).toBe("ERROR");
 });
+
+it("treats a future email start as a planned pause and allows a first-poll grace period",()=>{const start=new Date(+now+60000);expect(gmailHealth({...gmail,lastSyncAt:new Date(0),receivingStartsAt:start},now).status).toBe("PAUSED");expect(gmailHealth({...gmail,lastSyncAt:new Date(0),receivingStartsAt:new Date(+now-60000)},now).status).toBe("WARNING");});

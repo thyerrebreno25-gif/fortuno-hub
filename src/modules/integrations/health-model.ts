@@ -7,9 +7,11 @@ export const healthLabels:Record<HealthStatus,string>={HEALTHY:"Funcionando",ERR
 export const healthColors:Record<HealthStatus,string>={HEALTHY:"teal",ERROR:"red",WARNING:"orange",PAUSED:"gray",NOT_CONFIGURED:"gray",CONFIGURED:"blue",UNKNOWN:"gray"};
 export const iso=(value:Date|null|undefined)=>value?.toISOString()||null;
 export const isStale=(value:Date|null|undefined,now:Date,minutes:number)=>!value||+now-+value>minutes*60000;
-export function gmailHealth(input:{active:boolean;lastSyncAt:Date|null;createdAt:Date;watchExpiresAt:Date|null;lastError?:string|null},now:Date):Pick<IntegrationHealth,"status"|"detail">{
+export function gmailHealth(input:{active:boolean;lastSyncAt:Date|null;createdAt:Date;watchExpiresAt:Date|null;receivingStartsAt?:Date|null;lastError?:string|null},now:Date):Pick<IntegrationHealth,"status"|"detail">{
  if(!input.active)return {status:"PAUSED",detail:"Caixa desconectada no Hub. O recebimento está pausado."};
+ if(input.receivingStartsAt&&input.receivingStartsAt>now)return {status:"PAUSED",detail:"Recebimento programado para "+input.receivingStartsAt.toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})+" (Brasília). Somente mensagens novas a partir desse horário."};
  if(input.lastError)return {status:"ERROR",detail:/autoriz|reconect|401|403/i.test(input.lastError)?"A autorização do Gmail foi recusada. Reconecte a caixa.":"A última consulta ao Gmail falhou. O recebimento precisa de atenção."};
+ if(input.receivingStartsAt&&(!input.lastSyncAt||input.lastSyncAt<input.receivingStartsAt)&&+now-+input.receivingStartsAt<7*60000)return {status:"WARNING",detail:"Horário de início alcançado; aguardando a primeira consulta automática de novos e-mails."};
  if(isStale(input.lastSyncAt||input.createdAt,now,7))return {status:"ERROR",detail:"Nenhuma sincronização bem-sucedida nos últimos 7 minutos. Novos e-mails podem estar parados."};
  if(!input.lastSyncAt)return {status:"WARNING",detail:"Conexão criada; aguardando a primeira sincronização."};
  if(!input.watchExpiresAt||input.watchExpiresAt<=now)return {status:"WARNING",detail:"Consulta periódica funcionando; a notificação imediata do Google está inativa."};

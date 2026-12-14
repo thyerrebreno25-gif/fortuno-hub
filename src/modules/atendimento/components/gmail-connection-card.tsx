@@ -1,7 +1,7 @@
 "use client";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
-import {ActionIcon,Alert,Badge,Button,Collapse,Group,Paper,Stack,Text,ThemeIcon} from "@mantine/core";
+import {ActionIcon,Alert,Badge,Button,Collapse,Group,Paper,Stack,Text,TextInput,ThemeIcon} from "@mantine/core";
 import {
   IconBrandGoogle,
   IconCheck,
@@ -15,6 +15,8 @@ import { useCallback, useEffect, useState } from "react";
 
 type GmailStatus = {
   connected: boolean;
+  scheduled?:boolean;
+  receivingStartsAt?:string|null;
   recovering: boolean;
   historyCancelled: boolean;
   watchActive: boolean;
@@ -30,6 +32,7 @@ export function GmailConnectionCard() {
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [receivingStart,setReceivingStart]=useState("");
 
   const load = useCallback(async () => {
     try {
@@ -79,6 +82,17 @@ export function GmailConnectionCard() {
     }
   }
 
+  async function scheduleReceiving(){
+    if(!receivingStart)return;
+    setBusy(true);setError("");setNotice("");
+    try{
+      const response=await fetch("/api/atendimento/gmail/receiving",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({startsAt:receivingStart+":00-03:00"})});
+      const result=await response.json();if(!response.ok)throw Error(result.error||"Não foi possível programar o recebimento.");
+      setNotice(result.message);await load();
+    }catch(cause){setError(cause instanceof Error?cause.message:"Falha ao programar recebimento.");}
+    finally{setBusy(false);}
+  }
+
   if (loading) {
     return (
       <FortunoLoading variant="panel" label="Carregando"/>
@@ -113,7 +127,7 @@ export function GmailConnectionCard() {
                 ) : (
                   <Badge color="gray" variant="light">Não conectado</Badge>
                 )}
-                {data.connected && <Badge color="blue" variant="light">Consulta automática · 1 min</Badge>}
+                {data.connected && <Badge color={data.scheduled?"orange":"blue"} variant="light">{data.scheduled?"Início programado":"Consulta automática · 1 min"}</Badge>}
               </Group>
               <Text size="xs" c="dimmed">
                 {data.connected
@@ -134,8 +148,9 @@ export function GmailConnectionCard() {
 
         <Collapse expanded={expanded}>
           <Stack gap="sm" pt="md">
+            {data.receivingStartsAt&&<Alert color={data.scheduled?"orange":"teal"} title={data.scheduled?"Recebimento programado":"Recebimento de novos e-mails"}>Somente mensagens recebidas a partir de {new Date(data.receivingStartsAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})} (Brasília).{data.scheduled?" As consultas ficam pausadas até esse horário.":""} Os e-mails já existentes foram mantidos.</Alert>}
             {data.recovering && <Stack gap="xs"><Text size="sm" c="blue">Recuperando os e-mails antigos dos últimos 30 dias. Os novos e-mails têm prioridade.</Text>{data.canManage && <Button size="xs" color="orange" variant="light" loading={busy} onClick={() => void action("/api/atendimento/gmail/history/cancel")}>Cancelar recuperação dos antigos</Button>}<Text size="xs" c="dimmed">Cancelar mantém os e-mails já importados e o recebimento de novas mensagens. A mensagem que já estiver sendo importada pode terminar.</Text></Stack>}
-            {data.historyCancelled && <Text size="sm" c="dimmed">Recuperação do histórico cancelada. Novos e-mails continuam chegando normalmente.</Text>}
+            {data.historyCancelled && !data.receivingStartsAt && <Text size="sm" c="dimmed">Recuperação do histórico cancelada. Novos e-mails continuam chegando normalmente.</Text>}
             {data.connection?.lastSyncAt && (
               <Text size="xs" c="dimmed">
                 Última sincronização: {new Date(data.connection.lastSyncAt).toLocaleString("pt-BR")}
@@ -149,6 +164,7 @@ export function GmailConnectionCard() {
               </Text>
             )}
             {data.canManage && data.sync?.lastError && <Button component="a" href="/api/atendimento/gmail/connect" size="xs">Reconectar Gmail</Button>}
+            {data.canManage && data.connected&&<Stack gap="xs"><TextInput type="datetime-local" label="Iniciar recebimento de novos e-mails" description="Horário de Brasília. Importa somente mensagens desse horário em diante." value={receivingStart} onChange={event=>setReceivingStart(event.currentTarget.value)}/><Button size="xs" variant="light" disabled={!receivingStart} loading={busy} onClick={()=>void scheduleReceiving()}>Programar recebimento</Button></Stack>}
             {data.canManage && (
               <Group justify="flex-end">
                 {data.connected && (
