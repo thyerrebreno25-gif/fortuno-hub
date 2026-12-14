@@ -55,3 +55,9 @@ describe("resumos de ferramentas com limites explícitos", () => {
     expect(result.length).toBeLessThanOrEqual(1200); expect(JSON.parse(result).contextLimits.dataOmitted).toBe(true);
   });
 });
+
+
+it("preserva filtros operacionais para continuação sem copiar campos privados",()=>{
+ const result=buildAssistantHistory([{role:"USER",content:"Quantidade de tarefas abertas hoje"},{role:"ASSISTANT",content:"185 tarefas",metadata:{toolEvents:[{name:"query_hub",ok:true,arguments:{area:"tasks",client_id:"",query:"tarefas abertas hoje",period_start:"2026-12-14",period_end:"2026-12-14",privateField:"não encaminhar"}}]}}]);
+ expect(result[1].content).toContain("2026-12-14");expect(result[1].content).toContain("tarefas abertas hoje");expect(result[1].content).not.toContain("privateField");
+});

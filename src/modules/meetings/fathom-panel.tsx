@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useState} from "react";
 import {Alert,Badge,Button,Group,Modal,Paper,PasswordInput,Stack,Text,Textarea,Title} from "@mantine/core";
 import {jsonRequest,meetingRequest,type Meeting} from "./client";
+import {TranscriptOrganization} from "./transcript-organization";
 import {FormattedMeetingText} from "./formatted-text";
 type Connection={id:string;enabled:boolean;lastSyncAt:string|null;error:string|null};
 export function FathomSettings({canEdit}:{canEdit:boolean}){
@@ -20,7 +21,7 @@ export function FathomSettings({canEdit}:{canEdit:boolean}){
  {error&&<Alert color="red">{error}</Alert>}{message&&<Alert color="green">{message}</Alert>}
  </Stack></Modal></>;
 }
-function FathomRecordingCard({recording}:{recording:NonNullable<Meeting["fathomRecordings"]>[number]}){
+function FathomRecordingCard({recording,meetingId}:{meetingId:string;recording:NonNullable<Meeting["fathomRecordings"]>[number]}){
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[url,setUrl]=useState(""),[attempt,setAttempt]=useState(0);
  const prepare=useCallback(async()=>{setBusy(true);setError("");try{const data=await meetingRequest<{status:string;url?:string}>("/api/meetings/fathom",jsonRequest("POST",{action:"download",id:recording.id}));if(data.url){setUrl(data.url);setAttempt(0);}else setAttempt(value=>value+1);}catch(error){setError(error instanceof Error?error.message:"Não foi possível obter o arquivo.");setAttempt(0);}finally{setBusy(false);}},[recording.id]);
  useEffect(()=>{if(!attempt)return;if(attempt>=12)return;const timer=setTimeout(()=>void prepare(),5000);return ()=>clearTimeout(timer);},[attempt,prepare]);
@@ -30,11 +31,12 @@ function FathomRecordingCard({recording}:{recording:NonNullable<Meeting["fathomR
  <Text size="xs" c="dimmed">O vídeo permanece armazenado no Fathom. O Hub guarda a transcrição e o resumo; o link de download é temporário.</Text>
  <Title order={5}>Resumo organizado pelo Fathom</Title><FormattedMeetingText text={recording.summary||"O Fathom ainda não disponibilizou o resumo."}/>
  {recording.actionItems&&<><Title order={5}>Atividades sugeridas pelo Fathom</Title><FormattedMeetingText text={recording.actionItems}/><Text size="xs" c="dimmed">Revise e distribua as tarefas no checklist para definir responsáveis e prazos no Hub.</Text></>}
+ <TranscriptOrganization meetingId={meetingId} recordingId={recording.id} source="FATHOM" available={Boolean(recording.transcript?.trim())}/>
  <Textarea label="Transcrição com participantes e horários" value={recording.transcript||"Transcrição ainda não disponibilizada pelo Fathom."} readOnly autosize minRows={4} maxRows={16}/>
  </Stack></Paper>;
 }
 export function FathomMeetingPanel({meeting}:{meeting:Meeting}){
  return <Paper withBorder radius="lg" p="lg"><Stack><Group><Title order={4}>Gravação e transcrição · Fathom</Title><Badge color={meeting.fathomEnabled?"blue":"gray"}>{meeting.fathomEnabled?"Importação habilitada":"Somente registros do Hub"}</Badge></Group>
- {!meeting.fathomEnabled?<Text size="sm">O relatório desta reunião usa as anotações e atividades registradas no Hub.</Text>:<><Text size="sm">Após o processamento no Fathom, a gravação, o resumo e a transcrição aparecem aqui automaticamente. Confira a captura desta chamada na agenda do Fathom.</Text>{!meeting.fathomRecordings?.length&&<Alert color="blue">Aguardando conteúdo do Fathom. É necessário conectar a conta e a agenda, habilitar a captura no Fathom e usar o mesmo link do Meet e horário desta reunião.</Alert>}{meeting.fathomRecordings?.map(recording=><FathomRecordingCard key={recording.id} recording={recording}/>)}</>}
+ {!meeting.fathomEnabled?<Text size="sm">O relatório desta reunião usa as anotações e atividades registradas no Hub.</Text>:<><Text size="sm">Após o processamento no Fathom, a gravação, o resumo e a transcrição aparecem aqui automaticamente. Confira a captura desta chamada na agenda do Fathom.</Text>{!meeting.fathomRecordings?.length&&<Alert color="blue">Aguardando conteúdo do Fathom. É necessário conectar a conta e a agenda, habilitar a captura no Fathom e usar o mesmo link do Meet e horário desta reunião.</Alert>}{meeting.fathomRecordings?.map(recording=><FathomRecordingCard key={recording.id} meetingId={meeting.id} recording={recording}/>)}</>}
  </Stack></Paper>;
 }

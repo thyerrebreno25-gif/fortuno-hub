@@ -17,7 +17,7 @@ describe("assistente sem OpenAI", () => {
   it("ajuda, aprendizagem e perguntas desconhecidas não disparam ferramentas externas", async () => {
     expect((await runInternalAssistant({ ...input, prompt: "Como importar uma fatura?" })).text).toContain("sem IA externa");
     expect((await runInternalAssistant({ ...input, prompt: "Aprenda categorias" })).links).toEqual([{ label: "Abrir Faturas", href: "/faturas" }]);
-    expect((await runInternalAssistant({ ...input, prompt: "Qual é a capital da Alemanha?" })).text).toContain("somente quando você ativar");
+    expect((await runInternalAssistant({ ...input, prompt: "Qual é a capital da Alemanha?" })).text).toContain("Mesclado ou Somente IA");
     expect(execute).not.toHaveBeenCalled();
   });
   it("não realiza envio financeiro pelo chat", async () => {

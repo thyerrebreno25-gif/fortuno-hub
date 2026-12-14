@@ -21,6 +21,10 @@ async function reserve(scope:AIUsageScope,endpoint:string,requestedModel:string|
    const [usage]=await tx.$queryRaw<Array<{count:number}>>`SELECT ((SELECT COUNT(*) FROM "HubAIRequest" WHERE "organizationId"=${scope.organizationId} AND provider='OPENAI' AND feature<>'CONNECTION_CHECK' AND "startedAt">=${range.start} AND "startedAt"<${range.end}) + (SELECT COALESCE(SUM((m.metadata->'openAiUsage'->>'requests')::int),0) FROM "AssistantMessage" m JOIN "AssistantConversation" c ON c.id=m."conversationId" WHERE c."organizationId"=${scope.organizationId} AND m.role='ASSISTANT' AND m."createdAt">=${range.start} AND m."createdAt"<${range.end} AND m.metadata?'openAiUsage' AND COALESCE(m.metadata->>'centralUsageTracked','false')<>'true'))::int AS count`;
    if((usage?.count||0)>=policy.dailyRequestLimit)throw new Error("O limite diário de chamadas OpenAI definido no Hub foi atingido. As consultas internas continuam disponíveis.");
   }
+  if(scope.feature==="EMAIL_ROUTING"){
+   const [daily]=await tx.$queryRaw<Array<{count:number}>>`SELECT COUNT(*)::int AS count FROM "HubAIRequest" WHERE "organizationId"=${scope.organizationId} AND feature='EMAIL_ROUTING' AND "startedAt">=${range.start} AND "startedAt"<${range.end}`;
+   if((daily?.count||0)>=100)throw Error("Limite diário de apoio da IA à distribuição atingido. As regras internas continuam ativas.");
+  }
   let model=requestedModel,billingRoute=scope.feature==="CONNECTION_CHECK"?"DIAGNOSTIC":endpoint==="files"?"UPLOAD":"AUDIO_NOT_INCLUDED",group:string|null=null,reservedTokens=0,reservedUSD=0;
   if(endpoint==="responses"&&payload){
    if(policy.complimentaryEnabled&&/\b(?:senha|password|api[_ -]?key|access[_ -]?token|refresh[_ -]?token)\s*[:=]\s*\S+/i.test(JSON.stringify(payload).replace(/[\\"]/g,"")))throw Error("Conteúdo com credenciais deve permanecer na consulta interna; não foi enviado à IA compartilhada.");

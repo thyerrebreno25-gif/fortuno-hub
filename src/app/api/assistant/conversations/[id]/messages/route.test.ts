@@ -1,3 +1,4 @@
+vi.mock("@/modules/assistant/history",()=>({assistantIsDeleted:vi.fn(async()=>false),deletedAssistantIds:vi.fn(async()=>[])}));
 vi.mock("@/modules/api-usage/server",()=>({aiProviderPolicy:vi.fn(async()=>({enabled:true,model:"gpt-6-luna",fallbackToInternal:true,dailyRequestLimit:50,revision:1})),openAIFetch:vi.fn((_scope:unknown,path:string,init:RequestInit)=>fetch("https://api.openai.com/v1/"+path,init))}));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openAIRequestError } from "@/modules/assistant/openai-errors";
@@ -110,8 +111,8 @@ describe("contexto e diagnóstico persistidos da assistente", () => {
     expect(body.assistantMessage.metadata.executionMode).toBe("INTERNAL"); expect(mocks.run).not.toHaveBeenCalled();
   });
   it("não cai automaticamente na IA quando não reconhece uma pergunta", async () => {
-    const body = await (await send([], null, "qual é a capital da Alemanha?")).json();
-    expect(body.assistantMessage.content).toContain("somente quando você ativar");
+    const body = await (await send([], null, "Explique um assunto genérico fora do Hub")).json();
+    expect(body.assistantMessage.metadata.executionMode).toBe("INTERNAL");
     expect(mocks.execute).not.toHaveBeenCalled(); expect(mocks.run).not.toHaveBeenCalled();
   });
   it("rejeita modo arbitrário", async () => {

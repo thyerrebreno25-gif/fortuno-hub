@@ -1,3 +1,4 @@
+import {deletedAssistantIds} from "@/modules/assistant/history";
 import {aiProviderPolicy} from "@/modules/api-usage/server";
 import {assistantDailyLimit} from "@/modules/assistant/ai-budget";
 import { NextResponse } from "next/server";
@@ -13,6 +14,7 @@ export async function GET() {
   if (!member) return NextResponse.json({ error: "Sessão inválida ou acesso não autorizado." }, { status: 401 });
   const permissions = await getRolePermissions(member.organizationId, member.role);
 
+  const deleted=await deletedAssistantIds(member.organizationId,member.userId);
   const [clients, conversations] = await Promise.all([
     prisma.client.findMany({
       where: {
@@ -25,17 +27,19 @@ export async function GET() {
         id: true,
         name: true,
         document: true,
+        serviceAliases:true,
         contaAzulConnection: { select: { active: true, status: true } },
       },
     }),
     prisma.assistantConversation.findMany({
-      where: { organizationId: member.organizationId, userId: member.userId, status: "ACTIVE" },
+      where: { organizationId: member.organizationId, userId: member.userId, status: "ACTIVE",id:{notIn:deleted} },
       orderBy: { updatedAt: "desc" },
       take: 100,
       select: {
         id: true,
         title: true,
         clientId: true,
+        status:true,
         createdAt: true,
         updatedAt: true,
         client: { select: { name: true } },

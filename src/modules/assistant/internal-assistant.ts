@@ -1,4 +1,4 @@
-import {socialReply,notionFollowUp} from "./conversation";
+import {socialReply,notionFollowUp,hubFollowUp} from "./conversation";
 import { planAssistantRequest } from "./request-plan";
 import { formatHubResult } from "./query-format";
 import type { queryHub } from "./hub-queries";
@@ -21,7 +21,7 @@ function array(value: unknown) { return Array.isArray(value) ? value.map(record)
 function count(value: unknown) { return typeof value === "number" && Number.isFinite(value) ? String(value) : "não informado"; }
 function money(value: unknown) { return typeof value === "number" && Number.isFinite(value) ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value) : "não informado"; }
 function name(value: unknown) { return typeof value === "string" ? value : "não informado"; }
-const HELP = "Posso consultar dados de tarefas, clientes, e-mails, WhatsApp, impostos, equipe, reuniões, onboarding, auditoria, Notion e Conta Azul. Escreva o nome ou CNPJ do cliente na mensagem. Consultas reconhecidas não gastam créditos da OpenAI; outras perguntas usam IA somente quando você ativar o modo automático.";
+const HELP = "Posso consultar dados de tarefas, clientes, e-mails, WhatsApp, impostos, equipe, reuniões, onboarding, auditoria, Notion e Conta Azul. Escreva o nome ou CNPJ do cliente na mensagem. Consultas reconhecidas não gastam créditos da OpenAI; outras perguntas podem usar os modos Mesclado ou Somente IA.";
 
 export async function runInternalAssistant(input: {
   context: AssistantToolContext; prompt: string; client?: { id: string; name: string } | null;
@@ -54,11 +54,12 @@ export async function runInternalAssistant(input: {
       result.text = messages.join("\n\n"); result.links = [{ label: "Adquirentes", href: "/adquirentes" }, { label: "Faturas", href: "/faturas" }, { label: "Extratos", href: "/extratos" }];
       return result;
     }
-    const query=notionFollowUp(input.prompt,input.history||[],input.client?.id);
+    const follow=hubFollowUp(input.prompt,input.history||[],input.client?.id);
+    const query=follow?.query||notionFollowUp(input.prompt,input.history||[],input.client?.id);
     if(input.client&&/\b(?:e qual cliente|qual (?:e )?a razao social|qual (?:e )?o cliente)\b/.test(internalText(input.prompt))){
       result.text="Encontrei **"+input.client.name+"** no cadastro do Hub. É esse o cliente que você está procurando?";result.consultedClientIds=[input.client.id];return result;
     }
-    const plan = planAssistantRequest(query, input.now);
+    const plan:ReturnType<typeof planAssistantRequest> = follow?{kind:"HUB",area:follow.area,period:follow.period}:planAssistantRequest(query, input.now);
     if (plan.kind === "GREETING" || plan.kind === "UNKNOWN") { result.text = plan.kind==="GREETING"?socialReply(input.prompt,input.context.member.user?.name)||HELP:HELP; result.handled = plan.kind !== "UNKNOWN"; result.conversational=plan.kind==="GREETING"; return result; }
     if (plan.kind === "CLARIFY_PERIOD") {result.text="Informe um período válido e o ano: por exemplo, janeiro de 2027 ou de 01/01/2027 a 31/01/2027.";return result;}
     if (plan.kind === "LEARNING") {
@@ -89,8 +90,8 @@ export async function runInternalAssistant(input: {
       client = { id: found[0].id, name: found[0].name };
     }
     if (plan.kind === "HUB") {
-      const data = await run("query_hub", {area:plan.area,client_id:client?.id||"",query:input.prompt,period_start:plan.period?.start||"",period_end:plan.period?.end||""}) as Awaited<ReturnType<typeof queryHub>>;
-      result.text = formatHubResult(data); if(data.href)result.links=[{label:"Abrir "+(data.title||"área"),href:data.href}];return result;
+      const data = await run("query_hub", {area:plan.area,client_id:follow?.clientId??client?.id??"",query,period_start:plan.period?.start||"",period_end:plan.period?.end||""}) as Awaited<ReturnType<typeof queryHub>>;
+      result.text = formatHubResult(data,query); if(data.href)result.links=[{label:"Abrir "+(data.title||"área"),href:data.href}];return result;
     }
     if (!client) { result.text = "Informe o nome ou CNPJ do cliente na mensagem para consultar informações ou gerar um relatório."; return result; }
     if(plan.kind === "POSITION") {

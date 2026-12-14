@@ -38,6 +38,7 @@ export function resolveClientMention(prompt:string,clients:AssistantClientIdenti
  if(candidates.length===1)return {kind:"resolved",client:candidates[0].client};
  if(candidates.length>1)return {kind:"ambiguous",candidates:candidates.map(r=>r.client).slice(0,6)};
  const bankFollowUp=/\b(?:bradesco|itau|santander|inter|nubank|sicoob|sicredi|cora|btg|caixa|brb)\b/.test(normalized)&&!explicit;
+ if(current&&/\b(?:deste|desse|este|esse|aquele) cliente\b/.test(normalized))return {kind:"resolved",client:current};
  if(bankFollowUp&&!inferred&&current)return {kind:"resolved",client:current};
  if(!explicit&&!inferred&&current&&/^(?:e |desse |deste |dessa |desta |nesse |neste |nessa |nesta |agora |tambem |qual |quanto |quais |como |me |busque |procure |consulte )/.test(normalized)&&!/\b(?:da|do|de)\s+(?:cliente\s+)?[a-z][a-z0-9]*\s*$/.test(normalized))return {kind:"resolved",client:current};
  // Unknown names after "da/do" must not silently reuse yesterday's client.

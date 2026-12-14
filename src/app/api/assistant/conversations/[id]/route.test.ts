@@ -1,3 +1,4 @@
+vi.mock("@/modules/assistant/history",()=>({assistantIsDeleted:vi.fn(async()=>false),deletedAssistantIds:vi.fn(async()=>[])}));
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ member: vi.fn(), client: vi.fn(), conversation: vi.fn(), permissions: vi.fn() }));
 vi.mock("@/modules/permissions/permissions", () => ({ getRolePermissions: mocks.permissions }));

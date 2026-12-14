@@ -16,3 +16,17 @@ export function notionFollowUp(prompt:string,history:Array<{role:string;metadata
  const meta=previous?.metadata as {toolEvents?:Array<{name?:string;arguments?:{client_id?:string};ok?:boolean}>}|undefined;
  return meta?.toolEvents?.some(t=>t.name==="get_client_notion_access"&&t.ok!==false&&t.arguments?.client_id===clientId)?prompt+" — consultar no Notion":prompt;
 }
+
+export function hubFollowUp(prompt:string,history:Array<{role:string;metadata?:unknown}>,clientId?:string|null){
+ const text=internalText(prompt);
+ if(!/\b(?:essas?|esses?|estas?|estes?|delas?|deles?|as mesmas|os mesmos)\b/.test(text)||!/\b(?:quais|liste|listar|mostre|detalhe|quem|ver)\b/.test(text))return null;
+ if(/\b(?:hoje|ontem|amanha|mes|semana|janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b|\d{2}\//.test(text))return null;
+ const previous=[...history].reverse().find(m=>m.role==="ASSISTANT");
+ const meta=previous?.metadata as {toolEvents?:Array<{name?:string;arguments?:Record<string,unknown>;ok?:boolean}>}|undefined;
+ const tool=[...(meta?.toolEvents||[])].reverse().find(t=>t.name==="query_hub"&&t.ok!==false);
+ const args=tool?.arguments;
+ if(!args||typeof args.area!=="string"||!["tasks","daily","email","whatsapp","obligations","onboarding","audit","people","calendar","imports","notices","mapping","history","connections","reports","campaigns","support"].includes(args.area))return null;
+ if(args.client_id&&args.client_id!==clientId)return null;
+ return {area:args.area as import("./capabilities").HubArea,clientId:typeof args.client_id==="string"?args.client_id:"",query:String(args.query||"")+" — "+prompt,
+ period:typeof args.period_start==="string"&&args.period_start&&typeof args.period_end==="string"&&args.period_end?{start:args.period_start,end:args.period_end}:undefined};
+}

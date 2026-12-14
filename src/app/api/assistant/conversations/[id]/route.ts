@@ -1,3 +1,4 @@
+import {assistantIsDeleted} from "@/modules/assistant/history";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { findAssistantClient, getAssistantMember, listAssistantClients } from "@/modules/assistant/auth";
@@ -27,7 +28,8 @@ export async function GET(_request: Request, context: Context) {
       },
     },
   });
-  if (!conversation) return NextResponse.json({ error: "Conversa não encontrada." }, { status: 404 });
+  const deleted=conversation?await assistantIsDeleted(member.organizationId,member.userId,id):false;
+  if (!conversation||deleted&&member.role!=="MASTER") return NextResponse.json({ error: "Conversa não encontrada." }, { status: 404 });
   if(historyScopeChanged(conversation.messages,assistantAccessScope(member)))return NextResponse.json({error:"O acesso desta conversa foi alterado. Inicie uma nova conversa."},{status:403});
   const scopeIds=historyScopeClientIds(conversation.messages);
   if(scopeIds.length){const available=new Set((await listAssistantClients(member)).map(c=>c.id));if(scopeIds.some(id=>!available.has(id)))return NextResponse.json({error:"Há clientes de uma consulta anterior fora da carteira atual. Inicie uma nova conversa."},{status:403});}
@@ -39,6 +41,7 @@ export async function GET(_request: Request, context: Context) {
     if (!await findAssistantClient(member, clientId)) return NextResponse.json({ error: "Um cliente desta conversa não está mais disponível para seu usuário." }, { status: 403 });
   }
   return NextResponse.json({ conversation: { ...conversation,
+    status:deleted?"TRASH":conversation.status,
     messages: conversation.messages.map((message) => ({ ...message, metadata: publicHistoryMetadata(message.metadata) })) } });
 }
 
@@ -51,8 +54,8 @@ export async function PATCH(request: Request, context: Context) {
     select: { id: true },
   });
   if (!current) return NextResponse.json({ error: "Conversa não encontrada." }, { status: 404 });
-  const body = await request.json().catch(() => ({})) as { clientId?: unknown; title?: unknown; archive?: unknown };
-  const data: { clientId?: string | null; title?: string; status?: "ARCHIVED" } = {};
+  const body = await request.json().catch(() => ({})) as { clientId?: unknown; title?: unknown; archive?: unknown; status?:unknown; restore?:unknown };
+  const data: { clientId?: string | null; title?: string; status?: "ARCHIVED"|"ACTIVE" } = {};
   if (body.clientId === null || body.clientId === "") data.clientId = null;
   if (typeof body.clientId === "string" && body.clientId) {
     if (!await findAssistantClient(member, body.clientId)) {
@@ -61,7 +64,26 @@ export async function PATCH(request: Request, context: Context) {
     data.clientId = body.clientId;
   }
   if (typeof body.title === "string" && body.title.trim()) data.title = body.title.trim().slice(0, 100);
-  if (body.archive === true) data.status = "ARCHIVED";
+  if(await assistantIsDeleted(member.organizationId,member.userId,id)){
+    if(member.role!=="MASTER"||body.restore!==true)return NextResponse.json({error:"Esta conversa está excluída."},{status:409});
+    await prisma.$executeRaw`DELETE FROM "AssistantHistoryTrash" WHERE "conversationId"=${id} AND "organizationId"=${member.organizationId} AND "ownerId"=${member.userId}`;
+    data.status="ARCHIVED";
+  }
+  if (body.archive === true||body.status==="ARCHIVED") data.status = "ARCHIVED";
+  if(body.status==="ACTIVE"&&body.restore!==true)data.status="ACTIVE";
   const conversation = await prisma.assistantConversation.update({ where: { id }, data });
   return NextResponse.json({ conversation });
+}
+
+export async function DELETE(_request:Request,context:Context){
+ const member=await getAssistantMember();if(!member)return NextResponse.json({error:"Sessão inválida."},{status:401});
+ if(member.role!=="MASTER")return NextResponse.json({error:"Somente o Master pode excluir o histórico."},{status:403});
+ const {id}=await context.params;
+ const conversation=await prisma.assistantConversation.findFirst({where:{id,organizationId:member.organizationId,userId:member.userId},select:{id:true}});
+ if(!conversation)return NextResponse.json({error:"Conversa não encontrada."},{status:404});
+ await prisma.$transaction(async tx=>{
+  await tx.assistantConversation.updateMany({where:{id,organizationId:member.organizationId,userId:member.userId},data:{status:"ARCHIVED"}});
+  await tx.$executeRaw`INSERT INTO "AssistantHistoryTrash" ("conversationId","organizationId","ownerId","deletedById") VALUES (${id},${member.organizationId},${member.userId},${member.userId}) ON CONFLICT ("conversationId") DO NOTHING`;
+ });
+ return NextResponse.json({deleted:true,recoverable:true});
 }

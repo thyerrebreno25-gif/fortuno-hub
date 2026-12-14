@@ -1,4 +1,5 @@
 "use client";
+import {AssistantMessageContent} from "./message-content";
 import {assistantSuggestions,ASSISTANT_AREAS} from "./capabilities";
 import {resolveClientMention} from "./client-resolution";
 import {assistantFileIntent,explicitReaderIntent,type ReaderIntent} from "./file-intent";
@@ -18,6 +19,7 @@ import {
   Paper,
   ScrollArea,
   Select,
+  SegmentedControl,
   Stack,
   Text,
   Textarea,
@@ -53,6 +55,7 @@ type ClientOption = {
 };
 
 type ConversationSummary = {
+  status?:"ACTIVE"|"ARCHIVED"|"TRASH";
   id: string;
   title: string;
   clientId: string | null;
@@ -72,6 +75,7 @@ type Message = {
 };
 
 type Conversation = {
+  status?:"ACTIVE"|"ARCHIVED"|"TRASH";
   id: string;
   title: string;
   clientId: string | null;
@@ -83,7 +87,7 @@ type Bootstrap = {
   configured: boolean;
   model:string;dailyAiLimit:number;
   canLearnCategories: boolean;
-  currentUser: { name: string; role: string };
+  currentUser: { id:string;name: string; role: string };
   clients: ClientOption[];
   conversations: ConversationSummary[];
 };
@@ -107,7 +111,9 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState("");
   const [files, setFiles] = useState<File[]>([]);
-  const [useExternalAI, setUseExternalAI] = useState(false);
+  const [aiMode,setAiMode]=useState<"AUTO"|"AI"|"INTERNAL">("AUTO");
+  const useExternalAI=aiMode!=="INTERNAL";
+  const [conversationView,setConversationView]=useState("ACTIVE");
   const [contextOpened,setContextOpened]=useState(false);
   const [historyOpened,setHistoryOpened]=useState(false);
   const [readerHints,setReaderHints]=useState<Record<string,Record<string,ReaderIntent>> >({});
@@ -132,7 +138,8 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
         ? { name: bootstrap?.clients.find((client) => client.id === clientId)?.name || "Cliente" }
         : null,
     };
-    setConversations((current) => [created, ...current]);
+    setConversationView("ACTIVE");
+    setConversations((current) => [created, ...current.filter(c=>c.status!=="ARCHIVED"&&c.status!=="TRASH")]);
     await loadConversation(created.id);
   }, [bootstrap?.clients, loadConversation]);
 
@@ -143,7 +150,8 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
         const data = await readPayload(await fetch("/api/assistant/bootstrap", { cache: "no-store" })) as Bootstrap;
         if (!active) return;
         setBootstrap(data);
-        setUseExternalAI(data.configured);
+        let saved="AUTO";try{saved=localStorage.getItem("fortuno.assistant.mode."+data.currentUser.id)||"AUTO";}catch{}
+        setAiMode(data.configured&&["AUTO","AI","INTERNAL"].includes(saved)?saved as "AUTO"|"AI"|"INTERNAL":"INTERNAL");
         setConversations(data.conversations);
         if (data.conversations[0]) {
           await loadConversation(data.conversations[0].id);
@@ -175,8 +183,16 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
     [bootstrap?.clients, conversation?.clientId],
   );
 
+  const closed=conversation?.status==="ARCHIVED"||conversation?.status==="TRASH";
+  const master=bootstrap?.currentUser.role==="MASTER";
+  const historyOptions=[{value:"ACTIVE",label:"Em aberto"},{value:"ARCHIVED",label:"Finalizadas"},...(master?[{value:"TRASH",label:"Excluídas"}]:[])];
+  function chooseMode(mode:"AUTO"|"AI"|"INTERNAL"){setAiMode(mode);try{localStorage.setItem("fortuno.assistant.mode."+bootstrap?.currentUser.id,mode);}catch{}}
+  async function loadView(status:string){setConversationView(status);try{const payload=await readPayload(await fetch("/api/assistant/conversations?status="+status,{cache:"no-store"}));setConversations(payload.conversations);}catch(error){notifications.show({color:"red",message:error instanceof Error?error.message:"Não foi possível carregar o histórico."});}}
+  async function reopenConversation(restore=false){if(!conversation)return;try{await readPayload(await fetch("/api/assistant/conversations/"+conversation.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(restore?{restore:true}:{status:"ACTIVE"})}));await loadConversation(conversation.id);await loadView(restore?"ARCHIVED":"ACTIVE");}catch(error){notifications.show({color:"red",message:error instanceof Error?error.message:"Não foi possível reabrir."});}}
+  async function deleteHistory(){if(!conversation||!master||!window.confirm("Excluir este histórico? Ele ficará em Excluídas e poderá ser restaurado pelo Master."))return;try{await readPayload(await fetch("/api/assistant/conversations/"+conversation.id,{method:"DELETE"}));setConversation(null);await loadView(conversationView);}catch(error){notifications.show({color:"red",message:error instanceof Error?error.message:"Não foi possível excluir."});}}
+
   async function changeClient(clientId: string | null) {
-    if (!conversation || sending) return;
+    if (!conversation || sending||closed) return;
     try {
       await readPayload(await fetch(`/api/assistant/conversations/${conversation.id}`, {
         method: "PATCH",
@@ -194,26 +210,26 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
 
   async function archiveConversation() {
     if (!conversation || sending) return;
+    if(!window.confirm("Finalizar esta conversa com a assistente? O histórico será preservado."))return;
     try {
       await readPayload(await fetch(`/api/assistant/conversations/${conversation.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ archive: true }),
       }));
-      const remaining = conversations.filter((item) => item.id !== conversation.id);
-      setConversations(remaining);
-      if (remaining[0]) await loadConversation(remaining[0].id);
-      else await createConversation(null);
+      await loadConversation(conversation.id);
+      await loadView("ACTIVE");
+      notifications.show({color:"green",message:"Conversa finalizada. O histórico está em Finalizadas."});
     } catch (error) {
       notifications.show({ color: "red", title: "Conversa não arquivada", message: error instanceof Error ? error.message : "Tente novamente." });
     }
   }
 
   async function sendMessage(text = message,formatMessageId?:string) {
-    if (!conversation || sending || (!text.trim() && files.length === 0)) return;
+    if (!conversation || sending || closed || (!text.trim() && files.length === 0)) return;
     const form = new FormData();
     form.append("message", text.trim());
-    form.append("mode", useExternalAI ? "AUTO" : "INTERNAL");
+    form.append("mode",aiMode);
     if(formatMessageId)form.append("formatMessageId",formatMessageId);
     if(!formatMessageId){
       if(files.some(file=>file.size>15*1024*1024)){notifications.show({color:"red",message:"Cada arquivo deve ter até 15 MB."});return;}
@@ -267,6 +283,7 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
             </ActionIcon>
           </Tooltip>
         </Group>
+        <SegmentedControl size="xs" fullWidth mb="sm" value={conversationView} onChange={value=>void loadView(value)} data={historyOptions} disabled={sending}/>
         <ScrollArea className={styles.historyScroll}>
           <Stack gap={6}>
             {conversations.map((item) => (
@@ -284,21 +301,24 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
           <Group justify="space-between" wrap="nowrap">
             <Tooltip label="O cliente é identificado pela mensagem. Clique para ajustar o contexto."><Button size="compact-xs" variant="subtle" color="gray" leftSection={<IconBuilding size={15}/>} onClick={()=>setContextOpened(v=>!v)} className={styles.contextButton}>{selectedClient?.name||"Cliente automático"}</Button></Tooltip>
             <Group gap={4} wrap="nowrap">
-              {embedded&&<ActionIcon variant="subtle" color="gray" aria-label="Histórico de conversas" onClick={()=>setHistoryOpened(v=>!v)}><IconHistory size={18}/></ActionIcon>}
+              {conversation&&<Button variant="subtle" size="compact-xs" disabled={sending} onClick={()=>closed?void reopenConversation(conversation.status==="TRASH"):void archiveConversation()}>{closed?conversation.status==="TRASH"?"Restaurar":"Reabrir":"Finalizar conversa"}</Button>}
+              {<ActionIcon className={styles.compactHistoryToggle} variant="subtle" color="gray" aria-label="Histórico de conversas" onClick={()=>setHistoryOpened(v=>!v)}><IconHistory size={18}/></ActionIcon>}
               {embedded&&<ActionIcon variant="subtle" aria-label="Nova conversa" disabled={sending} onClick={()=>void createConversation(null)}><IconMessageCirclePlus size={18}/></ActionIcon>}
               <Menu position="bottom-end"><Menu.Target><ActionIcon variant="subtle" color="gray" aria-label="Opções da assistente"><IconSettings size={18}/></ActionIcon></Menu.Target><Menu.Dropdown>
                 <Menu.Label>{bootstrap?.configured?"OpenAI configurada · até "+bootstrap.dailyAiLimit+" perguntas IA/dia":"OpenAI não configurada"}</Menu.Label>
-                <Menu.Item disabled={!bootstrap?.configured||sending} onClick={()=>setUseExternalAI(true)}>Automático {useExternalAI?"✓":""}</Menu.Item>
-                <Menu.Item disabled={sending} onClick={()=>setUseExternalAI(false)}>Somente base interna {!useExternalAI?"✓":""}</Menu.Item>
+                <Menu.Item disabled={!bootstrap?.configured||sending} onClick={()=>chooseMode("AUTO")}>Mesclado · base + IA {aiMode==="AUTO"?"✓":""}</Menu.Item>
+                <Menu.Item disabled={!bootstrap?.configured||sending} onClick={()=>chooseMode("AI")}>Somente IA {aiMode==="AI"?"✓":""}</Menu.Item>
+                <Menu.Item disabled={sending||closed} onClick={()=>chooseMode("INTERNAL")}>Somente base interna {aiMode==="INTERNAL"?"✓":""}</Menu.Item>
                 {["MASTER","ADMIN"].includes(bootstrap?.currentUser.role||"")&&<Menu.Item onClick={()=>void (async()=>{try{const result=await readPayload(await fetch("/api/assistant/connection",{method:"POST"}));notifications.show({color:"green",title:"OpenAI",message:result.message});}catch(error){notifications.show({color:"red",title:"OpenAI",message:error instanceof Error?error.message:"Falha ao verificar a conexão."});}})()}>Verificar conexão OpenAI</Menu.Item>}
-                <Menu.Divider/><Menu.Item disabled={sending} leftSection={<IconArchive size={16}/>} onClick={()=>void archiveConversation()}>Arquivar conversa</Menu.Item>
+                <Menu.Divider/>{!closed&&<Menu.Item disabled={sending||closed} leftSection={<IconArchive size={16}/>} onClick={()=>void archiveConversation()}>Finalizar conversa</Menu.Item>}{closed&&<Menu.Item onClick={()=>void reopenConversation(conversation?.status==="TRASH")}>{conversation?.status==="TRASH"?"Restaurar histórico":"Reabrir conversa"}</Menu.Item>}{master&&conversation&&conversation.status!=="TRASH"&&<Menu.Item color="red" disabled={sending} onClick={()=>void deleteHistory()}>Excluir histórico</Menu.Item>}
               </Menu.Dropdown></Menu>
             </Group>
           </Group>
-          <Collapse expanded={contextOpened}><Select mt="xs" searchable clearable aria-label="Ajustar cliente da conversa" placeholder="Opcional: escolher outro cliente" value={conversation?.clientId||null} onChange={value=>void changeClient(value)} data={(bootstrap?.clients||[]).map(c=>({value:c.id,label:c.name}))} disabled={sending}/></Collapse>
-          {embedded&&<Collapse expanded={historyOpened}><Select mt="xs" aria-label="Histórico da assistente" placeholder="Escolha uma conversa" value={conversation?.id||null} onChange={id=>{if(id){void loadConversation(id);setHistoryOpened(false);}}} data={conversations.map(c=>({value:c.id,label:c.title}))} disabled={sending}/></Collapse>}
+          <Collapse expanded={contextOpened}><Select mt="xs" searchable clearable aria-label="Ajustar cliente da conversa" placeholder="Opcional: escolher outro cliente" value={conversation?.clientId||null} onChange={value=>void changeClient(value)} data={(bootstrap?.clients||[]).map(c=>({value:c.id,label:c.name}))} disabled={sending||closed}/></Collapse>
+          {<Collapse expanded={historyOpened}><SegmentedControl size="xs" fullWidth mt="xs" value={conversationView} data={historyOptions} disabled={sending} onChange={value=>void loadView(value)}/><Select mt="xs" aria-label="Histórico da assistente" placeholder="Escolha uma conversa" value={conversation?.id||null} onChange={id=>{if(id){void loadConversation(id);setHistoryOpened(false);}}} data={conversations.map(c=>({value:c.id,label:c.title}))} disabled={sending}/></Collapse>}
         </header>
 
+        {closed&&<Text size="xs" c="dimmed" p="xs">{conversation?.status==="TRASH"?"Histórico excluído. Somente o Master pode restaurar.":"Conversa finalizada. Reabra para continuar ou inicie uma nova conversa."}</Text>}
         <ScrollArea viewportRef={viewport} className={styles.messages}>
           {!conversation?.messages.length ? (
             <div className={styles.empty}>
@@ -312,10 +332,10 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
                 <div key={item.id} className={`${styles.messageRow} ${item.role === "USER" ? styles.messageRowUser : ""}`}>
                   {item.role === "ASSISTANT" && <ThemeIcon size={34} radius="xl" variant="light"><IconBrain size={19} /></ThemeIcon>}
                   <Paper className={`${styles.bubble} ${item.role === "USER" ? styles.userBubble : styles.assistantBubble}`} radius="lg" p="md">
-                    <Text className={styles.messageText}>{item.content}</Text>
+                    {item.role==="ASSISTANT"?<AssistantMessageContent text={item.content}/>:<Text className={styles.messageText}>{item.content}</Text>}
                     {item.metadata?.executionMode === "INTERNAL" && !item.metadata.conversational && <Badge size="xs" variant="light" mt="sm">Consulta direta</Badge>}
                     {item.metadata?.internalLinks && <Group gap="xs" mt="sm">{item.metadata.internalLinks.filter((link) => [...ASSISTANT_AREAS.map(area=>area.path),"/gestao","/extratos","/adquirentes"].includes(link.href) || safeNotionUrl(link.href)).map((link) => <Button key={link.href} component="a" href={link.href} target={safeNotionUrl(link.href) ? "_blank" : undefined} rel="noreferrer" size="xs" variant="light">{link.label}</Button>)}</Group>}
-                    {item.role==="ASSISTANT"&&item.metadata?.executionMode==="INTERNAL"&&!item.metadata.conversational&&!item.metadata.toolEvents?.some(event=>event.name==="get_client_notion_access")&&bootstrap?.configured&&useExternalAI&&<Button size="compact-xs" variant="subtle" mt="xs" disabled={sending} leftSection={<IconSparkles size={13}/>} onClick={()=>void sendMessage("Elabore a apresentação da resposta consultada, preservando todos os dados.",item.id)}>Elaborar com IA</Button>}
+                    {item.role==="ASSISTANT"&&item.metadata?.executionMode==="INTERNAL"&&!item.metadata.conversational&&!item.metadata.toolEvents?.some(event=>event.name==="get_client_notion_access")&&bootstrap?.configured&&useExternalAI&&<Button size="compact-xs" variant="subtle" mt="xs" disabled={sending||closed} leftSection={<IconSparkles size={13}/>} onClick={()=>void sendMessage("Elabore a apresentação da resposta consultada, preservando todos os dados.",item.id)}>Elaborar com IA</Button>}
                     {item.role==="USER"&&sentFiles[item.id]?.map((file,index)=>{const intent=readerHints[item.id]?.[file.name]||assistantFileIntent(file.name,item.content);return intent?<Button key={index} size="xs" variant="light" mt="xs" onClick={()=>void openReader(file,item.content,intent)}>Abrir em {intent.label}</Button>:null;})}
                     {item.metadata?.reportTitle && <Button size="xs" variant="light" mt="sm" leftSection={<IconFileAnalytics size={15} />} onClick={() => {
                       const url = URL.createObjectURL(new Blob([item.content], { type: "text/plain;charset=utf-8" }));
@@ -344,7 +364,7 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
         </ScrollArea>
 
         <footer className={styles.composerArea}>
-          {!sending&&<div className={styles.suggestions} aria-label="Sugestões de perguntas">{assistantSuggestions(message).map(question=><button key={question} type="button" onClick={()=>{const resolution=resolveClientMention(message,bootstrap?.clients||[],selectedClient);setMessage(question+(resolution.kind==="resolved"?" Cliente: "+resolution.client.name+".":""));}}>{question}</button>)}</div>}
+          {!sending&&!closed&&<div className={styles.suggestions} aria-label="Sugestões de perguntas">{assistantSuggestions(message).map(question=><button key={question} type="button" onClick={()=>{const resolution=resolveClientMention(message,bootstrap?.clients||[],selectedClient);setMessage(question+(resolution.kind==="resolved"?" Cliente: "+resolution.client.name+".":""));}}>{question}</button>)}</div>}
           {files.length > 0 && (
             <Group gap={8} mb="xs">
               {files.map((file, index) => (
@@ -355,7 +375,7 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
           )}
           <div className={styles.composer}>
             <FileButton multiple onChange={(selected) => setFiles((current) => [...current, ...selected].slice(0, 5))} accept=".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.xls,.csv,.ofx,.xml">
-              {(props) => <Tooltip label="Anexar até 5 arquivos"><ActionIcon {...props} size="lg" variant="subtle" aria-label="Anexar arquivos"><IconPaperclip size={21} /></ActionIcon></Tooltip>}
+              {(props) => <Tooltip label="Anexar até 5 arquivos"><ActionIcon {...props} disabled={sending||closed} size="lg" variant="subtle" aria-label="Anexar arquivos"><IconPaperclip size={21} /></ActionIcon></Tooltip>}
             </FileButton>
             <Textarea
               autosize
@@ -371,12 +391,12 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
                   void sendMessage();
                 }
               }}
-              disabled={sending}
+              disabled={sending||closed}
               className={styles.textarea}
             />
-            <Button className={styles.sendButton} px="sm" disabled={sending || (!message.trim() && files.length === 0)} loading={sending} onClick={() => void sendMessage()} aria-label="Enviar mensagem"><IconSend size={19} /></Button>
+            <Button className={styles.sendButton} px="sm" disabled={sending || closed || (!message.trim() && files.length === 0)} loading={sending} onClick={() => void sendMessage()} aria-label="Enviar mensagem"><IconSend size={19} /></Button>
           </div>
-          <Text size="xs" c="dimmed" ta="center" mt={8}>{useExternalAI ? "Automático · consultas diretas primeiro" : "Base interna · sem consumo de IA"}</Text>
+          <Text size="xs" c="dimmed" ta="center" mt={8}>{aiMode === "AI" ? "Somente IA · interpretação e respostas organizadas" : aiMode === "AUTO" ? "Mesclado · base interna + IA" : "Somente base interna · sem consumo de IA"}</Text>
         </footer>
       </section>
     </div>

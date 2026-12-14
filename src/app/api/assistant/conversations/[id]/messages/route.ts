@@ -1,3 +1,5 @@
+import {assistantExecution,type AssistantMode} from "@/modules/assistant/execution";
+import {assistantIsDeleted} from "@/modules/assistant/history";
 import {aiProviderPolicy} from "@/modules/api-usage/server";
 import {parseLocalAssistantFiles} from "@/modules/assistant/local-files";
 import { resolveClientMention,resolveClientClarification,pendingClientClarification } from "@/modules/assistant/client-resolution";
@@ -51,7 +53,7 @@ export async function POST(request: Request, context: Context) {
       },
     },
   });
-  if (!conversation) return NextResponse.json({ error: "Conversa não encontrada." }, { status: 404 });
+  if (!conversation||await assistantIsDeleted(member.organizationId,member.userId,id)) return NextResponse.json({ error: "Conversa não encontrada." }, { status: 404 });
   const history = [...conversation.messages].reverse();
   if(historyScopeChanged(history,assistantAccessScope(member)))return NextResponse.json({error:"O acesso desta conversa foi alterado. Inicie uma nova conversa."},{status:403});
   const scopeIds=historyScopeClientIds(history);
@@ -145,7 +147,7 @@ export async function POST(request: Request, context: Context) {
     if(clarification&&!formatSource){
       internalResult={text:clarification,handled:true,toolEvents:[],consultedClientIds:[],links:[]};
     }else if(!formatSource){
-      internalResult=await runInternalAssistant({context:{member,conversationId:conversation.id},prompt:intentPrompt,client:resolvedClient,clientResolved:true,files:inspected,ticketCodes,history});
+      internalResult=assistantExecution((apiKey?mode:"INTERNAL") as AssistantMode,intentPrompt,history,resolvedClient?.id,inspected.length>0)==="AI"?{text:"Você pode reformular a pergunta ou usar a base interna enquanto a IA estiver indisponível.",handled:false,toolEvents:[],consultedClientIds:[],links:[]}:await runInternalAssistant({context:{member,conversationId:conversation.id},prompt:intentPrompt,client:resolvedClient,clientResolved:true,files:inspected,ticketCodes,history});
     }
     if(formatSource&&apiKey){
       await reserveAssistantAI(member,userMessage.id,resolvedClient?.id||null);

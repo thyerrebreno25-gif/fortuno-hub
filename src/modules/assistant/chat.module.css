@@ -186,3 +186,7 @@
 .suggestions{flex-wrap:wrap;overflow:visible;}
 .suggestions button{white-space:normal;text-align:left;max-width:100%;font-size:11px;padding:5px 9px;}
 .embedded .suggestions button{max-width:100%;}
+
+.compactHistoryToggle{display:none;}
+.embedded .compactHistoryToggle{display:inline-flex;}
+@media(max-width:48em){.compactHistoryToggle{display:inline-flex;}}
