@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {resolveClientMention} from "./client-resolution";
+import {resolveClientMention,resolveClientClarification,pendingClientClarification} from "./client-resolution";
 import {assistantSuggestions,ASSISTANT_AREAS} from "./capabilities";
 import {MODULE_CODES} from "@/modules/permissions/catalog";
 import {planAssistantRequest} from "./request-plan";
@@ -57,4 +57,19 @@ describe("nomes fantasia sem confusão com a palavra conta",()=>{
  it("pede unidade quando o nome fantasia é compartilhado",()=>expect(resolveClientMention("Jadlog",aliases.concat({id:"jad2",name:"PL SERVICOS - 03",serviceAliases:"Jadlog"}))).toMatchObject({kind:"ambiguous"}));
  it("continua o mesmo cliente para uma pergunta sobre outro banco",()=>expect(resolveClientMention("E o acesso do Itaú?",aliases,aliases[1])).toMatchObject({kind:"resolved",client:{id:"jad"}}));
  it("não troca conversa genérica por consulta de suporte",()=>expect(planAssistantRequest("Teste técnico: organize em três passos uma rotina genérica para conferir documentos antes de iniciar uma atividade.").kind).not.toBe("HUB"));
+});
+
+describe("continuação depois de escolher a unidade",()=>{
+ it.each(["22","a 22","é a 22","unidade 22","PL SERVICOS - 22"])("aceita %s sem obrigar a repetir a pergunta",prompt=>{
+  expect(resolveClientClarification(prompt,clients.filter(c=>c.id.startsWith("p")))).toMatchObject({kind:"resolved",client:{id:"p1"}});
+ });
+ it("não transforma uma pergunta nova em resposta de confirmação",()=>{
+  expect(resolveClientClarification("Qual o saldo da LAZU?",clients)).toBeNull();
+  expect(resolveClientClarification("03",clients.filter(c=>c.id==="p1"))).toBeNull();
+ });
+ it("retoma somente a última confirmação pendente",()=>{
+  const pending={role:"ASSISTANT",metadata:{clientClarification:{prompt:"qual o acesso Bradesco da Jadlog no Notion?",candidateIds:["p1","p2"]}}};
+  expect(pendingClientClarification([pending])?.prompt).toContain("Bradesco");
+  expect(pendingClientClarification([pending,{role:"ASSISTANT",metadata:{}}])).toBeNull();
+ });
 });

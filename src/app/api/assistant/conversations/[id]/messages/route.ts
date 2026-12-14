@@ -1,6 +1,6 @@
 import {aiProviderPolicy} from "@/modules/api-usage/server";
 import {parseLocalAssistantFiles} from "@/modules/assistant/local-files";
-import { resolveClientMention } from "@/modules/assistant/client-resolution";
+import { resolveClientMention,resolveClientClarification,pendingClientClarification } from "@/modules/assistant/client-resolution";
 import { reserveAssistantAI } from "@/modules/assistant/ai-budget";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
@@ -84,7 +84,10 @@ export async function POST(request: Request, context: Context) {
 
   const clients=await listAssistantClients(member);
   if(clients.length>2000)return NextResponse.json({error:"A carteira excede o limite da Assistente. Refine pelo cadastro."},{status:422});
-  const resolution=resolveClientMention(prompt,clients,conversation.client);
+  const pending=pendingClientClarification(history);
+  const chosen=pending?resolveClientClarification(prompt,clients.filter(c=>pending.candidateIds.includes(c.id))):null;
+  const resolution=chosen||resolveClientMention(prompt,clients,conversation.client);
+  const intentPrompt=chosen&&pending?pending.prompt:prompt;
   const resolvedClient=resolution.kind==="resolved"?resolution.client:null;
   const clarification=resolution.kind==="ambiguous"?"Encontrei mais de um cliente: "+resolution.candidates.map(c=>c.name).join("; ")+". Informe o nome completo ou CNPJ para escolher corretamente.":resolution.kind==="none"&&resolution.explicit?"Não localizei esse cliente dentro do seu acesso. Informe o nome completo ou CNPJ.":null;
   // Automático prioriza a base. Arquivos reconhecidos nunca são enviados à OpenAI.
@@ -142,7 +145,7 @@ export async function POST(request: Request, context: Context) {
     if(clarification&&!formatSource){
       internalResult={text:clarification,handled:true,toolEvents:[],consultedClientIds:[],links:[]};
     }else if(!formatSource){
-      internalResult=await runInternalAssistant({context:{member,conversationId:conversation.id},prompt,client:resolvedClient,clientResolved:true,files:inspected,ticketCodes,history});
+      internalResult=await runInternalAssistant({context:{member,conversationId:conversation.id},prompt:intentPrompt,client:resolvedClient,clientResolved:true,files:inspected,ticketCodes,history});
     }
     if(formatSource&&apiKey){
       await reserveAssistantAI(member,userMessage.id,resolvedClient?.id||null);
@@ -160,7 +163,7 @@ export async function POST(request: Request, context: Context) {
       for(let index=0;index<files.length;index++){
         if(!inspected[index].readerIntent&&inspected[index].analysis?.supported!==true)inspected[index].openAiFileId=await uploadAssistantFileToOpenAI(files[index],apiKey,{organizationId:member.organizationId,userId:member.userId,feature:"ASSISTANT_FILES"});
       }
-      const result=await runFortunoAssistant({context:{member,conversationId:conversation.id},prompt,client:resolvedClient,files:inspected,history:historyUsesNotion(history)?[]:history});
+      const result=await runFortunoAssistant({context:{member,conversationId:conversation.id},prompt:intentPrompt,client:resolvedClient,files:inspected,history:historyUsesNotion(history)?[]:history});
       reply=result.text;responseId=result.responseId;toolEvents=result.toolEvents;openAiUsage=result.usage;consultedClientIds=result.consultedClientIds;internalResult=undefined;
     }
   } catch (error) {
@@ -184,6 +187,7 @@ export async function POST(request: Request, context: Context) {
           ...(toolEvents.some(event=>event.name==="query_hub"&&!event.arguments.client_id)?{scopeClientIds:clients.map(c=>c.id)}:{}), contextClientId: resolvedClient?.id||null,
           consultedClientIds, executionMode: responseId ? "AI" : "INTERNAL",
           ...(internalResult?.conversational?{conversational:true}:{}),
+          ...(resolution.kind==="ambiguous"?{clientClarification:{prompt:intentPrompt,candidateIds:resolution.candidates.map(c=>c.id)}}:{}),
           ...(internalResult ? { internalLinks: internalResult.links, ...(internalResult.reportTitle ? { reportTitle: internalResult.reportTitle } : {}) } : {}),
           fileRoutes:toolEvents.filter(event=>event.name==="prepare_file_reader"&&event.ok).map(event=>event.arguments),
           ...(openAiUsage ? { openAiUsage, centralUsageTracked:true } : {}), ...(openAiError ? { openAiError } : {}) }),

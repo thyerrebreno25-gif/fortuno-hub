@@ -43,3 +43,21 @@ export function resolveClientMention(prompt:string,clients:AssistantClientIdenti
  // Unknown names after "da/do" must not silently reuse yesterday's client.
  return {kind:"none",explicit:explicit||Boolean(inferred)||Boolean(current&&/\b(?:da|do|de)\s+[a-z][a-z0-9]*\s*$/.test(normalized))};
 }
+
+export function resolveClientClarification(prompt:string,candidates:AssistantClientIdentity[]):ClientResolution|null{
+ const text=internalText(prompt);
+ if(text.length>120||/\b(?:qual|quais|quanto|busque|procure|mostre|saldo|acesso|notion|pagar|receber|tarefa|atividade)\b/.test(text))return null;
+ const number=text.match(/^(?:(?:e|a|o|unidade|essa|esse|numero)\s*)*(\d{1,4})$/)?.[1];
+ if(number){
+  const matches=candidates.filter(c=>new RegExp("\\b0*"+Number(number)+"\\b").test(internalText(c.name)));
+  return matches.length===1?{kind:"resolved",client:matches[0]}:null;
+ }
+ const result=resolveClientMention(prompt,candidates);
+ return result.kind==="resolved"?result:null;
+}
+export function pendingClientClarification(history:Array<{role:string;metadata?:unknown}>){
+ const last=[...history].reverse().find(m=>m.role==="ASSISTANT");
+ const metadata=last?.metadata as {clientClarification?:{prompt?:unknown;candidateIds?:unknown}}|undefined;
+ const pending=metadata?.clientClarification;
+ return typeof pending?.prompt==="string"&&pending.prompt.length<=12000&&Array.isArray(pending.candidateIds)&&pending.candidateIds.length<=6?{prompt:pending.prompt,candidateIds:pending.candidateIds.filter((id):id is string=>typeof id==="string")}:null;
+}
