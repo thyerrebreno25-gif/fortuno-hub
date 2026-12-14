@@ -126,3 +126,22 @@ describe("apresentação opcional de resposta interna",()=>{
   expect(sent.tools).toBeUndefined();expect(remote).toHaveBeenCalledTimes(1);
  });
 });
+
+describe("preservação da resposta na apresentação",()=>{
+ it("envia a resposta inteira, incluindo ressalvas após 600 caracteres",async()=>{
+  const original="Instrução útil. ".repeat(120)+"\nFonte: base interna. Não altera lançamentos.";
+  const remote=vi.fn<typeof fetch>().mockResolvedValue(response({id:"complete",output_text:original,status:"completed"}));vi.stubGlobal("fetch",remote);
+  await formatFortunoAnswer(original,{member,conversationId:"c"});
+  expect(JSON.parse(payload(remote,0).input[0].content)).toEqual({respostaConsultada:original});
+ });
+ it("recusa texto acima do limite antes de gastar tokens, sem enviar um recorte",async()=>{
+  const remote=vi.fn<typeof fetch>();vi.stubGlobal("fetch",remote);
+  await expect(formatFortunoAnswer("x".repeat(14001),{member,conversationId:"c"})).rejects.toThrow("sem cortes");
+  expect(remote).not.toHaveBeenCalled();
+ });
+ it("não mostra um recorte se a geração atingir o limite de saída",async()=>{
+  const remote=vi.fn<typeof fetch>().mockResolvedValue(response({id:"partial",output_text:"Um recorte",status:"incomplete",usage:{input_tokens:100,output_tokens:1200,total_tokens:1300}}));vi.stubGlobal("fetch",remote);
+  await expect(formatFortunoAnswer("Original completo com ressalvas.",{member,conversationId:"c"})).rejects.toThrow("não concluiu");
+  expect(remote).toHaveBeenCalledTimes(1);
+ });
+});
