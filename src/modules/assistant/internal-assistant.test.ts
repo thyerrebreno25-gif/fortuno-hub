@@ -73,3 +73,14 @@ describe("assistente sem OpenAI", () => {
     expect(result.text).toContain("Nenhum lançamento financeiro foi enviado"); expect(execute).not.toHaveBeenCalled();
   });
 });
+
+it("conversa sem consultar módulos ou pedir cliente",async()=>{
+ const result=await runInternalAssistant({...input,client:null,prompt:"Oi, tudo bem?",context:{...context,member:{...context.member,user:{id:"u",name:"Breno Lopes",email:"test@example.test"}}}});
+ expect(result.text).toContain("Oi, Breno!");expect(result.text).not.toContain("OpenAI");
+ expect(result.conversational).toBe(true);expect(execute).not.toHaveBeenCalled();
+});
+it("mantém a consulta ao Notion para outro banco no seguimento",async()=>{
+ execute.mockResolvedValue({sections:[],notices:[],queriedAt:"2026-12-14"});
+ await runInternalAssistant({...input,clientResolved:true,prompt:"E o Itaú?",history:[{role:"ASSISTANT",metadata:{toolEvents:[{name:"get_client_notion_access",arguments:{client_id:"client1"},ok:true}]}}]});
+ expect(execute).toHaveBeenCalledWith(context,"get_client_notion_access",JSON.stringify({client_id:"client1",query:"E o Itaú? — consultar no Notion"}));
+});

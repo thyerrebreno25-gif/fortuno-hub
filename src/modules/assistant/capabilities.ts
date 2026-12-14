@@ -41,6 +41,6 @@ export function findAssistantArea(prompt:string){
  const text=internalText(prompt);
  // Specific areas precede generic activity/client terms.
  const priorities:HubArea[]=["obligations","onboarding","email","whatsapp","audit","daily","calendar","notices","mapping","connections","reports","campaigns","support","people","history","imports","tasks"];
- for(const live of priorities){const a=ASSISTANT_AREAS.find(a=>a.live===live&&a.terms.split(" ").some(t=>new RegExp("\\b"+t+"\\b").test(text)));if(a)return a;}
+ for(const live of priorities){if(live==="support"&&!/\b(?:suporte|chamados? tecnicos?)\b/.test(text))continue;const a=ASSISTANT_AREAS.find(a=>a.live===live&&a.terms.split(" ").some(t=>new RegExp("\\b"+t+"\\b").test(text)));if(a)return a;}
  return undefined;
 }

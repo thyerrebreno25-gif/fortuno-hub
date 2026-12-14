@@ -1,3 +1,4 @@
+import {socialReply} from "./conversation";
 export function internalText(value: string) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9/ -]+/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -53,7 +54,8 @@ export function internalPeriod(prompt: string, now = new Date()): InternalPeriod
 
 export function planInternalRequest(prompt: string, now = new Date()): InternalPlan {
   const text = internalText(prompt);
-  if (/^(?:oi|ola|bom dia|boa tarde|boa noite|obrigad[oa]|valeu|tudo bem)(?: assistente)?$/.test(text)) return { kind: "GREETING" };
+  if (socialReply(prompt)) return { kind: "GREETING" };
+  if (/\b(?:dados bancarios|agencia|chave pix)\b/.test(text)) return {kind:"NOTION",query:prompt};
   if (/\b(?:acessos?|login|logins|senhas?|credenciais|notion)\b/.test(text) && /\b(?:cliente|banco|bancario|notion|itau|bradesco|inter|santander|nubank|sicredi|sicoob|cora|caixa|btg)\b/.test(text)) return { kind: "NOTION", query: prompt };
   if (/\b(?:aprender|aprenda|aprendizado|identifique|identificar)\b.*\bcategor/.test(text)) return { kind: "LEARNING" };
   if (/\b(?:como|explique|explica|funciona|o que e|ajuda|duvida|onde)\b/.test(text)) return { kind: "HELP", query: prompt };

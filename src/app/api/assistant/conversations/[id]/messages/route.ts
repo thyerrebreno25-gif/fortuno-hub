@@ -142,7 +142,7 @@ export async function POST(request: Request, context: Context) {
     if(clarification&&!formatSource){
       internalResult={text:clarification,handled:true,toolEvents:[],consultedClientIds:[],links:[]};
     }else if(!formatSource){
-      internalResult=await runInternalAssistant({context:{member,conversationId:conversation.id},prompt,client:resolvedClient,clientResolved:true,files:inspected,ticketCodes});
+      internalResult=await runInternalAssistant({context:{member,conversationId:conversation.id},prompt,client:resolvedClient,clientResolved:true,files:inspected,ticketCodes,history});
     }
     if(formatSource&&apiKey){
       await reserveAssistantAI(member,userMessage.id,resolvedClient?.id||null);
@@ -183,6 +183,7 @@ export async function POST(request: Request, context: Context) {
         metadata: asJson({ responseId, ticketCodes, toolEvents, accessScope:assistantAccessScope(member),
           ...(toolEvents.some(event=>event.name==="query_hub"&&!event.arguments.client_id)?{scopeClientIds:clients.map(c=>c.id)}:{}), contextClientId: resolvedClient?.id||null,
           consultedClientIds, executionMode: responseId ? "AI" : "INTERNAL",
+          ...(internalResult?.conversational?{conversational:true}:{}),
           ...(internalResult ? { internalLinks: internalResult.links, ...(internalResult.reportTitle ? { reportTitle: internalResult.reportTitle } : {}) } : {}),
           fileRoutes:toolEvents.filter(event=>event.name==="prepare_file_reader"&&event.ok).map(event=>event.arguments),
           ...(openAiUsage ? { openAiUsage, centralUsageTracked:true } : {}), ...(openAiError ? { openAiError } : {}) }),

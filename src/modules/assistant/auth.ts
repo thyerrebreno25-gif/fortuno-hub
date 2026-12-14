@@ -81,10 +81,10 @@ export async function findAssistantClient(
       active: true,
       ...assistantClientAccessWhere(member),
     },
-    select: { id: true, name: true, document: true },
+    select: { id: true, name: true, document: true, serviceAliases: true },
   });
 }
 
 export async function listAssistantClients(member: AssistantMember) {
- return prisma.client.findMany({where:{organizationId:member.organizationId,active:true,...assistantClientAccessWhere(member)},orderBy:{name:"asc"},take:2001,select:{id:true,name:true,document:true}});
+ return prisma.client.findMany({where:{organizationId:member.organizationId,active:true,...assistantClientAccessWhere(member)},orderBy:{name:"asc"},take:2001,select:{id:true,name:true,document:true,serviceAliases:true}});
 }

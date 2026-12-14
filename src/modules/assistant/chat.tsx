@@ -66,7 +66,7 @@ type Message = {
   role: "USER" | "ASSISTANT";
   content: string;
   attachments?: Array<{ name?: string }> | null;
-  metadata?: { categoryLearningPreview?: CategoryHistoryView; executionMode?: "INTERNAL" | "AI";
+  metadata?: { categoryLearningPreview?: CategoryHistoryView; executionMode?: "INTERNAL" | "AI"; conversational?:boolean; toolEvents?:Array<{name:string}>;
     internalLinks?: Array<{ label: string; href: string }>; reportTitle?: string } | null;
   createdAt: string;
 };
@@ -313,9 +313,9 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
                   {item.role === "ASSISTANT" && <ThemeIcon size={34} radius="xl" variant="light"><IconBrain size={19} /></ThemeIcon>}
                   <Paper className={`${styles.bubble} ${item.role === "USER" ? styles.userBubble : styles.assistantBubble}`} radius="lg" p="md">
                     <Text className={styles.messageText}>{item.content}</Text>
-                    {item.metadata?.executionMode === "INTERNAL" && <Badge size="xs" variant="light" mt="sm">Consulta direta</Badge>}
+                    {item.metadata?.executionMode === "INTERNAL" && !item.metadata.conversational && <Badge size="xs" variant="light" mt="sm">Consulta direta</Badge>}
                     {item.metadata?.internalLinks && <Group gap="xs" mt="sm">{item.metadata.internalLinks.filter((link) => [...ASSISTANT_AREAS.map(area=>area.path),"/gestao","/extratos","/adquirentes"].includes(link.href) || safeNotionUrl(link.href)).map((link) => <Button key={link.href} component="a" href={link.href} target={safeNotionUrl(link.href) ? "_blank" : undefined} rel="noreferrer" size="xs" variant="light">{link.label}</Button>)}</Group>}
-                    {item.role==="ASSISTANT"&&item.metadata?.executionMode==="INTERNAL"&&bootstrap?.configured&&useExternalAI&&<Button size="compact-xs" variant="subtle" mt="xs" disabled={sending} leftSection={<IconSparkles size={13}/>} onClick={()=>void sendMessage("Elabore a apresentação da resposta consultada, preservando todos os dados.",item.id)}>Elaborar com IA</Button>}
+                    {item.role==="ASSISTANT"&&item.metadata?.executionMode==="INTERNAL"&&!item.metadata.conversational&&!item.metadata.toolEvents?.some(event=>event.name==="get_client_notion_access")&&bootstrap?.configured&&useExternalAI&&<Button size="compact-xs" variant="subtle" mt="xs" disabled={sending} leftSection={<IconSparkles size={13}/>} onClick={()=>void sendMessage("Elabore a apresentação da resposta consultada, preservando todos os dados.",item.id)}>Elaborar com IA</Button>}
                     {item.role==="USER"&&sentFiles[item.id]?.map((file,index)=>{const intent=readerHints[item.id]?.[file.name]||assistantFileIntent(file.name,item.content);return intent?<Button key={index} size="xs" variant="light" mt="xs" onClick={()=>void openReader(file,item.content,intent)}>Abrir em {intent.label}</Button>:null;})}
                     {item.metadata?.reportTitle && <Button size="xs" variant="light" mt="sm" leftSection={<IconFileAnalytics size={15} />} onClick={() => {
                       const url = URL.createObjectURL(new Blob([item.content], { type: "text/plain;charset=utf-8" }));

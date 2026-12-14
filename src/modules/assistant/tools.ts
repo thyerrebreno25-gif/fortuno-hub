@@ -240,6 +240,7 @@ async function searchClients(member: AssistantMember, query: string) {
         ? [{ OR: [
               { name: { contains: term, mode: "insensitive" as const } },
               { document: { contains: term } },
+              { serviceAliases: { contains: term, mode: "insensitive" as const } },
             ] }]
         : [])],
     },
@@ -249,6 +250,7 @@ async function searchClients(member: AssistantMember, query: string) {
       id: true,
       name: true,
       document: true,
+      serviceAliases: true,
       contaAzulConnection: { select: { active: true, status: true } },
     },
   });

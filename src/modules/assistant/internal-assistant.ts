@@ -1,3 +1,4 @@
+import {socialReply,notionFollowUp} from "./conversation";
 import { planAssistantRequest } from "./request-plan";
 import { formatHubResult } from "./query-format";
 import type { queryHub } from "./hub-queries";
@@ -9,6 +10,7 @@ import type { AssistantUploadedFile } from "./files";
 export type InternalAssistantResult = {
   text: string;
   handled?: boolean;
+  conversational?: boolean;
   toolEvents: Array<{ name: string; arguments: Record<string, unknown>; ok: boolean }>;
   consultedClientIds: string[];
   links: Array<{ label: string; href: string }>;
@@ -23,7 +25,7 @@ const HELP = "Posso consultar dados de tarefas, clientes, e-mails, WhatsApp, imp
 
 export async function runInternalAssistant(input: {
   context: AssistantToolContext; prompt: string; client?: { id: string; name: string } | null;
-  files: AssistantUploadedFile[]; ticketCodes: string[]; now?: Date; clientResolved?: boolean;
+  files: AssistantUploadedFile[]; ticketCodes: string[]; now?: Date; clientResolved?: boolean; history?: Array<{role:string;metadata?:unknown}>;
 }): Promise<InternalAssistantResult> {
   const result: InternalAssistantResult = { text: "", handled: true, toolEvents: [], consultedClientIds: [], links: [] };
   const run = async (tool: string, args: Record<string, unknown>) => {
@@ -52,8 +54,12 @@ export async function runInternalAssistant(input: {
       result.text = messages.join("\n\n"); result.links = [{ label: "Adquirentes", href: "/adquirentes" }, { label: "Faturas", href: "/faturas" }, { label: "Extratos", href: "/extratos" }];
       return result;
     }
-    const plan = planAssistantRequest(input.prompt, input.now);
-    if (plan.kind === "GREETING" || plan.kind === "UNKNOWN") { result.text = HELP; result.handled = plan.kind !== "UNKNOWN"; return result; }
+    const query=notionFollowUp(input.prompt,input.history||[],input.client?.id);
+    if(input.client&&/\b(?:e qual cliente|qual (?:e )?a razao social|qual (?:e )?o cliente)\b/.test(internalText(input.prompt))){
+      result.text="Encontrei **"+input.client.name+"** no cadastro do Hub. É esse o cliente que você está procurando?";result.consultedClientIds=[input.client.id];return result;
+    }
+    const plan = planAssistantRequest(query, input.now);
+    if (plan.kind === "GREETING" || plan.kind === "UNKNOWN") { result.text = plan.kind==="GREETING"?socialReply(input.prompt,input.context.member.user?.name)||HELP:HELP; result.handled = plan.kind !== "UNKNOWN"; result.conversational=plan.kind==="GREETING"; return result; }
     if (plan.kind === "CLARIFY_PERIOD") {result.text="Informe um período válido e o ano: por exemplo, janeiro de 2027 ou de 01/01/2027 a 31/01/2027.";return result;}
     if (plan.kind === "LEARNING") {
       result.text = "O aprendizado está na página de Faturas. Importe a fatura, clique em Aprender categorias, escolha a conta/cartão e o período do histórico no Conta Azul, revise e confirme. As categorias pendentes da fatura aberta serão preenchidas, e as regras ficarão salvas para próximas faturas. Não precisa da OpenAI e não altera lançamentos no Conta Azul.";
@@ -93,9 +99,10 @@ export async function runInternalAssistant(input: {
       result.links=[{label:"Abrir Gestão",href:"/gestao"}];return result;
     }
     if (plan.kind === "NOTION") {
-      const data = record(await run("get_client_notion_access", { client_id: client.id, query: input.prompt }));
-      result.text = `${client.name} — consulta ao Notion\n\n${array(data.sections).map((section) => `${name(section.title)}\n${name(section.text)}`).join("\n\n") || "Não localizei informações de acesso no conteúdo consultado."}\n\n${(Array.isArray(data.notices) ? data.notices.filter((notice) => typeof notice === "string") : []).join("\n")}\n\nFonte: Notion, consultado em ${name(data.queriedAt)}. Conteúdo de referência; não foram executadas ações bancárias.`;
-      if (typeof data.sourceUrl === "string") result.links = [{ label: "Abrir página de origem no Notion", href: data.sourceUrl }];
+      const data = record(await run("get_client_notion_access", { client_id: client.id, query }));
+      result.text = `${client.name} — informações encontradas no Notion\n\n${array(data.sections).map((section) => `${name(section.title)}\n${name(section.text)}`).join("\n\n") || "Não encontrei os dados pedidos no conteúdo que consegui consultar."}\n\n${(Array.isArray(data.notices) ? data.notices.filter((notice) => typeof notice === "string") : []).join("\n")}\n\nFonte: Notion, consultado em ${name(data.queriedAt)}. Conteúdo de referência; não foram executadas ações bancárias.`;
+      result.links = array(data.sections).filter(section=>typeof section.url==="string").map(section=>({label:"Abrir "+name(section.title),href:String(section.url)})).slice(0,5);
+      if(!result.links.length&&typeof data.sourceUrl==="string")result.links=[{label:"Abrir página do cliente no Notion",href:data.sourceUrl}];
     } else if (plan.kind === "OVERVIEW") {
       const data = record(await run("get_client_overview", { client_id: client.id }));
       const connection = record(data.contaAzulConnection);

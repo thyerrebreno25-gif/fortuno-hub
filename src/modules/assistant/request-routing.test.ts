@@ -46,3 +46,15 @@ describe("catálogo e roteamento econômico",()=>{
   expect(assistantFileIntent("qualquer.pdf")).toBeNull();
  });
 });
+
+describe("nomes fantasia sem confusão com a palavra conta",()=>{
+ const aliases=[{id:"conta",name:"CONTA DISTRIBUIDORA DE MEDICAMENTOS LTDA"},{id:"jad",name:"PL SERVICOS - 22",serviceAliases:"Jadlog\nPL Serviços de Entrega Rapida LTDA"},{id:"d",name:"FIGUEIREDO E SALVIO ODONTOLOGIA E ESTETICA LTDA",serviceAliases:"D'Linea Odontologia"}];
+ it.each(["qual o acesso da conta do Bradesco da jadlog? busque no notion","Dados bancários da conta Bradesco do cliente Jadlog","E da Jadlog?"])("resolve a empresa certa em %s",prompt=>{
+  expect(resolveClientMention(prompt,aliases,aliases[0])).toMatchObject({kind:"resolved",client:{id:"jad"}});
+ });
+ it("reconhece nome fantasia escrito com pontuação diferente",()=>expect(resolveClientMention("d.linea é qual cliente?",aliases)).toMatchObject({kind:"resolved",client:{id:"d"}}));
+ it("não escolhe CONTA quando o nome pedido não existe",()=>expect(resolveClientMention("qual o acesso da conta do Bradesco da jaddlog? busque no notion",aliases,aliases[0])).toMatchObject({kind:"none",explicit:true}));
+ it("pede unidade quando o nome fantasia é compartilhado",()=>expect(resolveClientMention("Jadlog",aliases.concat({id:"jad2",name:"PL SERVICOS - 03",serviceAliases:"Jadlog"}))).toMatchObject({kind:"ambiguous"}));
+ it("continua o mesmo cliente para uma pergunta sobre outro banco",()=>expect(resolveClientMention("E o acesso do Itaú?",aliases,aliases[1])).toMatchObject({kind:"resolved",client:{id:"jad"}}));
+ it("não troca conversa genérica por consulta de suporte",()=>expect(planAssistantRequest("Teste técnico: organize em três passos uma rotina genérica para conferir documentos antes de iniciar uma atividade.").kind).not.toBe("HUB"));
+});
