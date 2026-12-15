@@ -3,10 +3,12 @@ import {FortunoLoading} from "@/components/ui/fortuno-loading";
 /* eslint-disable react-hooks/set-state-in-effect */
 
 import { useUsageClient } from "@/modules/usage/client-context";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {Alert,Badge,Button,Checkbox,FileButton,Group,Modal,NumberInput,Paper,ScrollArea,Select,SimpleGrid,Stack,Table,Text,TextInput,Title} from "@mantine/core";
 import { IconFileUpload, IconPlayerPlay, IconRefresh } from "@tabler/icons-react";
 import { extractPdfTextLines } from "@/modules/bank-statements/pdf-reader.client";
+import {readContractPdf} from "./contract-pdf.client";
+import {contractNeedsAI} from "./contract-reading";
 import { parseContract, parseInvestment } from "./parsers";
 import { type ImportKind, type Review, type Option, type ContractReview, type InvestmentReview, digits, displayDate, money, monthDate, reviewIssues, schedule } from "./model";
 import styles from "./workbench.module.css";
@@ -16,7 +18,7 @@ import { DeliveryControls, type DeliveryState } from "./delivery-controls";
 type Company = { id: string; name: string; document: string | null; contaAzulConnection: null | { active: boolean; status: string } };
 type Sale = { number: number; saleDate: string; dueDate: string; amountCents: number; description?: string };
 type Simulation = { validatedAt: string; errors: string[]; warnings?: string[]; sales: Sale[]; totalCents: number; endDate: string | null };
-type Draft = { id: string; fileName: string; version: number; data: Review; status: string; simulation: Simulation | null; deliveries?: DeliveryState[] };
+type Draft = { fingerprint?:string; id: string; fileName: string; version: number; data: Review; status: string; simulation: Simulation | null; deliveries?: DeliveryState[] };
 type Options = { categories: Option[]; financialAccounts: Option[]; customers: Option[]; services: Option[] };
 const emptyOptions: Options = { categories: [], financialAccounts: [], customers: [], services: [] };
 const paymentOptions = [{ value: "BOLETO_BANCARIO", label: "Boleto bancário" }, { value: "PIX_PAGAMENTO_INSTANTANEO", label: "Pix" }, { value: "TRANSFERENCIA_BANCARIA", label: "Transferência bancária" }, { value: "CARTAO_CREDITO", label: "Cartão de crédito" }, { value: "OUTRO", label: "Outro" }];
@@ -30,6 +32,9 @@ export function ImportWorkbench({ kind }: { kind: ImportKind }) {
   const [canImport, setCanImport] = useState(false), [canEdit, setCanEdit] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0), [preview, setPreview] = useState(false), [password, setPassword] = useState("");
   const [canSend, setCanSend] = useState(false), [canDelete, setCanDelete] = useState(false), [deleteOpened, setDeleteOpened] = useState(false);
+  const [readingStatus,setReadingStatus]=useState(""),[forceAI,setForceAI]=useState(false);
+  const readingController=useRef<AbortController|null>(null);
+  useEffect(()=>()=>readingController.current?.abort(),[]);
   const editable = canEdit && !selected?.deliveries?.length;
   const company = companies.find((item) => item.id === clientId);
   const connected = Boolean(company?.contaAzulConnection?.active && company.contaAzulConnection.status === "CONNECTED");
@@ -69,22 +74,40 @@ export function ImportWorkbench({ kind }: { kind: ImportKind }) {
   async function importFiles(files: File[]) {
     if (!clientId || !files.length) return;
     if (files.length > 10) { setError("Importe no máximo 10 PDFs por lote."); return; }
-    setBusy(true); setError(""); setNotice("");
-    const failures: string[] = []; let imported = 0; let duplicates = 0;
-    for (const file of files) {
-      try {
-        if (file.size > 15 * 1024 * 1024 || !/\.pdf$/i.test(file.name)) throw new Error("Use um PDF de até 15 MB.");
-        const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-        const fingerprint = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-        const lines = await extractPdfTextLines(file, password, 100);
-        const data = kind === "INVESTMENT" ? parseInvestment(lines) : parseContract(lines);
-        const body = await jsonResponse(await fetch("/api/document-imports", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId, fingerprint, fileName: file.name, data }) }));
-        setDrafts((previous) => [body.draft, ...previous.filter((item) => item.id !== body.draft.id)]); setSelected(body.draft); setReview(body.draft.data);
-        if (body.duplicate) duplicates++; else imported++;
-      } catch (cause) { failures.push(`${file.name}: ${errorMessage(cause)}`); }
-    }
-    setPassword(""); setBusy(false); setNotice(`${imported} arquivo(s) importado(s)${duplicates ? ` · ${duplicates} já existente(s), revisão preservada` : ""}. Nenhum lançamento enviado ao CA.`);
-    if (failures.length) setError(failures.join("\n"));
+    const controller=new AbortController();readingController.current=controller;
+    setBusy(true);setError("");setNotice("");
+    const failures:string[]=[];let imported=0,duplicates=0,proposals=0;
+    try{
+      for(const file of files){
+        if(controller.signal.aborted)break;
+        try{
+          setReadingStatus("Preparando "+file.name+"…");
+          if(file.size>15*1024*1024||!/\.pdf$/i.test(file.name))throw Error("Use um PDF de até 15 MB.");
+          const digest=await crypto.subtle.digest("SHA-256",await file.arrayBuffer());
+          const fingerprint=[...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
+          const existing=drafts.find(d=>d.fingerprint===fingerprint);
+          if(kind==="CONTRACT"&&existing?.deliveries?.length)throw Error("Este arquivo já tem envio iniciado. A revisão e as cobranças existentes foram preservadas.");
+          if(kind==="CONTRACT"&&existing?.data.kind==="CONTRACT"&&existing.data.reading&&!forceAI){setSelected(existing);setReview(existing.data);duplicates++;continue;}
+          let data:Review;
+          if(kind==="CONTRACT"){
+            const source=await readContractPdf(file,{password,signal:controller.signal,onProgress:message=>setReadingStatus(file.name+" · "+message)});
+            const local=parseContract(source.lines);
+            if(forceAI||source.ocrPages.length||contractNeedsAI(source.lines,local)){
+              setReadingStatus(file.name+" · IA organizando partes, valores, prazos e evidências…");
+              const result=await jsonResponse(await fetch("/api/document-imports/read-contract",{method:"POST",headers:{"Content-Type":"application/json"},signal:controller.signal,body:JSON.stringify({clientId,fileName:file.name,...source})}));
+              data=result.review;
+            }else data=local;
+          }else data=parseInvestment(await extractPdfTextLines(file,password,100));
+          if(controller.signal.aborted)break;
+          const body=await jsonResponse(await fetch("/api/document-imports",{method:"POST",headers:{"Content-Type":"application/json"},signal:controller.signal,body:JSON.stringify({clientId,fingerprint,fileName:file.name,data})}));
+          setDrafts(previous=>[body.draft,...previous.filter(item=>item.id!==body.draft.id)]);setSelected(body.draft);
+          if(body.duplicate){duplicates++;if(data.kind==="CONTRACT"&&data.reading&&!body.draft.deliveries?.length&&canEdit){setReview(data);proposals++;}else setReview(body.draft.data);}
+          else{imported++;setReview(body.draft.data);}
+        }catch(cause){if(controller.signal.aborted)break;failures.push(file.name+": "+errorMessage(cause));}
+      }
+      setNotice(imported+" arquivo(s) importado(s)"+(duplicates?" · "+duplicates+" já existente(s)":"")+(proposals?" · Nova leitura de arquivo existente preparada: confira e salve a revisão para aplicá-la. A revisão anterior foi preservada.":"")+(controller.signal.aborted?" · Leitura restante cancelada.":"")+". Nenhum lançamento enviado ao CA.");
+      if(failures.length)setError(failures.join("\n"));
+    }finally{setPassword("");setBusy(false);setReadingStatus("");readingController.current=null;}
   }
   async function save(action: "save" | "simulate") {
     if (!selected || !review) return;
@@ -105,7 +128,7 @@ export function ImportWorkbench({ kind }: { kind: ImportKind }) {
       setNotice("Contrato removido do Hub. O contrato e as vendas no CA foram preservados. Para restaurar a revisão, importe o mesmo PDF novamente.");
     } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(false); }
   }
-  const changeContract = (patch: Partial<ContractReview>) => setReview((previous) => previous?.kind === "CONTRACT" ? { ...previous, ...patch } : previous);
+  const changeContract = (patch: Partial<ContractReview>) => setReview((previous) => previous?.kind === "CONTRACT" ? { ...previous, ...patch,...(previous.reading&&!patch.reading?{reading:{...previous.reading,reviewed:false,scheduleConfirmed:false}}:{}) } : previous);
   const issues = review ? reviewIssues(review) : [];
   const planned = review?.kind === "CONTRACT" ? schedule(review) : [];
   const changed = Boolean(review && selected && JSON.stringify(review) !== JSON.stringify(selected.data));
@@ -117,8 +140,11 @@ export function ImportWorkbench({ kind }: { kind: ImportKind }) {
       {clientId && <Badge color={connected ? "green" : "gray"}>{connected ? "CA conectado" : "CA não conectado"}</Badge>}
       <TextInput label="Senha do PDF (se houver)" type="password" value={password} onChange={(event) => setPassword(event.currentTarget.value)} autoComplete="off" w={180} disabled={busy} />
       <FileButton onChange={(files) => { if (changed && !window.confirm("Descartar as alterações não salvas?")) return; void importFiles(files); }} accept="application/pdf" multiple>{(props) => <Button {...props} leftSection={<IconFileUpload size={17} />} disabled={!clientId || !canImport} loading={busy}>Importar PDFs</Button>}</FileButton>
+      {kind==="CONTRACT"&&<Checkbox label="Reanalisar com IA mesmo se o layout for reconhecido" checked={forceAI} onChange={e=>setForceAI(e.currentTarget.checked)} disabled={busy}/>}
       <Button variant="subtle" leftSection={<IconRefresh size={16} />} disabled={!clientId || optionsLoading || busy} onClick={() => setRevision((value) => value + 1)}>Atualizar CA</Button>
     </Group></Paper>
+    {readingStatus&&<Alert color="blue"><Group justify="space-between"><Text size="sm">{readingStatus}</Text><Button size="xs" variant="subtle" onClick={()=>readingController.current?.abort()}>Cancelar leitura</Button></Group></Alert>}
+    {kind==="CONTRACT"&&<Text size="xs" c="dimmed">PDFs escaneados passam por OCR neste dispositivo. A IA organiza o texto quando necessário; confira os trechos e as condições antes de validar. Os limites de consumo do Hub continuam ativos.</Text>}
     {error && <Alert color="red" withCloseButton onClose={() => setError("")} style={{ whiteSpace: "pre-wrap" }}>{error}</Alert>}
     {notice && <Alert color="teal" withCloseButton onClose={() => setNotice("")}>{notice}</Alert>}
     {!clientId ? <Paper withBorder p="xl"><Text c="dimmed">Selecione a empresa para importar e revisar os documentos.</Text></Paper> : <div className={styles.workspace}>
@@ -130,6 +156,7 @@ export function ImportWorkbench({ kind }: { kind: ImportKind }) {
         {!review || !selected ? <Paper withBorder p="xl"><Text c="dimmed">Importe um PDF ou abra uma revisão salva.</Text></Paper> : <>
           <Group justify="space-between"><div><Text fw={700}>{selected.fileName}</Text><Text size="xs" c="dimmed">{changed ? "Alterações não salvas" : "Revisão salva"}</Text></div><Group>{kind === "CONTRACT" && canDelete && <Button color="red" variant="subtle" disabled={busy} onClick={()=>setDeleteOpened(true)}>Excluir do Hub</Button>}<Button variant="default" disabled={!editable} loading={busy} onClick={() => void save("save")}>Salvar revisão</Button><Button leftSection={<IconPlayerPlay size={16} />} disabled={!editable || !connected || optionsLoading || issues.length > 0} loading={busy} onClick={() => void save("simulate")}>{kind === "INVESTMENT" ? "Validar dados e saldo" : "Validar contrato no CA"}</Button></Group></Group>
           {review.kind === "INVESTMENT" && <DeliveryControls draft={selected} review={review} companyName={company?.name || ""} clientId={clientId} accounts={options.financialAccounts} canSend={canSend && connected && !optionsLoading && !reviewIssues(review, true).length} busy={busy} dirty={changed} onBusy={setBusy} onResult={(updated, message, failure) => { if (updated) { const draft = updated as Draft; setSelected(draft); setReview(draft.data); setDrafts((previous) => previous.map((item) => item.id === draft.id ? draft : item)); setRevision((value) => value + 1); } setPreview(false); setNotice(message); setError(failure); }} />}
+          {review.kind==="CONTRACT"&&review.reading&&<Paper withBorder p="md" radius="md"><Stack gap="sm"><Group><Badge>{review.reading.source==="OCR_AI"?"OCR + IA":"Leitura com IA"}</Badge><Badge variant="light">{review.reading.totalPages} páginas</Badge><Badge color={review.reading.requiresManualSchedule?"orange":"blue"}>{({FIXED_INSTALLMENTS:"Parcelas fixas",MONTHLY_OPEN_ENDED:"Mensalidade sem prazo definido",MILESTONE:"Pagamento por etapa",SUCCESS_FEE:"Honorários de êxito",MIXED:"Condições mistas",UNKNOWN:"Conferência necessária"})[review.reading.feeType]}</Badge></Group><Text size="sm" style={{whiteSpace:"pre-wrap"}}>{review.reading.summary}</Text><details><summary>Conferir evidências por página</summary>{review.reading.evidence.map((e,i)=><Text size="sm" mt="xs" key={i}>Página {e.page} · {e.quote}</Text>)}</details><Checkbox disabled={!editable||busy} label="Conferi as partes, datas, valores e evidências com o contrato original" checked={review.reading.reviewed} onChange={e=>changeContract({reading:{...review.reading!,reviewed:e.currentTarget.checked}})}/>{review.reading.requiresManualSchedule&&<Checkbox disabled={!editable||busy} label="Defini e conferi manualmente as cobranças fixas a cadastrar; condições de êxito e etapas não autorizadas ficam fora desta programação" checked={review.reading.scheduleConfirmed} onChange={e=>changeContract({reading:{...review.reading!,scheduleConfirmed:e.currentTarget.checked}})}/>}</Stack></Paper>}
           {review.kind === "CONTRACT" && <ContractDeliveryControls draft={selected} review={review} companyName={company?.name || ""} clientId={clientId} customers={options.customers} services={options.services} accounts={options.financialAccounts} categories={options.categories} canSend={canSend && connected && !optionsLoading && !reviewIssues(review, true).length} busy={busy} dirty={changed} onBusy={setBusy} onResult={(updated: unknown, message: string, failure: string) => { if (updated) { const draft = updated as Draft; setSelected(draft); setReview(draft.data); setDrafts((previous) => previous.map((item) => item.id === draft.id ? draft : item)); setRevision((value) => value + 1); } setPreview(false); setNotice(message); setError(failure); }} />}
           {optionsLoading && <FortunoLoading variant="compact" label="Consultando categorias e contas do CA…"/>}
           {issues.length > 0 && <Alert color="orange" title="Conferir os dados">{issues.map((issue) => <Text key={issue} size="sm">{issue}</Text>)}</Alert>}

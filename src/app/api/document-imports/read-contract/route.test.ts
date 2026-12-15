@@ -1,0 +1,14 @@
+import {beforeEach,it,expect,vi} from "vitest";
+const m=vi.hoisted(()=>({access:vi.fn(),company:vi.fn(),read:vi.fn()}));
+vi.mock("@/modules/document-imports/server",()=>({importAccess:m.access,authorizedCompany:m.company}));
+vi.mock("@/modules/document-imports/contract-reading-server",()=>({readContractWithAI:m.read}));
+import {POST} from "./route";
+const body={clientId:"c1",fileName:"contrato.pdf",totalPages:1,ocrPages:[1],lowConfidencePages:[],lines:[{page:1,text:"Texto de contrato para revisão."}]};
+const req=(v:unknown=body)=>new Request("https://example.invalid/api/document-imports/read-contract",{method:"POST",body:JSON.stringify(v)});
+beforeEach(()=>{vi.resetAllMocks();m.access.mockResolvedValue({member:{organizationId:"org",userId:"u"},permission:{canView:true,canImport:true,canCreate:true}});m.company.mockResolvedValue({id:"c1"});m.read.mockResolvedValue({kind:"CONTRACT",reading:{reviewed:false}});});
+it("exige permissão de importar antes de processar ou consumir IA",async()=>{m.access.mockResolvedValue({permission:{canView:true,canImport:false,canCreate:true}});expect((await POST(req())).status).toBe(403);expect(m.company).not.toHaveBeenCalled();expect(m.read).not.toHaveBeenCalled();});
+it("bloqueia empresa fora da organização antes de consumir IA",async()=>{m.company.mockResolvedValue(null);expect((await POST(req())).status).toBe(404);expect(m.read).not.toHaveBeenCalled();});
+it("não aceita documento com páginas faltantes",async()=>{expect((await POST(req({...body,totalPages:2}))).status).toBe(400);expect(m.read).not.toHaveBeenCalled();});
+it("retorna só a prévia, sem salvar nem enviar contratos financeiros",async()=>{const response=await POST(req());expect(response.status).toBe(200);expect(response.headers.get("cache-control")).toBe("private, no-store");expect(await response.json()).toMatchObject({review:{kind:"CONTRACT",reading:{reviewed:false}}});expect(m.read).toHaveBeenCalledWith("org","u",body);});
+it("mostra o motivo de indisponibilidade sem tentar novamente",async()=>{m.read.mockRejectedValue(Error("Teto diário atingido."));const response=await POST(req());expect(response.status).toBe(503);expect((await response.json()).error).toContain("Teto");expect(m.read).toHaveBeenCalledOnce();});
+it("recusa corpo acima do limite sem chamar o provedor",async()=>{const response=await POST(new Request("https://example.invalid",{method:"POST",headers:{"content-length":"2000000"},body:"{}"}));expect(response.status).toBe(413);expect(m.read).not.toHaveBeenCalled();});

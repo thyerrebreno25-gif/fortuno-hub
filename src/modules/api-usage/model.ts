@@ -4,7 +4,7 @@ export const AI_FEATURES={
  ASSISTANT:"Assistente · interpretação",ASSISTANT_FORMAT:"Assistente · apresentação",
  ASSISTANT_FILES:"Assistente · anexos",MEETING_SUMMARY:"Reuniões · relatórios",
  MEETING_TRANSCRIPTION:"Reuniões · transcrição",WHATSAPP_TRANSCRIPTION:"WhatsApp · transcrição",
- PROCESS_MAPPING:"Mapeamento operacional",CONNECTION_CHECK:"Verificação de conexão"
+ CONTRACT_READING:"Contratos · leitura e organização",PROCESS_MAPPING:"Mapeamento operacional",CONNECTION_CHECK:"Verificação de conexão"
 } as const;
 export type AIFeature=keyof typeof AI_FEATURES;
 export type AIUsageScope={organizationId:string;userId?:string;feature:AIFeature};

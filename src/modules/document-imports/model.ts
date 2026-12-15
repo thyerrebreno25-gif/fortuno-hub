@@ -12,6 +12,15 @@ export const investmentSchema = z.object({
   })).max(100), warnings: z.array(text).max(50),
 });
 export const contractSchema = z.object({
+  reading:z.object({
+    version:z.literal(1),source:z.enum(["TEXT_AI","OCR_AI"]),totalPages:z.number().int().min(1).max(40),
+    ocrPages:z.array(z.number().int().min(1).max(40)).max(40),lowConfidencePages:z.array(z.number().int().min(1).max(40)).max(40),
+    feeType:z.enum(["FIXED_INSTALLMENTS","MONTHLY_OPEN_ENDED","MILESTONE","SUCCESS_FEE","MIXED","UNKNOWN"]),
+    contractStatus:z.enum(["CLOSED","FIXED_TERM","OPEN_ENDED","UNKNOWN"]),summary:z.string().max(1200),
+    evidence:z.array(z.object({field:z.string().max(50),page:z.number().int().min(1).max(40),quote:z.string().max(500)})).max(30),
+    reviewed:z.boolean(),requiresManualSchedule:z.boolean(),scheduleConfirmed:z.boolean(),readAt:z.string().max(40)
+  }).optional(),
+
   kind: z.literal("CONTRACT"), buyer: text, buyerDocument: text, buyerEmail: text.default(""), buyerPhone: text.default(""), autoCreateBuyer: z.boolean().default(true), seller: text, sellerDocument: text,
   description: text, originalDate: date, firstDueDate: date, startMonth: date,
   installments: z.number().int().min(0).max(240), amountCents: cents, totalCents: cents,
@@ -69,6 +78,8 @@ export function reviewIssues(review: Review, requireLinks = false): string[] {
       if (requireLinks && (!row.categoryId || !row.accountId)) errors.push(`Selecione categoria e conta para ${row.description}.`);
     }
   } else {
+    if(review.reading&&!review.reading.reviewed)errors.push("Confira os dados e as evidências extraídas pela IA antes de validar ou enviar.");
+    if(review.reading?.requiresManualSchedule&&!review.reading.scheduleConfirmed)errors.push("Defina e confirme manualmente o plano de cobranças fixas; etapas e honorários de êxito não geram recorrência automaticamente.");
     if (!review.buyer.trim() || digits(review.buyerDocument).length !== 14 && digits(review.buyerDocument).length !== 11) errors.push("Confira o cliente comprador e seu CPF/CNPJ.");
     if (!review.description.trim()) errors.push("Preencha a descrição do serviço.");
     if (review.amountCents <= 0 || review.installments < 1) errors.push("Informe o valor por venda e a quantidade de cobranças.");
