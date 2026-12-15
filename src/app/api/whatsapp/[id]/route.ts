@@ -1,3 +1,5 @@
+import {assignWhatsAppTicket,WhatsAppAssignError} from "@/modules/whatsapp/assign";
+import {queueWhatsAppChange} from "@/modules/whatsapp/realtime-server";
 import {randomUUID} from "node:crypto";
 import {sendRecordedText,TextOutboxError} from "@/modules/whatsapp/text-outbox";
 import {namedMentions} from "@/modules/whatsapp/mentions";
@@ -40,7 +42,7 @@ const VALID_AREAS = new Set([
 
 export async function GET(_request: Request, context: Context) {
   const member = await getServiceCenterMember();
-  if (!member) {
+  if (!member||member.active===false) {
     return NextResponse.json({ error: "Sessão inválida." }, { status: 401 });
   }
 
@@ -66,7 +68,7 @@ export async function GET(_request: Request, context: Context) {
 
 export async function PATCH(request: Request, context: Context) {
   const member = await getServiceCenterMember();
-  if (!member) {
+  if (!member||member.active===false) {
     return NextResponse.json({ error: "Sessão inválida." }, { status: 401 });
   }
 
@@ -96,7 +98,7 @@ export async function PATCH(request: Request, context: Context) {
     current.assignedToId && current.assignedToId !== member.userId;
 
   if(action==="reopen"){
-    try{const openedId=await reopenWhatsAppCall(current,member.userId);return NextResponse.json({ticket:await readWhatsAppConversation(openedId,member.organizationId)});}
+    try{const openedId=await reopenWhatsAppCall(current,member.userId);queueWhatsAppChange(member.organizationId);return NextResponse.json({ticket:await readWhatsAppConversation(openedId,member.organizationId)});}
     catch(error){return NextResponse.json({error:error instanceof ReopenWhatsAppError?error.message:"Não foi possível abrir o chamado."},{status:error instanceof ReopenWhatsAppError?error.status:500});}
   }
 
@@ -106,49 +108,8 @@ export async function PATCH(request: Request, context: Context) {
       return NextResponse.json({ error: error instanceof WhatsAppTransferError ? error.message : "Não foi possível transferir o atendimento." }, { status: error instanceof WhatsAppTransferError ? error.status : 500 });
     }
   } else if (action === "assign") {
-    if (occupiedByAnother && !canManage) return NextResponse.json({ error: "Este atendimento está com outro operador." }, { status: 403 });
-    if (["RESOLVED", "SPAM"].includes(current.status)) return NextResponse.json({ error: "Este atendimento já foi finalizado." }, { status: 400 });
-    let assignedToId =
-      typeof body.assignedToId === "string" && body.assignedToId
-        ? body.assignedToId
-        : member.userId;
-
-    if (!canManage) assignedToId = member.userId;
-
-    const membership = await prisma.organizationMember.findFirst({
-      where: { organizationId: member.organizationId, userId: assignedToId },
-      select: { id: true },
-    });
-    if (!membership) {
-      return NextResponse.json(
-        { error: "Colaborador inválido." },
-        { status: 400 },
-      );
-    }
-
-    await prisma.$transaction([
-      prisma.serviceTicket.update({
-        where: { id, mergedIntoId: null },
-        data: {
-          assignedToId,
-          assignedAt: new Date(),
-          routingReason: "Atendimento assumido ou atribuído manualmente.",
-          status: current.status === "NEW" ? "IN_PROGRESS" : current.status,
-        },
-      }),
-      prisma.serviceTicketHistory.create({
-        data: {
-          ticketId: id,
-          userId: member.userId,
-          type: "WHATSAPP_ASSIGNED",
-          message:
-            assignedToId === member.userId
-              ? "Atendimento assumido pelo colaborador."
-              : "Atendimento direcionado a outro colaborador.",
-          metadata: { assignedToId },
-        },
-      }),
-    ]);
+    try{await assignWhatsAppTicket(current,member,canManage,body.assignedToId);}
+    catch(error){return NextResponse.json({error:error instanceof WhatsAppAssignError?error.message:"Não foi possível assumir o chamado."},{status:error instanceof WhatsAppAssignError?error.status:500});}
   } else if (action === "client") {
     const clientId = String(body.clientId || "");
     if (!clientId) {
@@ -326,6 +287,7 @@ export async function PATCH(request: Request, context: Context) {
     return NextResponse.json({ error: "Ação inválida." }, { status: 400 });
   }
 
+  queueWhatsAppChange(member.organizationId);
   return NextResponse.json({
     ticket: await readWhatsAppConversation(id, member.organizationId),
   });

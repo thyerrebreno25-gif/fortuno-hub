@@ -1,3 +1,4 @@
+vi.mock("@/modules/whatsapp/realtime-server",()=>({queueWhatsAppChange:vi.fn(),publishWhatsAppChange:vi.fn(async()=>true),whatsappRealtimeTopic:vi.fn(()=>"test-topic")}));
 import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("server-only",()=>({}));
 vi.mock("@/modules/whatsapp/uazapi-events",()=>({repairCallPlaceholders:vi.fn()}));
@@ -55,7 +56,7 @@ it("allows internal comments in another collaborator's conversation without tran
 it("serves the lean authorized conversation snapshot without public caching",async()=>{
  const response=await GET(new Request("https://hub.test/api/whatsapp/ticket?before=older"),{params:Promise.resolve({id:"ticket"})});
  expect(response.status).toBe(200);expect(response.headers.get("cache-control")).toBe("private, no-store");
- expect(m.read).toHaveBeenCalledWith("ticket","org","older",expect.objectContaining({recipient:"wa-account:c:5511"}));
+ expect(m.read).toHaveBeenCalledWith("ticket","org","older",expect.objectContaining({recipient:"wa-account:c:5511"}),false);
 });
 it("blocks client roles before reading conversation contents",async()=>{
  m.role="CLIENT";expect((await GET(new Request("https://hub.test/api/whatsapp/ticket"),{params:Promise.resolve({id:"ticket"})})).status).toBe(403);expect(m.read).not.toHaveBeenCalled();

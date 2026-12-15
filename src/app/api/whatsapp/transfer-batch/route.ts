@@ -1,3 +1,4 @@
+import {queueWhatsAppChange} from "@/modules/whatsapp/realtime-server";
 import {transferWhatsappTicket,transferInput,WhatsAppTransferError} from "@/modules/whatsapp/transfer";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -45,5 +46,6 @@ export async function POST(request:Request) {
     try{await transferWhatsappTicket(current,member,canManage,parsed.data.destination,new Date(snapshot.updatedAt));transferredIds.push(current.id);}
     catch(error){failed.push({id:snapshot.id,error:error instanceof WhatsAppTransferError?error.message:"Não foi possível transferir este chamado."});}
   }
+  if(transferredIds.length)queueWhatsAppChange(member.organizationId);
   return NextResponse.json({transferredIds,failed});
 }

@@ -30,6 +30,8 @@ export async function queryHub(member:AssistantMember,input:{area:HubArea;client
  const clientScope:Prisma.ClientWhereInput={organizationId:org,active:true,...assistantClientAccessWhere(member)};
  const clientFilter=input.clientId?{clientId:input.clientId}:{client:clientScope};
  let ownUsers=hasOrganizationClientScope(member)?undefined:[member.userId,...(member.isTeamLeader?member.teamMemberUserIds:[])];
+    const personal=/\b(?:minhas?|meus?)\b/.test(text);
+    if(personal)ownUsers=/\bminha (?:equipe|squad|time)\b/.test(text)&&member.isTeamLeader?[member.userId,...member.teamMemberUserIds]:[member.userId];
  const open=/\b(?:abert[oa]s?|pendentes?|faltantes?|faltando|atrasad[oa]s?|impedid[oa]s?)\b/.test(text);
  if(["tasks","people"].includes(input.area)){
   const candidates=await prisma.organizationMember.findMany({where:{organizationId:org,active:true,role:{not:"CLIENT"},...(ownUsers?{userId:{in:ownUsers}}:{})},select:{userId:true,user:{select:{name:true}}},take:200});
@@ -43,7 +45,7 @@ export async function queryHub(member:AssistantMember,input:{area:HubArea;client
   const where:Prisma.OperationActivityWhereInput={organizationId:org,deletedAt:null,...clientFilter,
    ...(date?{scheduledDate:date}:{}),
    ...(ownUsers?{responsibleId:{in:ownUsers}}:{}),
-   ...(/\bimpedid/.test(text)?{status:"BLOCKED"}:/\b(?:realizadas|concluidas|finalizadas)\b/.test(text)?{status:"COMPLETED"}:open?{status:{in:["OPEN","IN_PROGRESS","PAUSED","BLOCKED"]}}:{}),
+   ...(/\bimpedid/.test(text)?{status:"BLOCKED"}:/\b(?:realizadas|concluidas|finalizadas)\b/.test(text)?{status:"COMPLETED"}:open?{status:{in:/\bsem impedimento/.test(text)?["OPEN","IN_PROGRESS","PAUSED"]:["OPEN","IN_PROGRESS","PAUSED","BLOCKED"]}}:{}),
    ...(/\batrasad/.test(text)?{dueAt:{lt:new Date()}}:{})};
   [items,summary]=await Promise.all([prisma.operationActivity.findMany({where,orderBy:[{dueAt:"asc"},{id:"asc"}],take:LIMIT,select:{id:true,title:true,status:true,dueAt:true,blockedReason:true,client:{select:{name:true}},responsible:{select:{name:true}},timeEntries:{select:{seconds:true,startedAt:true,endedAt:true}}}}),prisma.operationActivity.groupBy({by:["status"],where,_count:true})]);
   total=groupTotal(summary as Array<{_count:number}>);
@@ -54,6 +56,7 @@ export async function queryHub(member:AssistantMember,input:{area:HubArea;client
   const where:Prisma.ServiceTicketWhereInput=email?mailboxScope({organizationId:org,userId:member.userId,canManage:hasOrganizationClientScope(member),view:/\b(?:resolvidos|concluidos|finalizados)\b/.test(text)?"RESOLVED":"GENERAL",...(input.clientId?{clientId:input.clientId}:{})}):{...wa!.where,mergedIntoId:null,isSpam:false};
   where.AND=[...(Array.isArray(where.AND)?where.AND:where.AND?[where.AND]:[]),clientFilter,...(ownUsers?[{OR:[{assignedToId:{in:ownUsers}},{client:clientScope}]}]:[])];
   if(date)where.OR=[{receivedAt:date},{resolvedAt:date}];
+  if(personal&&ownUsers)where.assignedToId={in:ownUsers};
   if(open)where.status={in:["NEW","IN_PROGRESS","WAITING_CUSTOMER","WAITING_INTERNAL"]};
   if(/\b(?:resolvidos|concluidos|finalizados)\b/.test(text))where.status="RESOLVED";
   [items,summary]=await Promise.all([prisma.serviceTicket.findMany({where,orderBy:{lastMessageAt:"desc"},take:LIMIT,select:{id:true,subject:true,status:true,routingArea:true,receivedAt:true,resolvedAt:true,lastMessageAt:true,client:{select:{name:true}},assignedTo:{select:{name:true}},messages:{orderBy:{receivedAt:"desc"},take:2,where:{direction:{in:["INBOUND","OUTBOUND"]},...(!email?accountMessageWhere(wa!.connection):{})},select:{textBody:true,receivedAt:true,direction:true}}}}),prisma.serviceTicket.groupBy({by:["status"],where,_count:true})]);

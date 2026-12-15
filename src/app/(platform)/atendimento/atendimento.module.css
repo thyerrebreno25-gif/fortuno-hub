@@ -666,3 +666,11 @@
 .mailRowShell[data-selectable="true"][data-unread-action="true"] {grid-template-columns:34px minmax(0,1fr) 38px;}
 .mailRowShell[data-archivable="true"][data-unread-action="true"] {grid-template-columns:minmax(0,1fr) 38px 38px;}
 .mailRowShell[data-selectable="true"][data-archivable="true"][data-unread-action="true"] {grid-template-columns:34px minmax(0,1fr) 38px 38px;}
+
+/* Client list fills the folder rail and can use its full height. */
+.mailFolders{overflow:hidden;padding-top:10px;}
+.folderList{flex-shrink:0;}
+.clientSectionTitle{min-width:0;padding-top:12px;flex:1;}
+.clientNavigation{min-height:0;overflow:hidden;}
+.clientScroll{flex:1;min-height:0;overflow:hidden;}
+@media(min-width:1101px){.outlookLayout{grid-template-columns:clamp(220px,17vw,275px) minmax(0,1fr);}}

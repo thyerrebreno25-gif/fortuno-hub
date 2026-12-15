@@ -1,3 +1,4 @@
+import {privateSafeHistory} from "@/modules/assistant/private-reading";
 import {assistantExecution,type AssistantMode} from "@/modules/assistant/execution";
 import {assistantIsDeleted} from "@/modules/assistant/history";
 import {aiProviderPolicy} from "@/modules/api-usage/server";
@@ -165,8 +166,8 @@ export async function POST(request: Request, context: Context) {
       for(let index=0;index<files.length;index++){
         if(!inspected[index].readerIntent&&inspected[index].analysis?.supported!==true)inspected[index].openAiFileId=await uploadAssistantFileToOpenAI(files[index],apiKey,{organizationId:member.organizationId,userId:member.userId,feature:"ASSISTANT_FILES"});
       }
-      const result=await runFortunoAssistant({context:{member,conversationId:conversation.id},prompt:intentPrompt,client:resolvedClient,files:inspected,history:historyUsesNotion(history)?[]:history});
-      reply=result.text;responseId=result.responseId;toolEvents=result.toolEvents;openAiUsage=result.usage;consultedClientIds=result.consultedClientIds;internalResult=undefined;
+      const result=await runFortunoAssistant({context:{member,conversationId:conversation.id},prompt:intentPrompt,client:resolvedClient,files:inspected,history:privateSafeHistory(history)});
+      reply=result.text;responseId=result.responseId;toolEvents=result.toolEvents;openAiUsage=result.usage;consultedClientIds=result.consultedClientIds;internalResult=result.links?.length?{text:"",handled:true,links:result.links,toolEvents:[],consultedClientIds:[]}:undefined;
     }
   } catch (error) {
     reply = error instanceof OpenAIRequestError ? error.message : `Não consegui concluir a resposta inteligente agora: ${error instanceof Error ? error.message : "falha inesperada"}.`;

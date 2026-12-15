@@ -1,5 +1,5 @@
 "use client";
-import {WritingButton} from "@/modules/ai/writing-button";
+import {AutomaticWritingReview} from "@/modules/ai/automatic-writing-review";
 import {captureEditorReview,applyEditorReview} from "@/modules/ai/editor-review";
 import {emailBoxes,emailBox} from "../email-boxes";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
@@ -631,7 +631,7 @@ export function EmailTicketDrawer({
                       }
                     />
 
-                    <WritingButton channel="EMAIL" disabled={!canReply||sendingReply} capture={()=>captureEditorReview(editorRef.current)} onApply={(source,segments)=>{applyEditorReview(editorRef.current,source,segments);setReplyHtml(editorRef.current?.innerHTML||"");}}/>
+                    <AutomaticWritingReview key={ticket.id} channel="EMAIL" revision={replyHtml} disabled={!replyOpened||!canReply||sendingReply} capture={()=>captureEditorReview(editorRef.current)} onApply={(source,segments)=>{applyEditorReview(editorRef.current,source,segments);setReplyHtml(editorRef.current?.innerHTML||"");}}/>
                     {attachments.length > 0 && (
                       <Stack gap={5} mt="sm">
                         {attachments.map((file, index) => (

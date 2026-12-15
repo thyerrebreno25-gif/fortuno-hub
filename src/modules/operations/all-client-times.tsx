@@ -1,0 +1,11 @@
+"use client";
+import {useMemo,useState} from "react";
+import {Badge,Group,Paper,Progress,Stack,Text,TextInput,Title} from "@mantine/core";
+import type {AnalyticsGroup} from "./analytics";
+import {demandTime} from "@/modules/reports/client-demand-model";
+export function AllClientTimes({rows,onInspect}:{rows:AnalyticsGroup[];onInspect:(id:string,name:string)=>void}){
+ const [search,setSearch]=useState("");
+ const filtered=useMemo(()=>rows.filter(c=>c.name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().includes(search.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase())),[rows,search]);
+ const max=Math.max(1,...rows.map(c=>c.seconds));
+ return <Paper withBorder radius="lg" p="lg"><Stack gap="md"><Group justify="space-between"><div><Title order={4}>Tempo de todos os clientes</Title><Text size="xs" c="dimmed">Inclui rotinas e atividades avulsas no período e nos filtros selecionados.</Text></div><Group><Badge variant="light">{filtered.length} clientes</Badge><TextInput aria-label="Pesquisar cliente na visão de tempos" placeholder="Pesquisar cliente" value={search} onChange={e=>setSearch(e.currentTarget.value)}/></Group></Group><div style={{maxHeight:600,overflowY:"auto"}}>{filtered.map(c=><button key={c.id} type="button" onClick={()=>onInspect(c.id,c.name)} style={{display:"grid",gridTemplateColumns:"minmax(120px,2fr) minmax(70px,3fr) auto",alignItems:"center",gap:18,width:"100%",padding:"13px 0",textAlign:"left",border:0,borderBottom:"1px solid var(--fortuno-line)",background:"transparent",color:"inherit",cursor:"pointer"}}><span><Text component="span" size="sm" fw={600}>{c.name}</Text><Text size="xs" c="dimmed">{c.planned} programadas · {c.completed} concluídas</Text></span><Progress value={c.seconds/max*100} size={10} radius="xl" aria-label={"Participação de "+c.name+" no tempo apontado"}/><span style={{fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap"}}><strong>{demandTime(c.seconds)}</strong><Text size="xs" c="dimmed" ta="right">{c.seconds?c.share.toFixed(1).replace(".",",")+"% do tempo":"Sem apontamento"}</Text></span></button>)}</div>{!filtered.length&&<Text size="sm" c="dimmed">Nenhum cliente corresponde à busca.</Text>}</Stack></Paper>;
+}

@@ -1,3 +1,4 @@
+import {publishWhatsAppChange} from "@/modules/whatsapp/realtime-server";
 import {processWhatsAppMediaArchives} from "@/modules/whatsapp/media-archive";
 import { after, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -25,6 +26,6 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const history = normalizeUazapiHistory(payload);
   if (history.length) await enqueueUazapiHistory(connection, history);
   await prisma.whatsAppConnection.update({ where: { id }, data: { lastWebhookAt: new Date() } });
-  after(async () => { try{await drainUazapiInbox(id);}finally{await processWhatsAppMediaArchives(id,{budgetMs:85000,maxFiles:8});} });
+  after(async () => { try{await drainUazapiInbox(id);await publishWhatsAppChange(connection!.organizationId);}finally{await processWhatsAppMediaArchives(id,{budgetMs:85000,maxFiles:8});} });
   return NextResponse.json({ ok: true });
 }

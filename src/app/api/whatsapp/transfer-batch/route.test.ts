@@ -1,3 +1,4 @@
+vi.mock("@/modules/whatsapp/realtime-server",()=>({queueWhatsAppChange:vi.fn(),publishWhatsAppChange:vi.fn(async()=>true),whatsappRealtimeTopic:vi.fn(()=>"test-topic")}));
 import {beforeEach,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
 const m=vi.hoisted(()=>({member:vi.fn(),permission:vi.fn(),account:vi.fn(),list:vi.fn(),one:vi.fn(),transfer:vi.fn()}));

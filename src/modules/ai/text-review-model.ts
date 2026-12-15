@@ -1,6 +1,7 @@
 import {z} from "zod";
 export const reviewRequestSchema=z.object({
  channel:z.enum(["WHATSAPP","EMAIL"]),
+ automatic:z.boolean().optional(),
  mode:z.enum(["CORRECT","CLEAR","FORMAL"]).default("CORRECT"),
  segments:z.array(z.object({id:z.string().max(20),text:z.string().max(12000)})).min(1).max(300)
 }).strict().superRefine((v,ctx)=>{

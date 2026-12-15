@@ -1,5 +1,5 @@
 "use client";
-import {WritingButton} from "@/modules/ai/writing-button";
+import {AutomaticWritingReview} from "@/modules/ai/automatic-writing-review";
 import {captureEditorReview,applyEditorReview} from "@/modules/ai/editor-review";
 import {useEffect,useRef,useState} from "react";
 import {ActionIcon,Alert,Button,Checkbox,FileButton,Group,Modal,Popover,Select,Stack,TagsInput,Text,TextInput,Tooltip} from "@mantine/core";
@@ -24,6 +24,7 @@ export function serializeEmailEditor(root:HTMLElement):RichEmailNode[]{
  return walk(root);
 }
 export function EmailCompose({opened,onClose,onSent,clients}:Props){
+ const [draftRevision,setDraftRevision]=useState(0);
  const [draft,setDraft]=useState<{draftId:string;from:string}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[checking,setChecking]=useState(false);
  const [to,setTo]=useState<string[]>([]),[cc,setCc]=useState<string[]>([]),[bcc,setBcc]=useState<string[]>([]),[subject,setSubject]=useState(""),[clientId,setClientId]=useState<string|null>(null);
  const [signature,setSignature]=useState(true),[files,setFiles]=useState<Uploaded[]>([]),[link,setLink]=useState(""),[linkOpen,setLinkOpen]=useState(false);
@@ -33,7 +34,7 @@ export function EmailCompose({opened,onClose,onSent,clients}:Props){
   setBusy(true);setError("");
   creating.current=request({action:"create"}).then(result=>setDraft(result)).catch(cause=>setError(cause.message)).finally(()=>{creating.current=null;setBusy(false);});
  },[opened,draft]);
- function remember(){const selected=window.getSelection();if(selected?.rangeCount&&editor.current?.contains(selected.anchorNode))selection.current=selected.getRangeAt(0).cloneRange();if(editor.current)content.current=editor.current.innerHTML;}
+ function remember(){const selected=window.getSelection();if(selected?.rangeCount&&editor.current?.contains(selected.anchorNode))selection.current=selected.getRangeAt(0).cloneRange();if(editor.current&&content.current!==editor.current.innerHTML){content.current=editor.current.innerHTML;setDraftRevision(v=>v+1);}}
  function format(command:string,value?:string){
   if(busy||checking)return;
   editor.current?.focus();if(selection.current&&editor.current?.contains(selection.current.startContainer)){const current=window.getSelection();current?.removeAllRanges();current?.addRange(selection.current);}
@@ -87,7 +88,7 @@ export function EmailCompose({opened,onClose,onSent,clients}:Props){
     <Tooltip label="Cor do texto"><input type="color" aria-label="Cor do texto" defaultValue="#102a56" disabled={busy||checking} onChange={e=>format("foreColor",e.currentTarget.value)} style={{width:28,height:24,padding:0,border:0,background:"transparent"}}/></Tooltip>
    </Group>
    <div ref={node=>{editor.current=node;if(node&&content.current&&node.innerHTML!==content.current)node.innerHTML=content.current;}} role="textbox" aria-label="Conteúdo do e-mail" aria-multiline="true" contentEditable={!busy&&!checking} suppressContentEditableWarning onInput={remember} onMouseUp={remember} onKeyUp={remember} onBlur={remember} onPaste={event=>{event.preventDefault();const attached=Array.from(event.clipboardData.files);if(attached.length)void upload(attached);else format("insertText",event.clipboardData.getData("text/plain"));}} onDragOver={e=>{if(e.dataTransfer.types.includes("Files"))e.preventDefault();}} onDrop={e=>{if(e.dataTransfer.files.length){e.preventDefault();void upload(Array.from(e.dataTransfer.files));}}} style={{minHeight:230,maxHeight:420,overflowY:"auto",padding:14,border:"1px solid var(--mantine-color-default-border)",borderRadius:8,outline:"none",fontSize:14,overflowWrap:"anywhere"}}/>
-   <WritingButton channel="EMAIL" disabled={busy||checking} capture={()=>captureEditorReview(editor.current)} onApply={(source,segments)=>{applyEditorReview(editor.current,source,segments);selection.current=null;remember();}}/>
+   <AutomaticWritingReview channel="EMAIL" revision={draftRevision} disabled={!opened||busy||checking} capture={()=>captureEditorReview(editor.current)} onApply={(source,segments)=>{applyEditorReview(editor.current,source,segments);selection.current=null;remember();}}/>
    {files.map(file=><Group key={file.id} justify="space-between" wrap="nowrap"><Text size="sm" lineClamp={1}>{file.name} · {(file.size/1024/1024).toFixed(2)} MB</Text><ActionIcon aria-label={"Remover "+file.name} variant="subtle" color="red" disabled={busy||checking} onClick={()=>void remove(file)}><IconTrash size={16}/></ActionIcon></Group>)}
    <Checkbox label="Incluir minha assinatura Fortuno" checked={signature} onChange={e=>setSignature(e.currentTarget.checked)} disabled={busy||checking}/>
    <Group justify="space-between"><Group><Button variant="subtle" color="gray" disabled={busy||checking} leftSection={<IconTrash size={16}/>} onClick={()=>{if(!window.confirm("Descartar esta mensagem não enviada?"))return;setDraft(null);setTo([]);setCc([]);setBcc([]);setSubject("");setFiles([]);setClientId(null);setError("");selection.current=null;content.current="";if(editor.current)editor.current.innerHTML="";onClose();}}>Descartar</Button><FileButton multiple onChange={selected=>void upload(selected)}>{props=><Button {...props} variant="light" leftSection={<IconPaperclip size={17}/>} disabled={!draft||busy||checking}>Anexar arquivos</Button>}</FileButton><Text size="xs" c="dimmed">Até 15 MB por arquivo e 24 MB no total.</Text></Group><Button size="md" leftSection={<IconSend size={18}/>} loading={busy} disabled={!draft} onClick={()=>void send()}>{checking?"Conferir envio":"Enviar"}</Button></Group>

@@ -81,7 +81,7 @@ export function buildAssistantHistory(messages: AssistantHistoryMessage[]) {
       const attachment = record(file);
       return { name: attachment.name, ...(attachment.analysis ? { analysis: attachment.analysis } : {}) };
     });
-    const previousQuery=[...(Array.isArray(metadata.toolEvents)?metadata.toolEvents:[])].reverse().map(record).find(event=>event.name==="query_hub"&&event.ok!==false);
+    const previousQuery=[...(Array.isArray(metadata.toolEvents)?metadata.toolEvents:[])].reverse().map(record).find(event=>["query_hub","get_client_demand"].includes(String(event.name))&&event.ok!==false);
     const args=record(previousQuery?.arguments);
     const queryContext=previousQuery?serializeAssistantData(Object.fromEntries(["area","client_id","query","period_start","period_end"].filter(key=>typeof args[key]==="string").map(key=>[key,args[key]])),1400):"";
     const preview = record(metadata.categoryLearningPreview);
@@ -110,6 +110,7 @@ export function historyRequiredModules(messages:Array<{metadata?:unknown}>):Modu
  if(tool.name==="query_hub"&&typeof args.area==="string"&&map[args.area])result.add(map[args.area]);
  if(tool.name==="audit_client_financials"){result.add("OPERATIONS");result.add("AUDIT");result.add("IMPORTS");}
  if(tool.name==="get_client_notion_access")result.add("NOTION");
+ if(tool.name==="get_client_demand"){result.add("REPORTS");result.add("CLIENTS");}
  if(["get_client_overview","get_client_conta_azul_catalog","audit_client_financials","get_client_financial_position"].includes(String(tool.name)))result.add("CLIENTS");
  }for(const code of Array.isArray(data.requiredModules)?data.requiredModules:[])if(MODULE_CODES.includes(code as ModuleCode))result.add(code as ModuleCode);
  }return [...result];

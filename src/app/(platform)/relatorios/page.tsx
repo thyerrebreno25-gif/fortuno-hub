@@ -1,11 +1,12 @@
 "use client";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
+import {DirectorPanel} from "@/modules/reports/director-panel";
 /* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/set-state-in-effect */
 
 import { FilterPanel } from "@/components/filter-panel";
 
-import { useEffect, useMemo, useState } from "react";
-import {Alert,Badge,Button,Card,Group,Paper,Progress,ScrollArea,Select,SimpleGrid,Stack,Table,Text,ThemeIcon,Title} from "@mantine/core";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {Accordion,Alert,Badge,Button,Card,Group,Paper,Progress,ScrollArea,Select,SimpleGrid,Stack,Table,Text,ThemeIcon,Title} from "@mantine/core";
 import { IconAlertTriangle, IconBuilding, IconClock, IconDownload, IconFileAnalytics, IconRefresh, IconRocket, IconTrendingUp, IconWallet } from "@tabler/icons-react";
 
 type ReportData = any;
@@ -16,13 +17,14 @@ const money=(v:number)=>new Intl.NumberFormat("pt-BR",{style:"currency",currency
 const date=(v:string)=>new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short"}).format(new Date(v));
 
 export default function RelatoriosPage(){
+ const [generalOpened,setGeneralOpened]=useState(false);
  const [period,setPeriod]=useState("30d"); const [data,setData]=useState<ReportData|null>(null); const [loading,setLoading]=useState(true); const [error,setError]=useState("");
- async function load(){setLoading(true);setError("");try{const r=await fetch(`/api/reports?period=${period}`,{cache:"no-store"});const j=await r.json();if(!r.ok)throw new Error(j.error||"Falha ao carregar.");setData(j);}catch(e){setError(e instanceof Error?e.message:"Falha ao carregar relatórios.");}finally{setLoading(false);}}
- useEffect(()=>{void load();},[period]);
+ const load=useCallback(async()=>{setLoading(true);setError("");try{const r=await fetch(`/api/reports?period=${period}`,{cache:"no-store"});const j=await r.json();if(!r.ok)throw new Error(j.error||"Falha ao carregar.");setData(j);}catch(e){setError(e instanceof Error?e.message:"Falha ao carregar relatórios.");}finally{setLoading(false);}},[period]);
+ useEffect(()=>{if(generalOpened)void load();},[load,generalOpened]);
  const maxModule=useMemo(()=>Math.max(...(data?.byModule||[]).map((x:any)=>x.total),1),[data]);
  function exportCsv(){if(!data)return;const rows=[["Área","Indicador","Valor"],["Clientes","Ativos",data.summary.activeClients],["Importações","Processamentos",data.summary.totalImports],["Importações","Concluídos",data.summary.successful],["Importações","Falhas",data.summary.failed],["Operações","Atividades",data.operations.total],["Operações","Concluídas",data.operations.completed],["Operações","Atrasadas",data.operations.overdue],["Operações","Horas",data.operations.hours],["Atendimento","E-mails recebidos",data.serviceCenter.received],["Atendimento","Resolvidos",data.serviceCenter.resolved],["Atendimento","Tempo médio da primeira resposta (min)",data.serviceCenter.averageFirstResponseMinutes],["Onboarding","Ativos",data.summary.activeOnboardings],["Onboarding","Atrasados",data.summary.overdueOnboardings],["Auditoria","Auditorias",data.audits.total],["Auditoria","Achados",data.audits.findings],["Auditoria","Saúde média",`${data.audits.averageHealthScore}%`]];const csv=rows.map((r:any[])=>r.map(v=>`"${String(v).replaceAll('"','""')}"`).join(";")).join("\n");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download=`relatorio_fortuno_hub_${period}.csv`;a.click();URL.revokeObjectURL(a.href);}
- if(loading&&!data)return <FortunoLoading variant="page" label="Carregando"/>;
- return <Stack gap="xl">
+
+ return <Stack gap="xl"><DirectorPanel/><Accordion variant="separated" onChange={value=>setGeneralOpened(Boolean(value))}><Accordion.Item value="general"><Accordion.Control>Visão geral dos demais processos do Hub</Accordion.Control><Accordion.Panel><Stack gap="xl">{loading&&!data&&<FortunoLoading variant="panel" label="Carregando visão geral"/>}
   <Group justify="space-between" align="flex-end"><Stack gap={4}><Text size="xs" fw={800} c="blue" tt="uppercase">Inteligência operacional</Text><Title order={2}>Relatórios</Title></Stack><Group><FilterPanel title="Filtros do relatório"><Select w={180} data={[{value:"7d",label:"Últimos 7 dias"},{value:"30d",label:"Últimos 30 dias"},{value:"90d",label:"Últimos 90 dias"},{value:"year",label:"Ano atual"}]} value={period} onChange={v=>setPeriod(v||"30d")}/></FilterPanel><Button variant="default" leftSection={<IconRefresh size={17}/>} onClick={load} loading={loading}>Atualizar</Button><Button leftSection={<IconDownload size={17}/>} onClick={exportCsv} disabled={!data}>Exportar resumo</Button></Group></Group>
   {error&&<Alert color="red" icon={<IconAlertTriangle size={18}/>}>{error}</Alert>}
   {data&&<>
@@ -49,5 +51,5 @@ export default function RelatoriosPage(){
    <SimpleGrid cols={{base:1,xl:2}}><Paper withBorder radius="lg" p="lg"><Stack gap="lg"><Title order={4}>Desempenho por usuário</Title>{data.byUser.length?data.byUser.map((i:any,index:number)=><Group key={i.name} justify="space-between"><Group><Badge variant="light">#{index+1}</Badge><Text fw={700}>{i.name}</Text></Group><Text fw={800}>{i.total}</Text></Group>):<Text c="dimmed">Sem dados no período.</Text>}</Stack></Paper><Paper withBorder radius="lg" p="lg"><Stack gap="lg"><Title order={4}>Situação dos processamentos</Title>{data.byStatus.map((i:any)=><Group key={i.name} justify="space-between"><Badge color={statusColor[i.name]} variant="light">{statusLabel[i.name]||i.name}</Badge><Text fw={800}>{i.total}</Text></Group>)}</Stack></Paper></SimpleGrid>
    <Paper withBorder radius="lg"><Group p="lg" justify="space-between"><Stack gap={2}><Title order={4}>Detalhamento recente</Title><Text size="sm" c="dimmed">Dados persistidos pelas telas de importação.</Text></Stack><ThemeIcon variant="light"><IconClock size={19}/></ThemeIcon></Group><ScrollArea><Table miw={900} verticalSpacing="sm"><Table.Thead><Table.Tr><Table.Th>Arquivo</Table.Th><Table.Th>Módulo</Table.Th><Table.Th>Cliente</Table.Th><Table.Th>Usuário</Table.Th><Table.Th>Data</Table.Th><Table.Th>Status</Table.Th></Table.Tr></Table.Thead><Table.Tbody>{data.recent.map((i:any)=><Table.Tr key={i.id}><Table.Td fw={700}>{i.name}</Table.Td><Table.Td>{moduleLabel[i.module]||i.module}</Table.Td><Table.Td>{i.client||"Sem cliente"}</Table.Td><Table.Td>{i.user}</Table.Td><Table.Td>{date(i.createdAt)}</Table.Td><Table.Td><Badge color={statusColor[i.status]} variant="light">{statusLabel[i.status]||i.status}</Badge></Table.Td></Table.Tr>)}</Table.Tbody></Table></ScrollArea></Paper>
   </>}
- </Stack>;
+ </Stack></Accordion.Panel></Accordion.Item></Accordion></Stack>;
 }

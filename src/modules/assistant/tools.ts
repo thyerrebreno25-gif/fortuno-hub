@@ -1,3 +1,5 @@
+import {ASSISTANT_AREAS} from "./capabilities";
+import {getRolePermissions} from "@/modules/permissions/permissions";
 import {explicitReaderIntent,type ReaderIntent} from "./file-intent";
 import { queryHub, requireAssistantModule } from "./hub-queries";
 import type { HubArea } from "./capabilities";
@@ -28,6 +30,9 @@ function asJson(value: unknown): Prisma.InputJsonValue {
 }
 
 export const ASSISTANT_TOOL_DEFINITIONS = [
+ {type:"function",name:"get_hub_capabilities",description:"Lista as abas que o usuário pode consultar, as áreas de dados disponíveis e os caminhos. Use para descobrir a ferramenta adequada antes de dizer que não consegue ler uma aba.",parameters:{type:"object",properties:{},required:[],additionalProperties:false}},
+ {type:"function",name:"get_client_demand",description:"Consulta a visão da diretoria por cliente: tempo de rotinas/avulsas/onboarding, atendimento ativo sem sobreposição estimada, chamados WhatsApp, e-mails e tickets financeiros, resoluções e colaboradores. Restrito a quem pode ver Relatórios; somente leitura. Tempo de espera não é esforço.",parameters:{type:"object",properties:{client_id:{type:"string",description:"ID confirmado ou vazio para a carteira permitida."},period_start:{type:"string",description:"AAAA-MM-DD."},period_end:{type:"string",description:"AAAA-MM-DD."}},required:["client_id","period_start","period_end"],additionalProperties:false}},
+
  {type:"function",name:"prepare_file_reader",description:"Encaminha um anexo desta pergunta ao leitor de Faturas, Extratos, Adquirentes ou Notas de compra. Use após identificar o tipo de um arquivo sem nome evidente. Não cria lançamentos nem executa envio financeiro; prepara botão para revisão no módulo.",parameters:{type:"object",properties:{file_name:{type:"string"},reader:{type:"string",enum:["INVOICE","STATEMENT","ACQUIRER","PURCHASE"]}},required:["file_name","reader"],additionalProperties:false}},
  {type:"function",name:"query_hub",description:"Consulta dados reais de uma área do Hub, com acesso por módulo e cliente. Somente leitura; resultados e listas parciais são explícitos.",parameters:{type:"object",properties:{area:{type:"string",enum:["tasks","email","whatsapp","obligations","onboarding","audit","people","calendar","imports","notices","mapping","history","connections","reports","daily","campaigns","support"]},client_id:{type:"string",description:"ID real do cliente ou vazio para a carteira permitida."},query:{type:"string",description:"Pergunta atual; preserva pedidos de pendentes, atrasadas, impedidas e resolvidos."},period_start:{type:"string",description:"AAAA-MM-DD ou vazio sem filtro de período."},period_end:{type:"string",description:"AAAA-MM-DD ou vazio sem filtro."}},required:["area","client_id","query","period_start","period_end"],additionalProperties:false}},
  {type:"function",name:"get_client_financial_position",description:"Consulta específica no Conta Azul: saldo atual por conta, valores em aberto a receber/pagar ou inadimplência (títulos vencidos em aberto). Evita carregar uma auditoria inteira. Informa limites; não cria percentual sem base.",parameters:{type:"object",properties:{client_id:{type:"string"},metric:{type:"string",enum:["BALANCE","OPEN_RECEIVABLES","OVERDUE_RECEIVABLES","OPEN_PAYABLES"]},period_start:{type:"string",description:"AAAA-MM-DD ou vazio para todos os vencimentos disponíveis."},period_end:{type:"string",description:"AAAA-MM-DD ou vazio."}},required:["client_id","metric","period_start","period_end"],additionalProperties:false}},
@@ -586,6 +591,8 @@ export async function executeAssistantTool(
       examples: result.preview.candidates.slice(0, 5).map((item) => ({ description: item.description, status: item.status, categories: item.options.map((option) => option.category) })) };
   }
   if (name === "get_platform_guide") return searchPlatformGuide(String(args.topic || ""));
+  if(name==="get_hub_capabilities"){const permissions=await getRolePermissions(context.member.organizationId,context.member.role);return ASSISTANT_AREAS.filter(a=>permissions[a.module].canView).map(a=>({name:a.title,path:a.path,liveArea:a.live||null,guide:a.live?"query_hub":"get_platform_guide"}));}
+  if(name==="get_client_demand"){await requireAssistantModule(context.member,"REPORTS");const {clientDemandReport}=await import("@/modules/reports/client-demand-server");const result=await clientDemandReport(context.member,{from:String(args.period_start||""),to:String(args.period_end||""),clientId:String(args.client_id||"")||undefined});return {source:{queriedAt:result.generatedAt,access:result.access},period:result.period,summary:result.summary,clients:result.clients,operators:result.operators,definitions:result.definitions};}
   if (name === "search_clients") return searchClients(context.member, String(args.query || ""));
   if (name === "get_client_overview") return getClientOverview(context.member, String(args.client_id || ""));
   if (name === "get_client_conta_azul_catalog") {

@@ -1,3 +1,4 @@
+import {whatsappRealtimeTopic} from "@/modules/whatsapp/realtime-server";
 import { currentWhatsAppAccount } from "@/modules/whatsapp/account-scope";
 import { canViewWhatsAppManagement } from "@/modules/whatsapp/management-access";
 import { NextResponse } from "next/server";
@@ -12,7 +13,7 @@ import { connectionView, whatsappConnection } from "@/modules/whatsapp/uazapi-se
 export async function GET() {
   const member = await getServiceCenterMember();
 
-  if (!member) {
+  if (!member||member.active===false) {
     return NextResponse.json({ error: "Sessão inválida." }, { status: 401 });
   }
 
@@ -65,6 +66,7 @@ export async function GET() {
   return NextResponse.json({
     mode: connection.status === "CONNECTED" && "webhookReady" in connection && connection.webhookReady ? "CONNECTED" : "DISCONNECTED",
     accountKey: (await currentWhatsAppAccount(member.organizationId)).accountKey,
+    realtimeTopic:whatsappRealtimeTopic(member.organizationId),
     currentUser: member.user,
     canEdit: permission.canEdit,
     canViewManagement: canViewWhatsAppManagement(member.role, permission.canView),

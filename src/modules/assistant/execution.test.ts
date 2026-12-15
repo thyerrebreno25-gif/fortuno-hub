@@ -12,8 +12,9 @@ describe("modos e contexto da assistente",()=>{
   expect(assistantExecution("AUTO","Analise a distribuição das tarefas da equipe e compare os gargalos",[])).toBe("AI");
   expect(assistantExecution("INTERNAL","Analise todos os gargalos",[])).toBe("INTERNAL");
  });
- it("preserva a consulta privada de acessos do Notion em todos os modos",()=>{
-  expect(assistantExecution("AI","Busque no Notion a conta do Bradesco do cliente Jadlog",[])).toBe("INTERNAL");
+ it("deixa a IA escolher a consulta do Notion sem forçar respostas da base",()=>{
+  expect(assistantExecution("AI","Busque no Notion a conta do Bradesco do cliente Jadlog",[])).toBe("AI");
+  expect(assistantExecution("AUTO","Busque no Notion a conta do Bradesco do cliente Jadlog",[])).toBe("INTERNAL");
  });
  it("não confunde diárias com ações de Daily",()=>{
   expect(planAssistantRequest("Quais atividades diárias estão abertas hoje?")).toMatchObject({kind:"HUB",area:"tasks"});

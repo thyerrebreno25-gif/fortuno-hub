@@ -1,3 +1,4 @@
+vi.mock("@/modules/whatsapp/realtime-server",()=>({queueWhatsAppChange:vi.fn(),publishWhatsAppChange:vi.fn(async()=>true),whatsappRealtimeTopic:vi.fn(()=>"test-topic")}));
 vi.mock("@/modules/whatsapp/uazapi-server",()=>({checkConnection:vi.fn(),whatsappConnection:vi.fn()}));
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/modules/whatsapp/media-archive",()=>({processWhatsAppMediaArchives:vi.fn()}));

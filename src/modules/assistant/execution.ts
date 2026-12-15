@@ -6,8 +6,8 @@ export function assistantExecution(mode:AssistantMode,prompt:string,history:Arra
  if(mode==="INTERNAL"||hasFiles)return "INTERNAL";
  const notion=notionFollowUp(prompt,history,clientId),plan=planAssistantRequest(notion);
  // Credential-bearing sources stay in the private reader in every mode.
- if(plan.kind==="NOTION")return "INTERNAL";
  if(mode==="AI")return "AI";
+ if(plan.kind==="NOTION")return "INTERNAL";
  if(["GREETING","LEARNING","WORKFLOW","HELP","POSITION","OVERVIEW"].includes(plan.kind)||hubFollowUp(prompt,history,clientId))return "INTERNAL";
  const text=internalText(prompt);
  if(plan.kind==="HUB"&&text.length<140&&/^(?:quais|quantas|quantos|quantidade|total|liste)\b/.test(text)&&!/\b(?:compare|comparar|explique|analise|relacione|porque|por que|tambem)\b/.test(text))return "INTERNAL";

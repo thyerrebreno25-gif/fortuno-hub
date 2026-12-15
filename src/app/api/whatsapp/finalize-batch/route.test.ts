@@ -1,3 +1,4 @@
+vi.mock("@/modules/whatsapp/realtime-server",()=>({queueWhatsAppChange:vi.fn(),publishWhatsAppChange:vi.fn(async()=>true),whatsappRealtimeTopic:vi.fn(()=>"test-topic")}));
 import {beforeEach,expect,it,vi} from "vitest";
 const invalidate=vi.hoisted(()=>vi.fn());
 vi.mock("next/cache",()=>({revalidateTag:invalidate}));

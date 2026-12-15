@@ -1,3 +1,4 @@
+import {queueWhatsAppChange} from "@/modules/whatsapp/realtime-server";
 import {finalizationNote} from "@/modules/whatsapp/finalization";
 import {revalidateTag} from "next/cache";
 import {liveMonitoringTag} from "@/modules/whatsapp/monitoring-cache";
@@ -54,5 +55,6 @@ export async function POST(request:Request) {
     return rows;
   });
   if(closed.length)try {revalidateTag(liveMonitoringTag(member.organizationId,account.recipient),{expire:0});} catch { /* The calls are already finalized; monitoring also refreshes periodically. */ }
+  if(closed.length)queueWhatsAppChange(member.organizationId);
   return NextResponse.json({closedIds:closed.map(t=>t.id),skipped:snapshots.length-closed.length});
 }

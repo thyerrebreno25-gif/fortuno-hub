@@ -1,6 +1,6 @@
 vi.mock("@/modules/api-usage/server",()=>({aiProviderPolicy:vi.fn(async()=>({enabled:true,model:"gpt-6-luna",fallbackToInternal:true,dailyRequestLimit:50,revision:1})),openAIFetch:vi.fn((_scope:unknown,path:string,init:RequestInit)=>fetch("https://api.openai.com/v1/"+path,init))}));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("./tools", () => ({ ASSISTANT_TOOL_DEFINITIONS: [{name:"search_clients"},{name:"audit_client_financials"},{name:"create_support_ticket"}], executeAssistantTool: vi.fn() }));
+vi.mock("./tools", () => ({ ASSISTANT_TOOL_DEFINITIONS: [{name:"get_client_notion_access"},{name:"search_clients"},{name:"audit_client_financials"},{name:"create_support_ticket"}], executeAssistantTool: vi.fn() }));
 import { runFortunoAssistant, formatFortunoAnswer, OpenAIRequestError } from "./openai";
 import { executeAssistantTool } from "./tools";
 import type { AssistantMember } from "./auth";
@@ -144,4 +144,11 @@ describe("preservação da resposta na apresentação",()=>{
   await expect(formatFortunoAnswer("Original completo com ressalvas.",{member,conversationId:"c"})).rejects.toThrow("não concluiu");
   expect(remote).toHaveBeenCalledTimes(1);
  });
+});
+
+
+it("IA aciona leitura privada do Notion sem receber credenciais no resultado da ferramenta",async()=>{
+ const fetchMock=vi.fn<typeof fetch>().mockResolvedValueOnce(toolCall("private","get_client_notion_access",'{"client_id":"client1","query":"Banco"}')).mockResolvedValueOnce(response({id:"done",output_text:"Encontrei os dados consultados abaixo."}));
+ vi.stubGlobal("fetch",fetchMock);vi.mocked(executeAssistantTool).mockResolvedValue({client:{id:"client1",name:"Cliente",document:null,serviceAliases:null},queriedAt:"agora",sourceUrl:"https://notion.so/example",notices:[],sections:[{title:"Banco",text:"senha: SEGREDO_PRIVADO",url:"https://notion.so/example"}]});
+ const result=await request([],"Busque os dados do banco no Notion");expect(result.text).toContain("SEGREDO_PRIVADO");expect(JSON.stringify(fetchMock.mock.calls)).not.toContain("SEGREDO_PRIVADO");expect(result.toolEvents[0]).toMatchObject({name:"get_client_notion_access",ok:true});
 });

@@ -1,4 +1,5 @@
 "use client";
+import {useWhatsAppRealtime} from "@/modules/whatsapp/realtime";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import {applyMessageMutation,type MessageMutation} from "@/modules/whatsapp/message-edit";
 import {WhatsAppSidebarSection} from "@/modules/whatsapp/sidebar-section";
@@ -82,6 +83,7 @@ type View = InboxView;
 type Section = "INBOX" | "MONITORING" | "MANAGEMENT" | "DIRECTORY";
 
 type Bootstrap = {
+  realtimeTopic?:string;
   accountKey: string | null;
   mode: string;
   currentUser: { id: string; name: string | null; email: string };
@@ -220,6 +222,8 @@ async function readResponse<T>(response: Response) {
 export default function WhatsAppPage() {
   const [batchRequests,setBatchRequests]=useState({transfer:0,finalize:0});
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
+  const forceRefresh=useRef(false),syncWake=useRef<()=>void>(()=>{});
+  useWhatsAppRealtime(bootstrap?.realtimeTopic,()=>{forceRefresh.current=true;syncWake.current();});
   const [boxesMinimized,setBoxesMinimized] = useState(false);
   const [listMinimized,setListMinimized] = useState(false);
   const [contextMinimized,setContextMinimized] = useState(true);
@@ -324,10 +328,10 @@ export default function WhatsAppPage() {
     const request = ++listRequest.current;
     if (!partialList.current && !onlyUnread) {
     const snapshot = await readResponse<{ tickets: Ticket[]; stats: Stats; hasMore: boolean }>(await fetch("/api/whatsapp?view=GENERAL&kind=ALL&status=ALL&light=1", { cache: "no-store" }));
-    if (request !== listRequest.current) return;
+    if (request !== listRequest.current) return false;
     for (const ticket of snapshot.tickets) ticketVersions.current.set(ticket.id, (ticket as Ticket & {updatedAt?:string}).updatedAt || "");
     if (!snapshot.hasMore) {
-      setInbox({ tickets: snapshot.tickets, complete: true, key: "" }); setStats(snapshot.stats); return;
+      setInbox({ tickets: snapshot.tickets, complete: true, key: "" }); setStats(snapshot.stats); return true;
     }
     partialList.current = true;
     }
@@ -337,10 +341,10 @@ export default function WhatsAppPage() {
     const payload = await readResponse<{ tickets: Ticket[]; stats: Stats }>(
       await fetch(`/api/whatsapp?${params}`, { cache: "no-store" }),
     );
-    if (request !== listRequest.current) return;
+    if (request !== listRequest.current) return false;
     for (const ticket of payload.tickets) ticketVersions.current.set(ticket.id, (ticket as Ticket & {updatedAt?:string}).updatedAt || "");
     setInbox({ tickets: payload.tickets, complete: false, key: JSON.stringify([view, chatKind, chatStatus, search.trim(), onlyUnread]) });
-    setStats(payload.stats);
+    setStats(payload.stats); return true;
   }, [search, view, chatKind, chatStatus, onlyUnread]);
 
   const rememberDetail=useCallback((id:string,incoming:TicketDetail)=>{
@@ -440,6 +444,7 @@ export default function WhatsAppPage() {
     async function sync() {
       if (cancelled || busy || document.hidden) return;
       busy = true;
+      const forced=forceRefresh.current;forceRefresh.current=false;
       try {
         const state = await readResponse<{ revision: string; mode: string; accountKey: string | null; historySync: HistorySync | null }>(await fetch("/api/whatsapp/updates", { cache: "no-store", signal: controller.signal }));
         if (cancelled) return;
@@ -455,22 +460,23 @@ export default function WhatsAppPage() {
         setHistorySync(state.historySync || null);
         if (state.mode !== "CONNECTED") return;
         if (lastRevision.current && lastRevision.current !== state.revision) window.dispatchEvent(new Event("fortuno:notifications-refresh"));
-        if (section === "INBOX" && lastRevision.current !== state.revision) {
-          await loadList();
-          if (cancelled) return;
+        if (section === "INBOX" && (forced||lastRevision.current !== state.revision)) {
+          const applied=await loadList();
+          if (cancelled||!applied) return;
           const currentId = selectedRef.current;
-          if (currentId && detailCache.current.get(currentId)?.updatedAt !== ticketVersions.current.get(currentId)) await loadDetail(currentId, true);
+          if (currentId && (forced||detailCache.current.get(currentId)?.updatedAt !== ticketVersions.current.get(currentId))) await loadDetail(currentId, true);
           if (!cancelled) lastRevision.current = state.revision;
         }
         if (!cancelled) setSyncError(false);
       } catch { if (!cancelled) setSyncError(true); }
-      finally { busy = false; }
+      finally { busy = false;if(!cancelled&&forceRefresh.current&&!document.hidden)queueMicrotask(()=>void sync()); }
     }
+    syncWake.current=()=>{void sync();};
     const start = setTimeout(() => { void sync(); }, 0);
     const timer = setInterval(() => { void sync(); }, 2000);
     const resume = () => { void sync(); };
     window.addEventListener("focus", resume); document.addEventListener("visibilitychange", resume);
-    return () => { cancelled = true; controller.abort(); clearTimeout(start); clearInterval(timer); window.removeEventListener("focus", resume); document.removeEventListener("visibilitychange", resume); };
+    return () => { cancelled = true;syncWake.current=()=>{}; controller.abort(); clearTimeout(start); clearInterval(timer); window.removeEventListener("focus", resume); document.removeEventListener("visibilitychange", resume); };
   }, [connected, section, saving, loadList, loadDetail, onConnectionStatus]);
 
   const clientOptions = useMemo(

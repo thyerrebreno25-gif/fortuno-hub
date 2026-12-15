@@ -1,3 +1,4 @@
+import {HUB_WORKFLOW_KNOWLEDGE,publishedHubKnowledge} from "./hub-knowledge";
 import { ASSISTANT_AREAS } from "./capabilities";
 export const FORTUNO_PLATFORM_GUIDE = [
   { topic: "rendimentos validacao saldo fechamento historico", content: "Rendimentos confere automaticamente contas selecionadas: saldo CA na data final + rendimento a lançar deve igualar a soma do Saldo bruto das linhas Rendimento até esta data do extrato. Previsão de IR não entra. Tipos mapeados à mesma conta são agregados. Para datas passadas, o saldo é reconstruído do saldo atual removendo recebimentos, pagamentos, transferências e saldos iniciais posteriores. Consulta incompleta ou saldo que muda durante a leitura gera Não validado. Saldo já igual ao extrato sem novo rendimento pede conferência de possível registro anterior; não é prova isolada de duplicidade. O envio real de rendimentos está habilitado com confirmação." },
@@ -73,15 +74,16 @@ function normalize(value: string) {
 }
 
 export function searchPlatformGuide(topic: string) {
-  const terms = normalize(topic).split(" ").filter((term) => term.length > 2);
-  const ranked = [...FORTUNO_PLATFORM_GUIDE,...ASSISTANT_AREAS.map(a=>({topic:a.terms,content:a.guide+" Abra "+a.path+"."}))].map((item) => {
+  const ignored=new Set(["como","qual","quais","que","para","sobre","uma","uns","das","dos","tem","hub","fortuno"]);
+  const terms = normalize(topic).split(" ").filter((term) => term.length > 2&&!ignored.has(term));
+  const ranked = [...HUB_WORKFLOW_KNOWLEDGE,...FORTUNO_PLATFORM_GUIDE,...publishedHubKnowledge(),...ASSISTANT_AREAS.map(a=>({topic:a.terms,content:a.guide+" Abra "+a.path+"."}))].map((item) => {
     const text = normalize(`${item.topic} ${item.content}`);
     return {
       ...item,
       score: terms.reduce((score, term) => score + (text.includes(term) ? 1 : 0), 0),
     };
   }).sort((left, right) => right.score - left.score);
-  const matches = ranked.filter((item) => item.score > 0).slice(0, 4);
+  const matches = ranked.filter((item) => item.score > 0).slice(0, 6);
   return (matches.length ? matches : (/^(ajuda|fortuno|hub|plataforma)$/.test(normalize(topic)) ? ranked.slice(0,4) : [])).map((item) => ({
     topic: item.topic,
     content: item.content,
