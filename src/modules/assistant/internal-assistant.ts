@@ -90,7 +90,7 @@ export async function runInternalAssistant(input: {
       client = { id: found[0].id, name: found[0].name };
     }
     if (plan.kind === "HUB") {
-      const data = await run("query_hub", {area:plan.area,client_id:follow?.clientId??client?.id??"",query,period_start:plan.period?.start||"",period_end:plan.period?.end||""}) as Awaited<ReturnType<typeof queryHub>>;
+      const data = await run("query_hub", {area:plan.area,search_term:follow?.searchTerm||"",record_id:follow?.recordId||"",status:follow?.status||"",offset:follow?.offset||0,client_id:follow?.clientId??client?.id??"",query,period_start:plan.period?.start||"",period_end:plan.period?.end||""}) as Awaited<ReturnType<typeof queryHub>>;
       result.text = formatHubResult(data,query); if(data.href)result.links=[{label:"Abrir "+(data.title||"área"),href:data.href}];return result;
     }
     if (!client) { result.text = "Informe o nome ou CNPJ do cliente na mensagem para consultar informações ou gerar um relatório."; return result; }

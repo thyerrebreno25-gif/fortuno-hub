@@ -549,7 +549,7 @@
 .folderButton {font-size:13px;min-height:36px;}
 .folderButton:hover,.clientButton:hover {background:var(--fortuno-surface-raised,#eaf1f9);}
 .folderActive,.clientActive {background:var(--mantine-color-blue-light)!important;color:var(--mantine-color-blue-light-color);font-weight:700;}
-.folderCount {font-size:11px;min-width:18px;text-align:right;color:var(--fortuno-muted,#68778d);font-variant-numeric:tabular-nums;}
+.folderCount {font-size:13px;font-weight:700;min-width:18px;text-align:right;color:var(--fortuno-muted,#68778d);font-variant-numeric:tabular-nums;white-space:nowrap;}
 .clientSectionTitle {display:flex;align-items:center;gap:7px;border:0;background:transparent;color:inherit;cursor:pointer;font-size:12px;font-weight:750;width:100%;padding:16px 8px 10px;}
 .clientSectionTitle span {flex:1;text-align:left;}
 .clientNavigation {display:flex;flex-direction:column;min-height:100px;flex:1;gap:8px;}
@@ -557,7 +557,8 @@
 .clientScroll {flex:1;min-height:0;}
 .clientButton {font-size:12px;padding:9px 8px;min-height:38px;}
 .clientButton>span {overflow-wrap:anywhere;min-width:0;}
-.clientButton small {color:var(--fortuno-muted,#68778d);font-variant-numeric:tabular-nums;}
+.clientButton small {font-size:13px;font-weight:700;color:var(--fortuno-muted,#68778d);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.clientSectionTitle :global(.mantine-Text-root) {font-size:13px;font-weight:700;white-space:nowrap;}
 .mailList {display:flex;flex-direction:column;min-height:0;min-width:0;border-right:1px solid var(--fortuno-line,#dfe6ee);}
 .mailListHeading {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px;border-bottom:1px solid var(--fortuno-line,#dfe6ee);min-height:65px;flex-shrink:0;}
 .mailListHeading>div {min-width:0;}

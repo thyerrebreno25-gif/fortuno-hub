@@ -1,10 +1,14 @@
 import {beforeEach,expect,it,vi} from 'vitest';
 vi.mock('server-only',()=>({}));
-const m=vi.hoisted(()=>({members:vi.fn(),query:vi.fn(),client:vi.fn()}));
-vi.mock('@/lib/prisma',()=>({prisma:{organizationMember:{findMany:m.members},$queryRaw:m.query,client:{findFirst:m.client}}}));
-import {obligationClientScope,requireObligationClient} from './access';
+const m=vi.hoisted(()=>({members:vi.fn(),query:vi.fn(),client:vi.fn(),member:vi.fn()}));
+vi.mock('@/lib/prisma',()=>({prisma:{organizationMember:{findMany:m.members,findFirst:m.member},$queryRaw:m.query,client:{findFirst:m.client}}}));
+import {obligationClientScope,requireObligationClient,defaultObligationView} from './access';
 const member={userId:'me',organizationId:'org',role:'OPERATOR' as const,canEdit:true,user:{name:'User',email:'u@example.invalid'}};
 beforeEach(()=>{vi.clearAllMocks();m.query.mockResolvedValue([{clientId:'delegated'}]);m.members.mockResolvedValue([{userId:'me'},{userId:'direct-report'}]);});
 it('restricts an operator to their portfolio and explicitly delegated obligations',async()=>{const scope=await obligationClientScope(member);expect(scope).toMatchObject({organizationId:'org',OR:expect.arrayContaining([{payableResponsibleId:{in:['me']}},{id:{in:['delegated']}}])});const values=m.query.mock.calls[0].slice(1);expect(values).toContain('org');expect(values).toContainEqual(['me']);});
 it('restricts a manager to themselves and direct reports and leaves the organization boundary explicit',async()=>{const scope=await obligationClientScope({...member,role:'MANAGER'});expect(m.members.mock.calls[0][0].where).toMatchObject({organizationId:'org',active:true,OR:[{userId:'me'},{teamLeader:{userId:'me'}}]});expect(scope).toMatchObject({organizationId:'org',OR:expect.arrayContaining([{receivableResponsibleId:{in:['me','direct-report']}}])});});
 it('does not allow writing outside the visible client scope or with read-only permission',async()=>{m.client.mockResolvedValue(null);await expect(requireObligationClient(member,'foreign',true)).rejects.toMatchObject({status:404});expect(m.client.mock.calls[0][0].where.AND[1]).toEqual({id:'foreign'});await expect(requireObligationClient({...member,canEdit:false},'own',true)).rejects.toMatchObject({status:403});});
+
+it('abre na carteira pessoal para operador e equipe para gestor',()=>{expect(defaultObligationView(member)).toBe('MINE');expect(defaultObligationView({...member,role:'MANAGER'})).toBe('SQUAD');expect(defaultObligationView({...member,role:'MASTER'})).toBe('ALL');});
+it('o filtro de equipe usa o vínculo cadastrado do operador',async()=>{m.member.mockResolvedValue({id:'op',teamLeaderId:'leader',isTeamLeader:false});const scope=await obligationClientScope(member,'SQUAD');expect(m.members.mock.calls[0][0].where).toMatchObject({organizationId:'org',active:true,OR:[{id:'leader'},{teamLeaderId:'leader'},{userId:'me'}]});expect(scope.organizationId).toBe('org');});
+it('consultar todas não altera o escopo de escrita nem a proteção dos documentos',async()=>{expect(await obligationClientScope(member,'ALL')).toEqual({organizationId:'org'});m.client.mockResolvedValue(null);await expect(requireObligationClient(member,'other',true)).rejects.toMatchObject({status:404});await expect(requireObligationClient(member,'other')).rejects.toMatchObject({status:404});expect(m.client.mock.calls[0][0].where.AND[0]).toHaveProperty('OR');});

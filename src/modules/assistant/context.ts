@@ -1,3 +1,4 @@
+import {HUB_AREA_MODULE} from "./capabilities";
 import {MODULE_CODES,type ModuleCode} from "@/modules/permissions/catalog";
 export const ASSISTANT_HISTORY_MESSAGES = 8;
 export const ASSISTANT_HISTORY_CHARS = 12_000;
@@ -32,7 +33,11 @@ export function serializeAssistantData(value: unknown, maxChars = ASSISTANT_TOOL
         cuts.push(path);
         return `${item.slice(0, maxString)}… [texto reduzido]`;
       }
+      if(typeof item==="bigint")return item.toString();
+      if(item instanceof Date)return Number.isFinite(+item)?item.toISOString():null;
       if (item === null || typeof item !== "object") return item;
+      const json=(item as {toJSON?:()=>unknown}).toJSON;
+      if(typeof json==="function"){const encoded=json.call(item);if(encoded===null||["string","number","boolean"].includes(typeof encoded))return encoded;}
       if (depth > 8) { cuts.push(path); return "[detalhe omitido]"; }
       if (Array.isArray(item)) {
         if (item.length > limit) cuts.push(`${path}: ${item.length - limit} item(ns) omitido(s)`);
@@ -83,7 +88,7 @@ export function buildAssistantHistory(messages: AssistantHistoryMessage[]) {
     });
     const previousQuery=[...(Array.isArray(metadata.toolEvents)?metadata.toolEvents:[])].reverse().map(record).find(event=>["query_hub","get_client_demand"].includes(String(event.name))&&event.ok!==false);
     const args=record(previousQuery?.arguments);
-    const queryContext=previousQuery?serializeAssistantData(Object.fromEntries(["area","client_id","query","period_start","period_end"].filter(key=>typeof args[key]==="string").map(key=>[key,args[key]])),1400):"";
+    const queryContext=previousQuery?serializeAssistantData(Object.fromEntries(["area","client_id","query","period_start","period_end","search_term","record_id","status","offset"].filter(key=>typeof args[key]==="string"||typeof args[key]==="number").map(key=>[key,args[key]])),1400):"";
     const preview = record(metadata.categoryLearningPreview);
     const previewContext = metadata.categoryLearningPreview ? serializeAssistantData({
       client: preview.client, account: preview.account, period: preview.period,
@@ -104,10 +109,10 @@ export function buildAssistantHistory(messages: AssistantHistoryMessage[]) {
 }
 
 export function historyRequiredModules(messages:Array<{metadata?:unknown}>):ModuleCode[]{
- const map:Record<string,ModuleCode>={tasks:"OPERATIONS",email:"SERVICE_CENTER",whatsapp:"WHATSAPP",obligations:"OBLIGATIONS",onboarding:"ONBOARDING",audit:"AUDIT",people:"COLLABORATORS",calendar:"CALENDAR",imports:"IMPORTS",notices:"NOTICES",mapping:"OPERATIONAL_MAPPING",history:"HISTORY",connections:"SETTINGS",reports:"REPORTS",daily:"DAILY_ACTIVITIES",campaigns:"CAMPAIGNS",support:"SUPPORT"};
+ const map:Partial<Record<string,ModuleCode>>=HUB_AREA_MODULE;
  const result=new Set<ModuleCode>();
  for(const message of messages){const data=record(message.metadata); for(const event of Array.isArray(data.toolEvents)?data.toolEvents:[]){const tool=record(event),args=record(tool.arguments); if(tool.ok===false)continue;
- if(tool.name==="query_hub"&&typeof args.area==="string"&&map[args.area])result.add(map[args.area]);
+ if(tool.name==="query_hub"&&typeof args.area==="string"&&map[args.area])result.add(map[args.area]!);
  if(tool.name==="audit_client_financials"){result.add("OPERATIONS");result.add("AUDIT");result.add("IMPORTS");}
  if(tool.name==="get_client_notion_access")result.add("NOTION");
  if(tool.name==="get_client_demand"){result.add("REPORTS");result.add("CLIENTS");}

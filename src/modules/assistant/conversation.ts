@@ -1,3 +1,4 @@
+import {HUB_AREA_MODULE} from "./capabilities";
 const internalText=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9/ -]+/g," ").replace(/\s+/g," ").trim();
 export function socialReply(prompt:string,userName?:string|null){
  const text=internalText(prompt).replace(/^(?:assistente|fortuno)\s+/,"").replace(/\s+(?:assistente|fortuno)$/,"");
@@ -25,8 +26,8 @@ export function hubFollowUp(prompt:string,history:Array<{role:string;metadata?:u
  const meta=previous?.metadata as {toolEvents?:Array<{name?:string;arguments?:Record<string,unknown>;ok?:boolean}>}|undefined;
  const tool=[...(meta?.toolEvents||[])].reverse().find(t=>t.name==="query_hub"&&t.ok!==false);
  const args=tool?.arguments;
- if(!args||typeof args.area!=="string"||!["tasks","daily","email","whatsapp","obligations","onboarding","audit","people","calendar","imports","notices","mapping","history","connections","reports","campaigns","support"].includes(args.area))return null;
+ if(!args||typeof args.area!=="string"||!Object.hasOwn(HUB_AREA_MODULE,args.area))return null;
  if(args.client_id&&args.client_id!==clientId)return null;
- return {area:args.area as import("./capabilities").HubArea,clientId:typeof args.client_id==="string"?args.client_id:"",query:String(args.query||"")+" — "+prompt,
+ return {area:args.area as import("./capabilities").HubArea,clientId:typeof args.client_id==="string"?args.client_id:"",query:String(args.query||"")+" — "+prompt,searchTerm:typeof args.search_term==="string"?args.search_term:"",recordId:typeof args.record_id==="string"?args.record_id:"",status:typeof args.status==="string"?args.status:"",offset:typeof args.offset==="number"?args.offset:0,
  period:typeof args.period_start==="string"&&args.period_start&&typeof args.period_end==="string"&&args.period_end?{start:args.period_start,end:args.period_end}:undefined};
 }

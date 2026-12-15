@@ -3,23 +3,26 @@ import {createHash} from 'node:crypto';
 import {prisma} from '@/lib/prisma';
 import {operationApprovalAudience} from '@/modules/operations/approval-audience';
 import {trackingMonthInput,defaultObligations,obligationDue,templateInput,type ObligationTemplate,type ObligationRow,type ObligationDocument} from './model';
-import {ObligationError,obligationClientScope,requireObligationClient,type ObligationMember} from './access';
+import {ObligationError,obligationClientScope,defaultObligationView,type ObligationViewScope,requireObligationClient,type ObligationMember} from './access';
 import {object} from '@/modules/notion/model';
 export const obligationId=(org:string,client:string,month:string,kind:string)=>createHash('sha256').update(JSON.stringify([org,client,month,kind])).digest('hex');
-export async function readObligations(member:ObligationMember,month:string){
+export async function readObligations(member:ObligationMember,month:string,requestedScope?:ObligationViewScope){
  trackingMonthInput.parse(month);
+ const scope=requestedScope||defaultObligationView(member);
+ const visibleScope=await obligationClientScope(member,scope);
  const [clients,notion,stored,templates,members]=await Promise.all([
-  prisma.client.findMany({where:{...await obligationClientScope(member),active:true},select:{id:true,name:true,notionSquad:true,payableResponsibleId:true,operationLeaderId:true,generalResponsibleId:true},orderBy:{name:'asc'},take:2001}),
+  prisma.client.findMany({where:{...visibleScope,active:true},select:{id:true,name:true,notionSquad:true,payableResponsibleId:true,receivableResponsibleId:true,operationLeaderId:true,generalResponsibleId:true},orderBy:{name:'asc'},take:2001}),
   prisma.notionConnection.findUnique({where:{organizationId:member.organizationId},select:{clientSyncState:true,clientSyncAt:true}}),
   prisma.$queryRaw<ObligationRow[]>`SELECT * FROM "HubObligation" WHERE "organizationId"=${member.organizationId} AND month=${month}`,
   prisma.$queryRaw<Array<{clientId:string;kind:string;data:ObligationTemplate;revision:number}>>`SELECT * FROM "HubObligationTemplate" WHERE "organizationId"=${member.organizationId}`,
   prisma.organizationMember.findMany({where:{organizationId:member.organizationId,active:true,role:{not:'CLIENT'}},select:{user:{select:{id:true,name:true,email:true}}},orderBy:{user:{name:'asc'}}})]);
  if(clients.length>2000)throw new ObligationError('Há muitos clientes para esta visão. Refine a carteira.',422);
+ const editableIds=scope===defaultObligationView(member)?new Set(clients.map(c=>c.id)):new Set((await prisma.client.findMany({where:{...await obligationClientScope(member),active:true},select:{id:true},take:2001})).map(c=>c.id));
  const state=object(notion?.clientSyncState);
- return {month,canManage:member.canManage!==false&&['MASTER','ADMIN','MANAGER'].includes(member.role),canEdit:member.canEdit,notionSyncedAt:notion?.clientSyncAt?.toISOString()||null,members:members.map(row=>row.user),clients:clients.map(client=>{
+ return {month,scope,canManage:member.canManage!==false&&['MASTER','ADMIN','MANAGER'].includes(member.role),canEdit:member.canEdit,notionSyncedAt:notion?.clientSyncAt?.toISOString()||null,members:members.map(row=>row.user),clients:clients.map(client=>{
   const regime=String(object(state[client.id]).taxRegime||''),rules=new Map(defaultObligations(regime,client.payableResponsibleId).map(row=>[row.kind,row]));
   for(const saved of templates.filter(row=>row.clientId===client.id))rules.set(saved.kind,{...saved.data,source:saved.data.source||'MANUAL'});
-  return {...client,regime,items:[...rules.values()].map(template=>{const actual=stored.find(row=>row.clientId===client.id&&row.kind===template.kind),row=actual||{id:obligationId(member.organizationId,client.id,month,template.kind),organizationId:member.organizationId,clientId:client.id,month,kind:template.kind,status:'PENDING' as const,dueDate:obligationDue(month,template.rule),responsibleId:template.responsibleId,documents:[],reason:'',requestedBy:null,decidedBy:null,noticeId:null,revision:0,updatedAt:new Date().toISOString()};return {...row,template,templateRevision:templates.find(t=>t.clientId===client.id&&t.kind===template.kind)?.revision||0};})};})};
+  return {...client,canReadDocuments:editableIds.has(client.id),canEdit:member.canEdit!==false&&editableIds.has(client.id),canManage:member.canManage!==false&&['MASTER','ADMIN','MANAGER'].includes(member.role)&&editableIds.has(client.id),regime,items:[...rules.values()].map(template=>{const actual=stored.find(row=>row.clientId===client.id&&row.kind===template.kind),row=actual||{id:obligationId(member.organizationId,client.id,month,template.kind),organizationId:member.organizationId,clientId:client.id,month,kind:template.kind,status:'PENDING' as const,dueDate:obligationDue(month,template.rule),responsibleId:template.responsibleId,documents:[],reason:'',requestedBy:null,decidedBy:null,noticeId:null,revision:0,updatedAt:new Date().toISOString()};return {...row,template,templateRevision:templates.find(t=>t.clientId===client.id&&t.kind===template.kind)?.revision||0};})};})};
 }
 export async function saveObligationTemplate(member:ObligationMember,clientId:string,input:unknown,revision:number){
  const data=templateInput.parse(input);await requireObligationClient(member,clientId,true);if(member.canManage===false||!['MASTER','ADMIN','MANAGER'].includes(member.role))throw new ObligationError('Somente a gestão configura obrigações.',403);

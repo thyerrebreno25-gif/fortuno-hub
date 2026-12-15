@@ -1,3 +1,4 @@
+import {Prisma} from "@/generated/prisma/client";
 import { describe, expect, it } from "vitest";
 import { buildAssistantHistory, historyClientIds, serializeAssistantData } from "./context";
 
@@ -60,4 +61,10 @@ describe("resumos de ferramentas com limites explícitos", () => {
 it("preserva filtros operacionais para continuação sem copiar campos privados",()=>{
  const result=buildAssistantHistory([{role:"USER",content:"Quantidade de tarefas abertas hoje"},{role:"ASSISTANT",content:"185 tarefas",metadata:{toolEvents:[{name:"query_hub",ok:true,arguments:{area:"tasks",client_id:"",query:"tarefas abertas hoje",period_start:"2026-12-14",period_end:"2026-12-14",privateField:"não encaminhar"}}]}}]);
  expect(result[1].content).toContain("2026-12-14");expect(result[1].content).toContain("tarefas abertas hoje");expect(result[1].content).not.toContain("privateField");
+});
+
+it("preserva datas e valores decimais das fontes, em vez de enviar objetos vazios",()=>{
+ const data=JSON.parse(serializeAssistantData({dueAt:new Date("2026-12-15T21:00Z"),amount:new Prisma.Decimal("23181.57"),count:45n}));
+ expect(data).toEqual({dueAt:"2026-12-15T21:00:00.000Z",amount:"23181.57",count:"45"});
+ expect(JSON.stringify(data)).not.toContain('"d":');
 });

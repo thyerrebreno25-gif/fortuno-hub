@@ -305,7 +305,7 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
               {<ActionIcon className={styles.compactHistoryToggle} variant="subtle" color="gray" aria-label="Histórico de conversas" onClick={()=>setHistoryOpened(v=>!v)}><IconHistory size={18}/></ActionIcon>}
               {embedded&&<ActionIcon variant="subtle" aria-label="Nova conversa" disabled={sending} onClick={()=>void createConversation(null)}><IconMessageCirclePlus size={18}/></ActionIcon>}
               <Menu position="bottom-end"><Menu.Target><ActionIcon variant="subtle" color="gray" aria-label="Opções da assistente"><IconSettings size={18}/></ActionIcon></Menu.Target><Menu.Dropdown>
-                <Menu.Label>{bootstrap?.configured?"OpenAI configurada · até "+bootstrap.dailyAiLimit+" perguntas IA/dia":"OpenAI não configurada"}</Menu.Label>
+                <Menu.Label>{bootstrap?.configured?"OpenAI configurada · até "+bootstrap.dailyAiLimit+" perguntas IA por pessoa/dia":"OpenAI não configurada"}</Menu.Label>
                 <Menu.Item disabled={!bootstrap?.configured||sending} onClick={()=>chooseMode("AUTO")}>Mesclado · base + IA {aiMode==="AUTO"?"✓":""}</Menu.Item>
                 <Menu.Item disabled={!bootstrap?.configured||sending} onClick={()=>chooseMode("AI")}>Somente IA {aiMode==="AI"?"✓":""}</Menu.Item>
                 <Menu.Item disabled={sending||closed} onClick={()=>chooseMode("INTERNAL")}>Somente base interna {aiMode==="INTERNAL"?"✓":""}</Menu.Item>

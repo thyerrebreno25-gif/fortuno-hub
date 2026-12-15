@@ -1,8 +1,8 @@
 import {beforeEach,describe,it,expect,vi} from "vitest";
-const mock=vi.hoisted(()=>({permissions:vi.fn(),allowed:vi.fn(),members:vi.fn(),find:vi.fn(),group:vi.fn(),count:vi.fn(),account:vi.fn()}));
+const mock=vi.hoisted(()=>({permissions:vi.fn(),allowed:vi.fn(),members:vi.fn(),find:vi.fn(),group:vi.fn(),count:vi.fn(),account:vi.fn(),reviews:vi.fn()}));
 vi.mock("@/lib/prisma",()=>({prisma:{
  organizationMember:{findMany:mock.members},operationActivity:{findMany:mock.find,groupBy:mock.group},
- serviceTicket:{findMany:mock.find,groupBy:mock.group},emailConnection:{findMany:mock.find},contaAzulConnection:{findMany:mock.find},whatsAppConnection:{findMany:mock.find},
+ serviceTicket:{findMany:mock.find,groupBy:mock.group},teamMeeting:{findMany:mock.find,count:mock.count},client:{findMany:mock.find,count:mock.count},purchaseInvoice:{findMany:mock.find,count:mock.count},importJob:{findMany:mock.find,count:mock.count},documentImportReview:{findMany:mock.reviews,count:mock.count},exchangeRate:{findMany:mock.find},emailConnection:{findMany:mock.find},contaAzulConnection:{findMany:mock.find},whatsAppConnection:{findMany:mock.find},
  operationTimeEntry:{groupBy:mock.group},notice:{findMany:mock.find,count:mock.count},
 }}));
 vi.mock("@/modules/permissions/permissions",()=>({getRolePermissions:mock.permissions}));
@@ -11,7 +11,7 @@ vi.mock("@/modules/whatsapp/account-scope",()=>({currentWhatsAppAccount:mock.acc
 import {queryHub} from "./hub-queries";
 import type {AssistantMember} from "./auth";
 const member={id:"m1",userId:"u1",organizationId:"o1",role:"OPERATOR",isTeamLeader:false,teamMemberUserIds:[],user:{id:"u1",name:"Exemplo",email:"example@example.com"}} as AssistantMember;
-beforeEach(()=>{vi.resetAllMocks();mock.permissions.mockResolvedValue(new Proxy({},{get:()=>({canView:true})}));mock.allowed.mockResolvedValue({id:"c1"});mock.members.mockResolvedValue([]);mock.find.mockResolvedValue([]);mock.group.mockResolvedValue([]);mock.count.mockResolvedValue(0);mock.account.mockResolvedValue({where:{organizationId:"o1",source:"WHATSAPP_API",recipientEmail:"wa-account:a:123"},connection:{phone:"123"}});});
+beforeEach(()=>{vi.resetAllMocks();mock.permissions.mockResolvedValue(new Proxy({},{get:()=>({canView:true})}));mock.allowed.mockResolvedValue({id:"c1"});mock.members.mockResolvedValue([]);mock.find.mockResolvedValue([]);mock.group.mockResolvedValue([]);mock.count.mockResolvedValue(0);mock.reviews.mockResolvedValue([]);mock.account.mockResolvedValue({where:{organizationId:"o1",source:"WHATSAPP_API",recipientEmail:"wa-account:a:123"},connection:{phone:"123"}});});
 describe("consultas reais com escopo e limites",()=>{
  it("não consulta dados quando a área foi bloqueada",async()=>{
   mock.permissions.mockResolvedValue({OPERATIONS:{canView:false}});
@@ -24,7 +24,7 @@ describe("consultas reais com escopo e limites",()=>{
  it("aplica organização, responsável, impedimento e período sem sumir com o motivo",async()=>{
   mock.find.mockResolvedValue([{title:"Teste",blockedReason:"Aguardando guia"}]);mock.group.mockResolvedValue([{status:"BLOCKED",_count:45}]);
   const result=await queryHub(member,{area:"tasks",clientId:"c1",query:"Tarefas impedidas hoje",start:"2026-12-14",end:"2026-12-14"});
-  expect(mock.find.mock.calls[0][0]).toMatchObject({take:30,where:{organizationId:"o1",clientId:"c1",responsibleId:{in:["u1"]},status:"BLOCKED",deletedAt:null},select:{blockedReason:true}});
+  expect(mock.find.mock.calls[0][0]).toMatchObject({take:20,where:{organizationId:"o1",clientId:"c1",responsibleId:{in:["u1"]},status:"BLOCKED",deletedAt:null},select:{blockedReason:true}});
   expect(result).toMatchObject({total:45,limited:true,items:[{blockedReason:"Aguardando guia"}]});
  });
  it("usa a conta WhatsApp atual e não retorna notas internas",async()=>{
@@ -43,4 +43,53 @@ describe("consultas reais com escopo e limites",()=>{
   await expect(queryHub(member,{area:"tasks",start:"bad",end:"bad"})).rejects.toThrow("Período");
   expect(mock.find).not.toHaveBeenCalled();
  });
+});
+
+it("pesquisa o conteúdo antigo no servidor e retorna a mensagem correspondente",async()=>{
+ await queryHub(member,{area:"email",clientId:"c1",searchTerm:"Guia outubro",recordId:"ticket1",query:"Busque a guia"});
+ const args=mock.find.mock.calls[0][0];
+ expect(args.where.AND).toEqual(expect.arrayContaining([expect.objectContaining({OR:expect.arrayContaining([{subject:{contains:"Guia outubro",mode:"insensitive"}}])})]));
+ expect(args.select.messages.where).toMatchObject({textBody:{contains:"Guia outubro",mode:"insensitive"},direction:{in:["INBOUND","OUTBOUND"]}});
+ expect(args.where.id).toBe("ticket1");expect(args.select.messages.take).toBe(20);
+});
+it("consulta a programação por data civil, sem excluir as tarefas de meia-noite UTC",async()=>{
+ await queryHub(member,{area:"tasks",start:"2026-12-15",end:"2026-12-15",offset:20});
+ expect(mock.find.mock.calls[0][0]).toMatchObject({skip:20,take:20,where:{scheduledDate:{gte:new Date("2026-12-15T00:00Z"),lte:new Date("2026-12-15T23:59:59.999Z")}}});
+});
+it("continua a lista com o total do recorte e preserva o escopo pessoal",async()=>{
+ mock.find.mockResolvedValue(Array.from({length:20},(_,id)=>({id})));mock.group.mockResolvedValue([{status:"OPEN",_count:45}]);
+ const result=await queryHub(member,{area:"tasks",query:"Minhas tarefas abertas",offset:20});
+ expect(result).toMatchObject({offset:20,pageSize:20,total:45,nextOffset:40,limited:true});
+ expect(mock.find.mock.calls[0][0].where.responsibleId).toEqual({in:["u1"]});
+});
+it("central de reuniões consulta participantes, atas e encaminhamentos, sem ler a agenda pessoal",async()=>{
+ await queryHub(member,{area:"meetings",recordId:"meeting1",searchTerm:"Alinhamento"});
+ expect(mock.permissions).toHaveBeenCalledWith("o1","OPERATOR");
+ expect(mock.find.mock.calls[0][0]).toMatchObject({where:{organizationId:"o1",deletedAt:null,id:"meeting1",AND:[{OR:[{createdById:"u1"},{participants:{some:{userId:"u1"}}}]}]},select:{notes:true,report:{select:{content:true}},actions:expect.any(Object)}});
+});
+it.each(["clients","meetings","purchase","investments","contracts","exchange","sales","management","dashboard"] as const)("bloqueia a nova área %s sem leitura quando não há permissão",async area=>{
+ mock.permissions.mockResolvedValue(new Proxy({},{get:()=>({canView:false})}));
+ await expect(queryHub(member,{area})).rejects.toThrow("perfil");expect(mock.find).not.toHaveBeenCalled();expect(mock.reviews).not.toHaveBeenCalled();
+});
+it("notas de compra têm fonte, total e permissão próprios",async()=>{
+ mock.count.mockResolvedValue(7);const result=await queryHub(member,{area:"purchase",clientId:"c1",status:"FAILED"});
+ expect(result.total).toBe(7);expect(mock.find.mock.calls[0][0]).toMatchObject({where:{organizationId:"o1",clientId:"c1",createdById:{in:["u1"]},status:"FAILED"},select:{totalInvoice:true,supplierName:true}});
+ expect(JSON.stringify(mock.find.mock.calls)).not.toMatch(/rawXml|metadata/);
+});
+it.each([["investments","INVESTMENT"],["contracts","CONTRACT"]] as const)("revisões de %s não expõem arquivos brutos ou payloads financeiros",async(area,kind)=>{
+ mock.find.mockResolvedValue([{id:"c1",name:"Cliente"}]);await queryHub(member,{area,clientId:"c1"});
+ expect(mock.reviews.mock.calls[0][0]).toMatchObject({where:{organizationId:"o1",clientId:{in:["c1"]},kind,userId:{in:["u1"]}}});
+ expect(JSON.stringify(mock.reviews.mock.calls)).not.toMatch(/"data"|"payload"|simulation|fingerprint/);
+});
+it("valida paginação e situações em vez de ignorá-las",async()=>{
+ await expect(queryHub(member,{area:"tasks",offset:-1})).rejects.toThrow("Página");
+ await expect(queryHub(member,{area:"tasks",status:"SQL"})).rejects.toThrow("inválida");
+});
+
+it("detalha somente campos financeiros necessários da revisão, sem CPF, contatos ou evidência bruta",async()=>{
+ mock.find.mockResolvedValue([{id:"c1",name:"Cliente"}]);
+ mock.reviews.mockResolvedValue([{id:"r1",clientId:"c1",kind:"CONTRACT",data:{description:"Serviço",amountCents:125000,buyerEmail:"private@example.invalid",buyerDocument:"DADO_PRIVADO",evidence:"CONTEUDO_BRUTO"}}]);
+ const result=await queryHub(member,{area:"contracts",clientId:"c1",recordId:"r1"});
+ expect(result.items[0]).toMatchObject({details:{description:"Serviço",amountCents:125000}});
+ expect(JSON.stringify(result)).not.toMatch(/private@example|DADO_PRIVADO|CONTEUDO_BRUTO/);
 });

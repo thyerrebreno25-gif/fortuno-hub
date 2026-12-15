@@ -2,7 +2,7 @@ import {beforeEach,expect,it,vi} from 'vitest';
 vi.mock('server-only',()=>({}));
 const m=vi.hoisted(()=>({query:vi.fn(),execute:vi.fn(),clients:vi.fn(),members:vi.fn(),client:vi.fn(),member:vi.fn(),author:vi.fn(),notice:vi.fn(),close:vi.fn(),audit:vi.fn(),transaction:vi.fn()}));
 vi.mock('@/lib/prisma',()=>({prisma:{$queryRaw:m.query,client:{findMany:m.clients,findFirst:m.client},organizationMember:{findMany:m.members,findFirst:m.member},notionConnection:{findUnique:async()=>null},$transaction:m.transaction}}));
-import {changeObligation,obligationId} from './server';
+import {changeObligation,obligationId,readObligations} from './server';
 import type {ObligationRow} from './model';
 const member={userId:'operator',organizationId:'org',role:'OPERATOR' as const,canEdit:true,user:{name:'Operador',email:'operator@example.invalid'}};
 const input={clientId:'client',month:'2027-01',kind:'VT',revision:1,action:'complete' as const};
@@ -24,3 +24,11 @@ it('prevents an operator from changing due dates or reopening an approved disreg
 it('keeps a pending review protected against concurrent execution',async()=>{saved.status='REVIEW';await expect(changeObligation(member,input)).rejects.toMatchObject({status:409});expect(m.audit).not.toHaveBeenCalled();});
 
 it('rejects tracking before January 2027 without reading or writing client data',async()=>{await expect(changeObligation(member,{...input,month:'2026-12'})).rejects.toThrow('janeiro de 2027');expect(m.client).not.toHaveBeenCalled();expect(m.query).not.toHaveBeenCalled();expect(m.transaction).not.toHaveBeenCalled();});
+
+it('ao consultar todas, ações de outra carteira permanecem indisponíveis',async()=>{
+ m.clients.mockResolvedValueOnce([{id:'client',name:'Cliente',payableResponsibleId:'operator'},{id:'other',name:'Outra empresa',payableResponsibleId:'other-user'}]).mockResolvedValueOnce([{id:'client'}]);
+ const view=await readObligations(member,'2027-01','ALL');
+ expect(view.scope).toBe('ALL');expect(view.clients.find(c=>c.id==='other')).toMatchObject({canReadDocuments:false,canEdit:false,canManage:false});expect(view.clients.find(c=>c.id==='client')).toMatchObject({canEdit:true});
+ expect(m.clients.mock.calls[0][0].where).toEqual({organizationId:'org',active:true});
+ expect(m.clients.mock.calls[1][0].where).toHaveProperty('OR');
+});

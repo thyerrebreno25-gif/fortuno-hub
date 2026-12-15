@@ -1,6 +1,6 @@
 vi.mock("@/modules/api-usage/server",()=>({aiProviderPolicy:vi.fn(async()=>({enabled:true,model:"gpt-6-luna",fallbackToInternal:true,dailyRequestLimit:50,revision:1})),openAIFetch:vi.fn((_scope:unknown,path:string,init:RequestInit)=>fetch("https://api.openai.com/v1/"+path,init))}));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("./tools", () => ({ ASSISTANT_TOOL_DEFINITIONS: [{name:"get_client_notion_access"},{name:"search_clients"},{name:"audit_client_financials"},{name:"create_support_ticket"}], executeAssistantTool: vi.fn() }));
+vi.mock("./tools", () => ({ ASSISTANT_TOOL_DEFINITIONS: [{name:"query_hub"},{name:"get_hub_capabilities"},{name:"get_platform_guide"},{name:"get_client_notion_access"},{name:"search_clients"},{name:"audit_client_financials"},{name:"create_support_ticket"}], executeAssistantTool: vi.fn() }));
 import { runFortunoAssistant, formatFortunoAnswer, OpenAIRequestError } from "./openai";
 import { executeAssistantTool } from "./tools";
 import type { AssistantMember } from "./auth";
@@ -151,4 +151,28 @@ it("IA aciona leitura privada do Notion sem receber credenciais no resultado da 
  const fetchMock=vi.fn<typeof fetch>().mockResolvedValueOnce(toolCall("private","get_client_notion_access",'{"client_id":"client1","query":"Banco"}')).mockResolvedValueOnce(response({id:"done",output_text:"Encontrei os dados consultados abaixo."}));
  vi.stubGlobal("fetch",fetchMock);vi.mocked(executeAssistantTool).mockResolvedValue({client:{id:"client1",name:"Cliente",document:null,serviceAliases:null},queriedAt:"agora",sourceUrl:"https://notion.so/example",notices:[],sections:[{title:"Banco",text:"senha: SEGREDO_PRIVADO",url:"https://notion.so/example"}]});
  const result=await request([],"Busque os dados do banco no Notion");expect(result.text).toContain("SEGREDO_PRIVADO");expect(JSON.stringify(fetchMock.mock.calls)).not.toContain("SEGREDO_PRIVADO");expect(result.toolEvents[0]).toMatchObject({name:"get_client_notion_access",ok:true});
+});
+
+it("IA consulta o módulo pedido sem tentar alterar filtros visuais",async()=>{
+ const args={area:"meetings",query:"Quais reuniões tenho hoje?",period_start:"2026-12-15",period_end:"2026-12-15",client_id:"",search_term:"",record_id:"",status:"",offset:0};
+ vi.mocked(executeAssistantTool).mockResolvedValue({total:1,items:[{title:"Alinhamento",startsAt:"2026-12-15T12:00Z"}]} as never);
+ const remote=vi.fn<typeof fetch>().mockResolvedValueOnce(toolCall("read","query_hub",JSON.stringify(args))).mockResolvedValueOnce(response({id:"done",output_text:"Você tem o Alinhamento hoje."}));
+ vi.stubGlobal("fetch",remote);
+ expect((await request([],"Quais reuniões tenho hoje?")).text).toContain("Alinhamento");
+ expect(payload(remote,0).tool_choice).toBe("required");
+ expect(payload(remote,0).instructions).toContain("nunca tente mudar filtros visuais");
+ expect(executeAssistantTool).toHaveBeenCalledWith(expect.anything(),"query_hub",JSON.stringify(args));
+});
+it("um guia de uso não comprova que a IA consultou registros reais",async()=>{
+ vi.mocked(executeAssistantTool).mockResolvedValue({guide:"Use a aba"} as never);
+ const remote=vi.fn<typeof fetch>().mockResolvedValueOnce(toolCall("guide","get_platform_guide",'{"topic":"tarefas"}')).mockResolvedValueOnce(response({id:"unfounded",output_text:"Não há tarefas."}));
+ vi.stubGlobal("fetch",remote);
+ await expect(request([],"Quantas tarefas estão abertas hoje?")).rejects.toThrow("não consultou");
+ expect(payload(remote,1).tool_choice).toBe("required");
+});
+
+it("permite pedir confirmação após uma busca de cliente sem inventar dados operacionais",async()=>{
+ vi.mocked(executeAssistantTool).mockResolvedValue([]);
+ const remote=vi.fn<typeof fetch>().mockResolvedValueOnce(toolCall("clients","search_clients",'{"query":"Empresa Exemplo"}')).mockResolvedValueOnce(response({id:"clarify",output_text:"Não localizei esse cliente. Pode confirmar o nome?"}));
+ vi.stubGlobal("fetch",remote);expect((await request([],"Quais tarefas do cliente Empresa Exemplo?")).text).toContain("Pode confirmar");
 });
