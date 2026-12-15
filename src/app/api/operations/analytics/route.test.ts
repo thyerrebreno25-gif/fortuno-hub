@@ -1,3 +1,4 @@
+import {CLIENT_GROUPS} from "@/modules/clients/groups";
 vi.mock("@/modules/operations/ad-hoc-server",()=>({adHocEntries:async()=>[]}));
 import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ member: vi.fn(), activities: vi.fn(), entries: vi.fn(), clients: vi.fn(), members: vi.fn(), processes: vi.fn() }));
@@ -51,4 +52,12 @@ it.each(["MASTER", "MANAGER", "ADMIN"])("allows %s to consult every collaborator
   expect(mocks.activities.mock.calls[0][0].where.responsibleId).toBeUndefined();
   expect(mocks.entries.mock.calls[0][0].where.userId).toBeUndefined();
   expect(mocks.members.mock.calls[0][0].where.userId).toBeUndefined();
+});
+
+it("filtra um grupo pelos cinco IDs e retorna uma só opção e barra, mantendo o escopo da organização",async()=>{
+ const group=CLIENT_GROUPS[0];mocks.clients.mockResolvedValue(group.clientIds.map((id,i)=>({id,name:"Unidade "+i,cluster:"B",notionSquad:null,serviceSquad:null})));
+ const response=await GET(request("&clientId="+group.id)),body=await response.json();
+ expect(response.status).toBe(200);expect(mocks.activities.mock.calls[0][0].where).toMatchObject({organizationId:"org",clientId:{in:[...group.clientIds]}});
+ expect(body.allClientTimes).toHaveLength(1);expect(body.allClientTimes[0]).toMatchObject({id:group.id,name:group.name,seconds:0});
+ expect(body.options.clients).toEqual([{id:group.id,name:group.name}]);
 });

@@ -1,3 +1,4 @@
+import {CLIENT_GROUPS} from "@/modules/clients/groups";
 import {describe,it,expect} from "vitest";
 import {analyticsPeriod} from "@/modules/operations/analytics";
 import {buildClientDemand,clientDemandCSV,type DemandEntry,type DemandTicket} from "./client-demand-model";
@@ -40,4 +41,17 @@ describe("esforço por cliente",()=>{
   const d=build({clients:[{...clients[0],name:"=HYPERLINK(\"x\")"}],entries:[entry({endedAt:null,startedAt:"2026-12-15T17:00Z"})]});
   expect(d.summary.runningSeconds).toBe(3600);expect(clientDemandCSV(d)).toContain("'=HYPERLINK");
  });
+});
+
+it("consolida tempo, tickets e colaboradores das cinco empresas e mantém composição por CNPJ",()=>{
+ const group=CLIENT_GROUPS[0],units=group.clientIds.map((id,i)=>({id,name:"Unidade "+i,active:true,team:"Equipe",document:"Documento "+i}));
+ const d=build({clients:units,entries:units.map((c,i)=>entry({id:"e"+i,clientId:c.id})),tickets:units.map((c,i)=>ticket({id:"t"+i,clientId:c.id}))});
+ expect(d.clients).toHaveLength(1);expect(d.clients[0]).toMatchObject({id:group.id,name:group.name,taskSeconds:6000,totalSeconds:6000,whatsappOpen:5,whatsappReceived:5,share:100});
+ expect(d.clients[0].units.map(c=>c.id)).toEqual([...group.clientIds]);expect(d.operators[0].clients).toBe(1);
+ expect(d.clients[0].operators[0]).toMatchObject({clients:1,taskSeconds:6000,whatsappOpen:5});expect(clientDemandCSV(d)).toContain("Grupo JadLog");
+});
+it("desconta sobreposição de atendimento entre empresas do mesmo grupo e colaborador",()=>{
+ const units=CLIENT_GROUPS[0].clientIds.slice(0,2).map((id,i)=>({id,name:"Unidade "+i,active:true,team:null}));
+ const d=build({clients:units,entries:[entry({clientId:units[0].id})],sessions:[{clientId:units[1].id,userId:"u",userName:"Ana",pageKey:"whatsapp",startedAt:"2026-12-15T12:00Z",lastSeenAt:"2026-12-15T12:20Z",activeSeconds:1200}]});
+ expect(d.summary).toMatchObject({taskSeconds:1200,serviceSeconds:0,overlapSeconds:1200,totalSeconds:1200});
 });

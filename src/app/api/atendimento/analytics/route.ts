@@ -1,3 +1,4 @@
+import {expandClientIds} from "@/modules/clients/groups";
 import {activeMailbox} from "@/modules/atendimento/mailbox-archive";
 import {canUseEmailAdministration} from "@/modules/atendimento/email-administration";
 import {NextResponse} from "next/server";
@@ -16,13 +17,14 @@ export async function GET(request:Request){
   const scope=params.get("scope")||"FINANCIAL",status=params.get("status")||"ALL";if(!["FINANCIAL","ALL"].includes(scope)||!["ALL","OPEN","WAITING","RESOLVED"].includes(status))return NextResponse.json({error:"Filtro inválido."},{status:400});
   const [rawClients,members]=await Promise.all([prisma.client.findMany({where:{organizationId:member.organizationId},select:{id:true,name:true,notionSquad:true,serviceSquad:true}}),prisma.organizationMember.findMany({where:{organizationId:member.organizationId,role:{not:"CLIENT"}},select:{user:{select:{id:true,name:true,email:true}}}})]);
   const clients=rawClients.map(c=>({...c,team:operationClientTeam(c)})),users=members.map(m=>m.user),clientId=params.get("clientId"),assignedToId=params.get("assignedToId"),team=params.get("team");
-  if(clientId&&clientId!=="NONE"&&!clients.some(c=>c.id===clientId)||assignedToId&&assignedToId!=="NONE"&&!users.some(u=>u.id===assignedToId))return NextResponse.json({error:"Cliente ou colaborador não disponível nesta organização."},{status:403});
+  const selectedClientIds=clientId&&clientId!=="NONE"?expandClientIds([clientId]):null;
+  if(selectedClientIds&&!clients.some(c=>selectedClientIds.includes(c.id))||assignedToId&&assignedToId!=="NONE"&&!users.some(u=>u.id===assignedToId))return NextResponse.json({error:"Cliente ou colaborador não disponível nesta organização."},{status:403});
   const AND:Prisma.ServiceTicketWhereInput[]=[{history:{none:{type:"MAILBOX_TRASHED"}}}];
   if(team){const ids=clients.filter(c=>(c.team||"Sem equipe")===team).map(c=>c.id);AND.push(team==="Sem equipe"?{OR:[{clientId:null},{clientId:{in:ids}}]}:{clientId:{in:ids}});}
   if(status==="OPEN")AND.push({status:{in:["NEW","IN_PROGRESS","WAITING_CUSTOMER","WAITING_INTERNAL"]}});
   if(status==="WAITING")AND.push({status:{in:["WAITING_CUSTOMER","WAITING_INTERNAL"]}});
   if(status==="RESOLVED")AND.push({status:"RESOLVED"});
-  const where:Prisma.ServiceTicketWhereInput={organizationId:member.organizationId,...emailChannel,mergedIntoId:null,AND,...(clientId?{clientId:clientId==="NONE"?null:clientId}:{}),...(assignedToId?{assignedToId:assignedToId==="NONE"?null:assignedToId}:{}),...(scope==="FINANCIAL"?{clientId:clientId&&clientId!=="NONE"?clientId:{not:null},routingArea:{in:["ACCOUNTS_PAYABLE","ACCOUNTS_RECEIVABLE"]},isSpam:false,status:{not:"SPAM"}}:{})};
+  const where:Prisma.ServiceTicketWhereInput={organizationId:member.organizationId,...emailChannel,mergedIntoId:null,AND,...(clientId?{clientId:clientId==="NONE"?null:selectedClientIds?.length===1?selectedClientIds[0]:{in:selectedClientIds||[]}}:{}),...(assignedToId?{assignedToId:assignedToId==="NONE"?null:assignedToId}:{}),...(scope==="FINANCIAL"?{clientId:selectedClientIds?selectedClientIds.length===1?selectedClientIds[0]:{in:selectedClientIds}:{not:null},routingArea:{in:["ACCOUNTS_PAYABLE","ACCOUNTS_RECEIVABLE"]},isSpam:false,status:{not:"SPAM"}}:{})};
   if(scope==="FINANCIAL"&&clientId==="NONE")AND.push({id:{in:[]}});
   const inPeriod={gte:period.start,lt:period.end},group=(filter:Prisma.ServiceTicketWhereInput)=>prisma.serviceTicket.groupBy({by:["clientId","assignedToId"],where:{...where,AND:[...AND,filter]},_count:{_all:true}});
   const kinds:DashboardKind[]=["received","resolved","open","responded","waiting","unanswered","spam"];

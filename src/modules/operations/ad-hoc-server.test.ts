@@ -1,3 +1,4 @@
+import {CLIENT_GROUPS} from "@/modules/clients/groups";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
 const m=vi.hoisted(()=>({execute:vi.fn(),raw:vi.fn(),clients:vi.fn(),client:vi.fn(),members:vi.fn(),regular:vi.fn(),stop:vi.fn(),activity:vi.fn(),event:vi.fn(),transaction:vi.fn()}));
@@ -20,3 +21,10 @@ it("lists clients only once and preserves today's historical client if it left t
 it("scopes manager consolidation to self and linked collaborators and never reads another organization",async()=>{await expect(getAdHocSummary(member,"2026-12-03","2026-12-03")).rejects.toMatchObject({status:403});await getAdHocSummary({...member as object,role:"MANAGER"} as never,"2026-12-03","2026-12-03");expect(m.members.mock.calls[0][0].where).toMatchObject({organizationId:"org",OR:[{userId:"u"},{teamLeader:{userId:"u"}}]});const query=m.raw.mock.calls[0][0];expect(query.values).toContain("org");expect(query.values).toContain("u");});
 it("caps historical running records before returning analytics, so a late worker cannot inflate totals",async()=>{m.raw.mockResolvedValue([{id:"e",day:"2026-12-02",clientId:"c",userId:"u",startedAt:new Date("2026-12-02T22:30Z"),endedAt:null,seconds:0,name:"Cliente",userName:"Ana",email:"a@test",cluster:"A",notionSquad:null,serviceSquad:null}]);const rows=await adHocEntries("org","2026-12-02","2026-12-03");expect(rows[0]).toMatchObject({seconds:1800,source:"AD_HOC",endedAt:new Date("2026-12-02T23:00Z")});});
 it("does not restore yesterday's timer on the next day or a timer after closing time",async()=>{vi.setSystemTime(new Date("2026-12-03T23:00Z"));expect(await currentAdHocTimer(member)).toBeNull();expect(m.raw).not.toHaveBeenCalled();});
+
+it("soma o tempo avulso das cinco empresas em uma linha, mantendo a soma por colaborador",async()=>{
+ const group=CLIENT_GROUPS[0];
+ m.raw.mockResolvedValue(group.clientIds.map((id,i)=>({id:"g"+i,day:"2026-12-03",clientId:id,userId:"u",startedAt:new Date("2026-12-03T12:00Z"),endedAt:new Date("2026-12-03T12:10Z"),seconds:600,name:"Unidade "+i,userName:"Ana",email:"a@test",cluster:"A",notionSquad:null,serviceSquad:null})));
+ const result=await getAdHocSummary({...member as object,role:"MASTER"} as never,"2026-12-03","2026-12-03");
+ expect(result.rows).toHaveLength(1);expect(result.rows[0]).toMatchObject({clientId:group.id,client:group.name,seconds:3000});expect(result.rows[0].people).toEqual([{userId:"u",name:"Ana",seconds:3000}]);expect(result.seconds).toBe(3000);
+});

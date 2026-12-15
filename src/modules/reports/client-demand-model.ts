@@ -1,5 +1,6 @@
+import {clientViewId,groupClientRows} from "@/modules/clients/groups";
 import {entryAllocation,type AnalyticsPeriod} from "@/modules/operations/analytics";
-export type DemandClient={id:string;name:string;active:boolean;team:string|null};
+export type DemandClient={id:string;name:string;active:boolean;team:string|null;document?:string|null};
 export type DemandEntry={id:string;clientId:string;userId:string;userName:string;startedAt:Date|string;endedAt:Date|string|null;seconds:number;source?:string;kind:"ROUTINE"|"AD_HOC"|"ONBOARDING"};
 export type DemandSession={clientId:string|null;userId:string;userName:string;pageKey:string;startedAt:Date|string;lastSeenAt:Date|string;activeSeconds:number};
 export type DemandTicket={id:string;clientId:string|null;source:string;status:string;isSpam:boolean;receivedAt:Date|string;resolvedAt:Date|string|null;assignedToId:string|null;assignee:string|null;resolvedById?:string|null;routingArea:string;emailCount:number;archived?:boolean;resolutions:Array<{at:Date|string;userId:string|null}>};
@@ -22,7 +23,7 @@ export function buildClientDemand(input:{clients:DemandClient[];entries:DemandEn
  for(const e of input.entries){
   const allocation=entryAllocation(e,period,now);if(!allocation.seconds||!clients.has(e.clientId))continue;
   const start=stamp(e.startedAt),end=Math.min(e.endedAt?stamp(e.endedAt):+now,+now);
-  if(end>start){const key=e.clientId+":"+e.userId;const rows=intervals.get(key)||[];rows.push([start,end]);intervals.set(key,rows);}
+  if(end>start){const key=clientViewId(e.clientId)+":"+e.userId;const rows=intervals.get(key)||[];rows.push([start,end]);intervals.set(key,rows);}
   for(const row of pair(e.clientId,e.userId,e.userName)){row.taskSeconds+=allocation.seconds;row[e.kind==="AD_HOC"?"adHocSeconds":e.kind==="ONBOARDING"?"onboardingSeconds":"routineSeconds"]+=allocation.seconds;if(!e.endedAt)row.runningSeconds+=allocation.seconds;}
  }
  for(const s of input.sessions){
@@ -30,7 +31,7 @@ export function buildClientDemand(input:{clients:DemandClient[];entries:DemandEn
   const start=stamp(s.startedAt),end=Math.min(stamp(s.lastSeenAt),+now),from=Math.max(start,+period.start),to=Math.min(end,+period.end);
   if(to<=from||end<=start)continue;
   const active=Math.min(Math.max(0,s.activeSeconds),(end-start)/1000)*(to-from)/(end-start);
-  const overlap=Math.min(active,active*unionSeconds(intervals.get(s.clientId+":"+s.userId)||[],from,to)/((to-from)/1000));
+  const overlap=Math.min(active,active*unionSeconds(intervals.get(clientViewId(s.clientId)+":"+s.userId)||[],from,to)/((to-from)/1000));
   for(const row of pair(s.clientId,s.userId,s.userName)){row.activeServiceSeconds+=Math.round(active);row.overlapSeconds+=Math.round(overlap);row.serviceSeconds+=Math.max(0,Math.round(active)-Math.round(overlap));}
  }
  const within=(v:Date|string|null)=>Boolean(v&&stamp(v)>=+period.start&&stamp(v)<+period.end);
@@ -50,10 +51,25 @@ export function buildClientDemand(input:{clients:DemandClient[];entries:DemandEn
  for(const e of input.extras){const c=clients.get(e.clientId);if(c)for(const key of ["imports","onboardingOpen","auditOpen","obligationsPending"] as const)c[key]+=e[key]||0;}
  const finish=(row:Metrics)=>{row.totalSeconds=row.taskSeconds+row.serviceSeconds;return row;};
  for(const c of clients.values()){finish(c);for(const p of c.operators.values())finish(p);}for(const p of operators.values())finish(p);
- const rows=[...clients.values()].map(c=>({...c,operators:[...c.operators.values()].map(({clientIds,...p})=>({...p,clients:clientIds.size})).sort((a,b)=>b.totalSeconds-a.totalSeconds)}));
+ const rawRows=[...clients.values()].map(c=>({...c,operators:[...c.operators.values()].map(({clientIds,...p})=>({...p,clients:new Set([...clientIds].map(clientViewId)).size})).sort((a,b)=>b.totalSeconds-a.totalSeconds)}));
+ const rows=groupClientRows(rawRows,c=>c).map(group=>{
+  const metrics=empty(),participants=new Map<string,Omit<Operator,"clientIds">&{clients:number}>();
+  for(const unit of group.rows){
+   for(const key of Object.keys(metrics) as Array<keyof Metrics>)metrics[key]+=unit[key];
+   for(const person of unit.operators){
+    let row=participants.get(person.id);
+    if(!row){row={id:person.id,name:person.name,...empty(),clients:1};participants.set(person.id,row);}
+    for(const key of Object.keys(metrics) as Array<keyof Metrics>)row[key]+=person[key];
+   }
+  }
+  return {...group.rows[0],...metrics,id:group.id,name:group.name,
+   active:group.rows.some(c=>c.active),team:[...new Set(group.rows.map(c=>c.team).filter(Boolean))].join(" / ")||null,
+   operators:[...participants.values()].sort((a,b)=>b.totalSeconds-a.totalSeconds),
+   units:group.rows.map(({operators:unitOperators,...unit})=>({...unit,collaborators:unitOperators.length}))};
+ });
  const total=empty();for(const row of rows)for(const key of Object.keys(total) as Array<keyof Metrics>)total[key]+=row[key];
  for(const row of rows)row.share=total.totalSeconds?row.totalSeconds/total.totalSeconds*100:0;
- return {period:{from:period.from,to:period.to},generatedAt:now.toISOString(),summary:total,clients:rows.sort((a,b)=>b.totalSeconds-a.totalSeconds||a.name.localeCompare(b.name,"pt-BR")),operators:[...operators.values()].map(({clientIds,...p})=>({...p,clients:clientIds.size})).sort((a,b)=>b.totalSeconds-a.totalSeconds)};
+ return {period:{from:period.from,to:period.to},generatedAt:now.toISOString(),summary:total,clients:rows.sort((a,b)=>b.totalSeconds-a.totalSeconds||a.name.localeCompare(b.name,"pt-BR")),operators:[...operators.values()].map(({clientIds,...p})=>({...p,clients:new Set([...clientIds].map(clientViewId)).size})).sort((a,b)=>b.totalSeconds-a.totalSeconds)};
 }
 export type ClientDemand=ReturnType<typeof buildClientDemand>;
 export function clientDemandCSV(data:ClientDemand){

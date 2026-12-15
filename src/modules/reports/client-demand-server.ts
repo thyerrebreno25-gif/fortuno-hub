@@ -1,3 +1,4 @@
+import {clientFilterOptions,expandClientIds} from "@/modules/clients/groups";
 import {Prisma} from "@/generated/prisma/client";
 import {prisma} from "@/lib/prisma";
 import {getRolePermissions} from "@/modules/permissions/permissions";
@@ -12,13 +13,14 @@ export async function clientDemandReport(member:AssistantMember,filters:{from:st
  if(!permissions.REPORTS.canView||!permissions.CLIENTS.canView||!["MASTER","ADMIN","MANAGER"].includes(member.role))throw new DemandReportError("A visão consolidada é restrita à gestão com acesso a Relatórios e Clientes.",403);
  let period;try{period=analyticsPeriod(filters.from,filters.to);}catch{throw new DemandReportError("Confira o período do relatório (até 366 dias).",400);}
  const now=new Date(),org=member.organizationId;
- const allClients=await prisma.client.findMany({where:{organizationId:org},select:{id:true,name:true,active:true,notionSquad:true,serviceSquad:true},orderBy:{name:"asc"},take:5001});
+ const allClients=await prisma.client.findMany({where:{organizationId:org},select:{id:true,name:true,document:true,active:true,notionSquad:true,serviceSquad:true},orderBy:{name:"asc"},take:5001});
  if(allClients.length>5000)throw new DemandReportError("A carteira excedeu o limite desta visão.",422);
  const clients=allClients.map(c=>({...c,team:operationClientTeam(c)}));
- if(filters.clientId&&!clients.some(c=>c.id===filters.clientId))throw new DemandReportError("Cliente não disponível nesta organização.",403);
+ const selection=filters.clientId?expandClientIds([filters.clientId]):null;
+ if(selection&&!clients.some(c=>selection.includes(c.id)))throw new DemandReportError("Cliente não disponível nesta organização.",403);
  const people=await prisma.organizationMember.findMany({where:{organizationId:org,role:{not:"CLIENT"}},select:{user:{select:{id:true,name:true,email:true}}}});
  if(filters.operatorId&&!people.some(p=>p.user.id===filters.operatorId))throw new DemandReportError("Colaborador não disponível nesta organização.",403);
- const selected=clients.filter(c=>(!filters.clientId||c.id===filters.clientId)&&(!filters.team||c.team===filters.team)),ids=selected.map(c=>c.id),user=filters.operatorId;
+ const selected=clients.filter(c=>(!selection||selection.includes(c.id))&&(!filters.team||c.team===filters.team)),ids=selected.map(c=>c.id),user=filters.operatorId;
  const overlap={startedAt:{lt:period.end},OR:[{endedAt:{gte:period.start}},{endedAt:null}]},person={id:true,name:true,email:true} as const;
  const access={operations:permissions.OPERATIONS.canView,whatsapp:permissions.WHATSAPP.canView,email:permissions.SERVICE_CENTER.canView,onboarding:permissions.ONBOARDING.canView,imports:permissions.IMPORTS.canView,audit:permissions.AUDIT.canView};
  const source:Prisma.ServiceTicketWhereInput["source"]=access.whatsapp&&access.email?{not:"WHATSAPP_SIMULATOR"}:access.whatsapp?"WHATSAPP_API":{notIn:["WHATSAPP_API","WHATSAPP_SIMULATOR"]};
@@ -41,5 +43,5 @@ export async function clientDemandReport(member:AssistantMember,filters:{from:st
  const rows:DemandTicket[]=tickets.map(t=>({...t,assignee:t.assignedTo?.name||null,archived:t.history.some(h=>h.type==="MAILBOX_ARCHIVED"),emailCount:messageCounts.get(t.id)||0,resolutions:t.history.filter(h=>h.type==="WHATSAPP_RESOLVED"||(h.metadata as {status?:string}|null)?.status==="RESOLVED").map(h=>({at:h.createdAt,userId:h.userId}))}));
  const extras:DemandExtra[]=[...imports.flatMap(r=>r.clientId?[{clientId:r.clientId,imports:r._count._all}]:[]),...processes.flatMap(r=>r.clientId?[{clientId:r.clientId,onboardingOpen:r._count._all}]:[]),...audits.flatMap(r=>r.clientId?[{clientId:r.clientId,auditOpen:r._count.findings}]:[])];
  const result=buildClientDemand({clients:selected,entries:mapped,sessions,tickets:rows,activities,extras,operatorId:user,people:people.map(p=>({id:p.user.id,name:p.user.name||p.user.email}))},period,now);
- return {...result,access,canExport:permissions.REPORTS.canExport,options:{clients:clients.map(c=>({value:c.id,label:c.name})),operators:people.map(p=>({value:p.user.id,label:p.user.name||p.user.email})),teams:[...new Set(clients.map(c=>c.team).filter((t):t is string=>Boolean(t)))]},definitions:{service:"Tempo ativo nas telas de WhatsApp e e-mail com cliente identificado. Sobreposição com cronômetros do mesmo colaborador/cliente é descontada proporcionalmente; é uma estimativa de esforço, não o tempo de espera do chamado.",total:"Tempo de tarefas (rotinas, avulsas e onboarding) + tempo adicional de atendimento. Tempo sem cliente identificado fica fora desta lista.",tickets:"E-mails só viram tickets financeiros quando vinculados ao cliente em A receber ou A pagar. Recebidos/resolvidos usam o período; abertos mostram a posição atual."}};
+ return {...result,access,canExport:permissions.REPORTS.canExport,options:{clients:clientFilterOptions(clients,filters.clientId?[filters.clientId]:[]),operators:people.map(p=>({value:p.user.id,label:p.user.name||p.user.email})),teams:[...new Set(clients.map(c=>c.team).filter((t):t is string=>Boolean(t)))]},definitions:{service:"Tempo ativo nas telas de WhatsApp e e-mail com cliente identificado. Sobreposição com cronômetros do mesmo colaborador e cliente/grupo é descontada proporcionalmente; é uma estimativa de esforço, não o tempo de espera do chamado.",total:"Tempo de tarefas (rotinas, avulsas e onboarding) + tempo adicional de atendimento. Grupos econômicos aparecem consolidados, preservando o detalhamento por CNPJ. Tempo sem cliente identificado fica fora desta lista.",tickets:"E-mails só viram tickets financeiros quando vinculados ao cliente em A receber ou A pagar. Recebidos/resolvidos usam o período; abertos mostram a posição atual."}};
 }

@@ -1,3 +1,4 @@
+import {clientViewIdentity} from "@/modules/clients/groups";
 import "server-only";
 import {randomUUID} from "node:crypto";
 import {prisma} from "@/lib/prisma";
@@ -94,7 +95,7 @@ export async function getAdHocSummary(member:Member,from:string,to:string,now=ne
  const users=member.role==="MANAGER"?await prisma.organizationMember.findMany({where:{organizationId:member.organizationId,role:{not:"CLIENT"},OR:[{userId:member.userId},{teamLeader:{userId:member.userId}}]},select:{userId:true}}):undefined;
  const entries=await adHocEntries(member.organizationId,from,to,now,users?.map(u=>u.userId));
  const index=new Map<string,AdHocSummary["rows"][number]>();
- for(const entry of entries){const seconds=entryAllocation(entry,period,now).seconds,row=index.get(entry.activity.client.id)||{clientId:entry.activity.client.id,client:entry.activity.client.name,team:entry.activity.team,seconds:0,people:[]};row.seconds+=seconds;let person=row.people.find(p=>p.userId===entry.userId);if(!person){person={userId:entry.userId,name:entry.user.name||entry.user.email,seconds:0};row.people.push(person);}person.seconds+=seconds;index.set(row.clientId,row);}
+ for(const entry of entries){const identity=clientViewIdentity(entry.activity.client),seconds=entryAllocation(entry,period,now).seconds,row=index.get(identity.id)||{clientId:identity.id,client:identity.name,team:entry.activity.team,seconds:0,people:[]};row.seconds+=seconds;let person=row.people.find(p=>p.userId===entry.userId);if(!person){person={userId:entry.userId,name:entry.user.name||entry.user.email,seconds:0};row.people.push(person);}person.seconds+=seconds;index.set(row.clientId,row);}
  const rows=[...index.values()].sort((a,b)=>b.seconds-a.seconds||a.client.localeCompare(b.client,"pt-BR"));
  return {from,to,seconds:rows.reduce((s,r)=>s+r.seconds,0),rows};
 }

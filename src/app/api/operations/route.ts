@@ -1,3 +1,4 @@
+import {expandClientIds} from "@/modules/clients/groups";
 import {activityFilterValues} from "@/modules/operations/activity-filter-values";
 import {parseActivityStatuses} from "@/modules/operations/activity-status-filter";
 import {reportRoutine} from "@/modules/operations/report-routine";
@@ -36,7 +37,7 @@ export async function GET(request:Request){
  const responsibleId=member.role==="OPERATOR"?member.userId:requestedResponsible.length===1?requestedResponsible[0]:requestedResponsible.length?{in:requestedResponsible}:undefined;
  if(pendingPrevious){Object.assign(where,overdueActivityDates());where.status={in:statuses.length?statuses.filter(status=>["OPEN","IN_PROGRESS","PAUSED","BLOCKED"].includes(status)):["OPEN","IN_PROGRESS","PAUSED","BLOCKED"]};}
  else {if(from||to)where.scheduledDate={...(from?{gte:parseDateStart(from)}:{}),...(to?{lt:parseNextDateStart(to)}:{})};if(statuses.length)where.status={in:statuses};}
- if(clientsFilter.length)where.clientId=clientsFilter.length===1?clientsFilter[0]:{in:clientsFilter};if(responsibleId)where.responsibleId=responsibleId;if(processesFilter.length)where.processId=processesFilter.length===1?processesFilter[0]:{in:processesFilter};if(teamsFilter.length)where.AND=[teamsFilter.length===1?activityTeamWhere(teamsFilter[0],catalog.values):{OR:teamsFilter.map(team=>activityTeamWhere(team,catalog.values))}];if(prioritiesFilter.length)where.priority={in:prioritiesFilter};if(clustersFilter.length)where.clientCluster={in:clustersFilter};
+ if(clientsFilter.length){const ids=expandClientIds(clientsFilter);where.clientId=ids.length===1?ids[0]:{in:ids};}if(responsibleId)where.responsibleId=responsibleId;if(processesFilter.length)where.processId=processesFilter.length===1?processesFilter[0]:{in:processesFilter};if(teamsFilter.length)where.AND=[teamsFilter.length===1?activityTeamWhere(teamsFilter[0],catalog.values):{OR:teamsFilter.map(team=>activityTeamWhere(team,catalog.values))}];if(prioritiesFilter.length)where.priority={in:prioritiesFilter};if(clustersFilter.length)where.clientCluster={in:clustersFilter};
  const states=["MASTER","ADMIN","MANAGER"].includes(member.role)?await routineClientStates(member.organizationId):[];
  const [activities,clients,processes,members,configurations,overdueCount,routineClients]=await Promise.all([
   prisma.operationActivity.findMany({where,orderBy:[{priority:"desc"},{subjectToFine:"desc"},{dueAt:"asc"},{createdAt:"desc"}],include:activityInclude,take:1501}),

@@ -1,3 +1,4 @@
+import {clientFilterOptions,clientViewId,expandClientIds,groupClientRows} from "@/modules/clients/groups";
 import {adHocEntries} from "@/modules/operations/ad-hoc-server";
 import {AD_HOC_PROCESS_ID} from "@/modules/operations/ad-hoc-model";
 import {buildOperatorWorkload} from "@/modules/operations/workload";
@@ -26,8 +27,9 @@ export async function GET(request: Request) {
     if (ownOnly && params.operatorId && params.operatorId !== member.userId) return NextResponse.json({ error: "Seu perfil permite consultar apenas seus próprios apontamentos." }, { status: 403 });
     const operatorId = ownOnly ? member.userId : params.operatorId || undefined;
     const catalog = await operationTeamCatalog(member.organizationId);
+    const selectedClientIds=params.clientId?expandClientIds([params.clientId]):null;
     const base: Prisma.OperationActivityWhereInput = { organizationId: member.organizationId, deletedAt: null,
-      ...(params.clientId ? { clientId: params.clientId } : {}), ...(params.processId ? { processId: params.processId } : {}), ...(params.team ? { AND:[activityTeamWhere(params.team,catalog.values)] } : {}), ...(params.cluster ? { clientCluster: params.cluster } : {}) };
+      ...(selectedClientIds ? { clientId: selectedClientIds.length===1?selectedClientIds[0]:{in:selectedClientIds} } : {}), ...(params.processId ? { processId: params.processId } : {}), ...(params.team ? { AND:[activityTeamWhere(params.team,catalog.values)] } : {}), ...(params.cluster ? { clientCluster: params.cluster } : {}) };
     const previous = precedingPeriod(period), rangeStart = new Date(`${previous.from}T00:00:00Z`), rangeEnd = new Date(`${shiftDay(period.to, 1)}T00:00:00Z`);
     const [activities, entries, clients, members, processes] = await Promise.all([
       prisma.operationActivity.findMany({ where: { ...base, ...(operatorId ? { responsibleId: operatorId } : {}), OR: [{ scheduledDate: { gte: rangeStart, lt: rangeEnd } }, { scheduledDate: null, createdAt: { gte: previous.start, lt: period.end } }] }, select: activitySelect, orderBy: { id: "asc" }, take: 20001 }),
@@ -38,11 +40,12 @@ export async function GET(request: Request) {
     ]);
     if (activities.length > 20000 || entries.length > 100000) return NextResponse.json({ error: "O período possui muitos registros. Reduza as datas ou filtre um cliente ou operador para consultar os totais completos." }, { status: 422 });
     const normalizedActivities=activities.map(a=>({...a,team:canonicalTeam(a.team)||operationClientTeam(a.client)})),normalizedEntries=entries.map(e=>({...e,activity:{...e.activity,team:canonicalTeam(e.activity.team)||operationClientTeam(e.activity.client)}}));
-    const avulsa=(!params.processId||params.processId===AD_HOC_PROCESS_ID)?(await adHocEntries(member.organizationId,previous.from,period.to,new Date(),operatorId?[operatorId]:undefined)).filter(e=>(!params.clientId||e.activity.client.id===params.clientId)&&(!params.team||canonicalTeam(e.activity.team)===canonicalTeam(params.team))&&(!params.cluster||e.activity.clientCluster===params.cluster)):[];
+    const avulsa=(!params.processId||params.processId===AD_HOC_PROCESS_ID)?(await adHocEntries(member.organizationId,previous.from,period.to,new Date(),operatorId?[operatorId]:undefined)).filter(e=>(!selectedClientIds||selectedClientIds.includes(e.activity.client.id))&&(!params.team||canonicalTeam(e.activity.team)===canonicalTeam(params.team))&&(!params.cluster||e.activity.clientCluster===params.cluster)):[];
     const analytics = buildOperationsAnalytics(normalizedActivities, [...normalizedEntries,...avulsa], period, new Date(), operatorId);
     const byId=new Map(analytics.byClient.map(c=>[c.id,c]));
-    const allClientTimes=clients.filter(c=>(!params.clientId||c.id===params.clientId)&&(!params.cluster||c.cluster===params.cluster)&&(!params.team||canonicalTeam(operationClientTeam(c))===canonicalTeam(params.team)||byId.has(c.id))).map(c=>byId.get(c.id)||{id:c.id,name:c.name,planned:0,completed:0,pending:0,overdue:0,withoutTime:0,worked:0,seconds:0,runningSeconds:0,averageSeconds:0,share:0,previousSeconds:0}).sort((a,b)=>b.seconds-a.seconds||a.name.localeCompare(b.name,"pt-BR"));
-    const result = { ...analytics,allClientTimes,workload:buildOperatorWorkload(normalizedActivities,members.map(m=>m.user).filter(m=>!operatorId||m.id===operatorId),period,new Date()), options: { clients, operators: members.map((item) => ({ id: item.user.id, name: item.user.name || item.user.email })), processes:[...processes,{id:AD_HOC_PROCESS_ID,name:"Atividades avulsas"}], teams: catalog.options }, ownOnly, preferenceScope:member.organizationId+":"+member.userId, currentUserId: member.userId };
+    const visibleClients=clients.filter(c=>(!selectedClientIds||selectedClientIds.includes(c.id))&&(!params.cluster||c.cluster===params.cluster)&&(!params.team||canonicalTeam(operationClientTeam(c))===canonicalTeam(params.team)||byId.has(clientViewId(c.id))));
+    const allClientTimes=groupClientRows(visibleClients,c=>c).map(group=>byId.get(group.id)||{id:group.id,name:group.name,planned:0,completed:0,pending:0,overdue:0,withoutTime:0,worked:0,seconds:0,runningSeconds:0,averageSeconds:0,share:0,previousSeconds:0}).sort((a,b)=>b.seconds-a.seconds||a.name.localeCompare(b.name,"pt-BR"));
+    const result = { ...analytics,allClientTimes,workload:buildOperatorWorkload(normalizedActivities,members.map(m=>m.user).filter(m=>!operatorId||m.id===operatorId),period,new Date()), options: { clients:clientFilterOptions(clients,params.clientId?[params.clientId]:[]).map(c=>({id:c.value,name:c.label})), operators: members.map((item) => ({ id: item.user.id, name: item.user.name || item.user.email })), processes:[...processes,{id:AD_HOC_PROCESS_ID,name:"Atividades avulsas"}], teams: catalog.options }, ownOnly, preferenceScope:member.organizationId+":"+member.userId, currentUserId: member.userId };
     if (Buffer.byteLength(JSON.stringify(result), "utf8") > 4000000) return NextResponse.json({ error: "O detalhamento deste período é muito extenso. Filtre por cliente, operador ou um período menor para obter o relatório completo." }, { status: 422 });
     return NextResponse.json(result);
   } catch (error) {

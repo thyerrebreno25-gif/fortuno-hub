@@ -1,3 +1,4 @@
+import {CLIENT_GROUPS} from "@/modules/clients/groups";
 import { expect, it } from "vitest";
 import { analyticsPeriod, buildOperationsAnalytics, entryAllocation, precedingPeriod, type AnalyticsActivity, type AnalyticsEntry } from "./analytics";
 const now = new Date("2026-10-27T18:00:00Z"), period = analyticsPeriod("2026-10-27", "2026-10-27");
@@ -69,4 +70,15 @@ it("counts a duration-only entry on its activity day exactly once, including a c
     expect(data.daily[0].seconds).toBe(9480);
     expect(entryAllocation(point, precedingPeriod(period), now).seconds).toBe(0);
   }
+});
+
+it("consolida os cinco CNPJs em um cliente sem juntar ou perder tarefas e períodos",()=>{
+ const group=CLIENT_GROUPS[0],items=group.clientIds.map((id,i)=>activity({id:"g"+i,client:{id,name:"Unidade "+i,cluster:i%2?"A":"B"}}));
+ const entries=items.map((a,i)=>entry({id:"gt"+i,activityId:a.id,activity:a}));
+ const result=buildOperationsAnalytics(items,entries,period,now);
+ expect(result.byClient).toHaveLength(1);expect(result.byClient[0]).toMatchObject({id:group.id,name:group.name,seconds:18000,worked:5,planned:5,completed:5,share:100,averageSeconds:3600});
+ expect(result.activities.map(a=>a.clientId).sort()).toEqual([...group.clientIds].sort());
+ expect(result.summary).toMatchObject({clients:1,seconds:18000,planned:5,worked:5});
+ const before=entries.map(e=>({...e,startedAt:"2026-10-26T12:00:00Z",endedAt:"2026-10-26T13:00:00Z"}));
+ expect(buildOperationsAnalytics(items,before,period,now).byClient[0].previousSeconds).toBe(18000);
 });

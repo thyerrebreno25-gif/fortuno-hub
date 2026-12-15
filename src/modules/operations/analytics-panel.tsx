@@ -1,4 +1,5 @@
 "use client";
+import {clientViewId,clientViewIdentity} from "@/modules/clients/groups";
 import {AllClientTimes} from "./all-client-times";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import {PinnedFilterControl} from "./pinned-filter-control";
@@ -87,7 +88,7 @@ export function OperationsAnalyticsPanel({ onOpenActivity, onOpenActivities }: {
     const timer = window.setInterval(refresh, 60000); document.addEventListener("visibilitychange", refresh); window.addEventListener(OPERATION_TIMER_CHANGED, refresh); window.addEventListener("storage", storage);
     return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); window.removeEventListener(OPERATION_TIMER_CHANGED, refresh); window.removeEventListener("storage", storage); };
   }, []);
-  const activityRows = useMemo(() => (data?.activities || []).filter((row) => !inspect || (inspect.kind === "client" ? row.clientId === inspect.id : inspect.kind === "operator" ? ((inspect.id === "unassigned"||inspect.id === "UNASSIGNED") ? row.responsibleId === null : row.responsibleId === inspect.id || row.operators.some((operator) => operator.id === inspect.id)) : row.processId === inspect.id)).filter((row) => `${row.title} ${row.client} ${row.process} ${row.responsible} ${row.operators.map((author) => author.name).join(" ")}`.toLocaleLowerCase("pt-BR").includes(activitySearch.toLocaleLowerCase("pt-BR"))), [data, inspect, activitySearch]);
+  const activityRows = useMemo(() => (data?.activities || []).filter((row) => !inspect || (inspect.kind === "client" ? (row.clientId === inspect.id || clientViewId(row.clientId) === inspect.id) : inspect.kind === "operator" ? ((inspect.id === "unassigned"||inspect.id === "UNASSIGNED") ? row.responsibleId === null : row.responsibleId === inspect.id || row.operators.some((operator) => operator.id === inspect.id)) : row.processId === inspect.id)).filter((row) => `${row.title} ${row.client} ${clientViewIdentity({id:row.clientId,name:row.client}).name} ${row.process} ${row.responsible} ${row.operators.map((author) => author.name).join(" ")}`.toLocaleLowerCase("pt-BR").includes(activitySearch.toLocaleLowerCase("pt-BR"))), [data, inspect, activitySearch]);
   const visiblePage = Math.min(page, Math.max(1, Math.ceil(activityRows.length / 15)));
   function changePreset(value: string) {
     const now = brazilDay(); setPreset(value); setTo(now); setInspect(null); setPage(1);

@@ -1,3 +1,4 @@
+import {CLIENT_GROUPS} from "@/modules/clients/groups";
 vi.mock("server-only",()=>({}));
 import {beforeEach,expect,it,vi} from "vitest";
 const m=vi.hoisted(()=>({permissions:vi.fn(),clients:vi.fn(),members:vi.fn(),entries:vi.fn(),onboardingEntries:vi.fn(),activities:vi.fn(),sessions:vi.fn(),tickets:vi.fn(),messages:vi.fn(),imports:vi.fn(),onboardings:vi.fn(),audits:vi.fn(),adhoc:vi.fn()}));
@@ -27,4 +28,12 @@ it("usa o mesmo escopo de organização e período em rotinas, avulsas, atendime
  expect(m.onboardingEntries.mock.calls[0][0].where.task.onboarding).toMatchObject({organizationId:"org",clientId:{in:["c"]}});
  expect(m.tickets.mock.calls[0][0].where).toMatchObject({organizationId:"org",mergedIntoId:null,isSpam:false});
  expect(m.adhoc).toHaveBeenCalledWith("org","2026-12-01","2026-12-15",expect.any(Date),undefined);
+});
+
+it("o filtro de grupo inclui somente unidades existentes no catálogo da organização",async()=>{
+ const group=CLIENT_GROUPS[0];m.clients.mockResolvedValue(group.clientIds.slice(0,2).map((id,i)=>({id,name:"Unidade "+i,active:true,notionSquad:null,serviceSquad:null})));m.permissions.mockResolvedValue(permissions(true));
+ const result=await clientDemandReport(member,{...filters,clientId:group.id});
+ expect(result.clients).toHaveLength(1);expect(result.clients[0].units).toHaveLength(2);
+ expect(m.entries.mock.calls[0][0].where.activity.clientId.in).toEqual(group.clientIds.slice(0,2));
+ expect(result.options.clients).toEqual([{value:group.id,label:group.name}]);
 });

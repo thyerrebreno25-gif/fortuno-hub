@@ -1,3 +1,4 @@
+import {CLIENT_GROUPS} from "@/modules/clients/groups";
 vi.mock("@/modules/operations/routine-client-state",()=>({routineClientStates:async()=>[]}));
 vi.mock("server-only",()=>({}));
 import { beforeEach, expect, it, vi } from "vitest";
@@ -64,3 +65,10 @@ it("rejects invalid priority and cluster combinations without querying activitie
 });
 
 it("intersects multiple squads with overdue dates and selected pending statuses",async()=>{const q=new URLSearchParams("pendingPrevious=1&status=COMPLETED&status=PAUSED");q.append("team","Elite do Fluxo");q.append("team","Força Tática Financeira");await GET(new Request("https://hub.test/api/operations?"+q));const where=m.activities.mock.calls[0][0].where;expect(where.status).toEqual({in:["PAUSED"]});expect(where.OR[0].scheduledDate.lt).toBeInstanceOf(Date);expect(where.AND[0].OR).toHaveLength(2);expect(where.organizationId).toBe("org");});
+
+it("filtra as cinco empresas sem repetir IDs e mantém a responsabilidade do operador",async()=>{
+ const group=CLIENT_GROUPS[0];m.member.mockResolvedValue({organizationId:"org",userId:"u",role:"OPERATOR",canEdit:true});
+ const response=await GET(new Request("https://hub.test/api/operations?clientId="+group.id+"&clientId="+group.clientIds[0]+"&responsibleId=other"));
+ expect(response.status).toBe(200);expect(m.activities.mock.calls[0][0].where).toMatchObject({organizationId:"org",responsibleId:"u",clientId:{in:[...group.clientIds]}});
+ expect(m.create).not.toHaveBeenCalled();
+});
