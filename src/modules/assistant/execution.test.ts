@@ -27,3 +27,10 @@ describe("modos e contexto da assistente",()=>{
   expect(hubFollowUp("Quais essas tarefas?",[{role:"ASSISTANT",metadata:{toolEvents:[{name:"query_hub",arguments:{area:"tasks",client_id:"outro"}}]}}],"cliente")).toBeNull();
  });
 });
+
+it("mesclado usa IA para interação e contexto em vez de devolver sempre frases prontas",()=>{
+ expect(assistantExecution("AUTO","Oi, tudo bem?",[])).toBe("AI");
+ expect(assistantExecution("AUTO","Como podemos organizar melhor o trabalho?",[])).toBe("AI");
+ expect(assistantExecution("AUTO","E a Eduarda?",[{role:"ASSISTANT",metadata:{toolEvents:[{name:"query_hub",ok:true,arguments:{area:"tasks"}}]}}])).toBe("AI");
+ expect(assistantExecution("INTERNAL","Oi, tudo bem?",[])).toBe("INTERNAL");
+});

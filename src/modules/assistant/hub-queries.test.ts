@@ -93,3 +93,28 @@ it("detalha somente campos financeiros necessários da revisão, sem CPF, contat
  expect(result.items[0]).toMatchObject({details:{description:"Serviço",amountCents:125000}});
  expect(JSON.stringify(result)).not.toMatch(/private@example|DADO_PRIVADO|CONTEUDO_BRUTO/);
 });
+
+it("aplica abertas como conjunto e devolve filtros reais para manter a conversa",async()=>{
+ mock.members.mockResolvedValue([{userId:"ed",user:{name:"Eduarda Rocha"}}]);
+ mock.group.mockResolvedValue([{status:"OPEN",_count:11},{status:"BLOCKED",_count:2}]);
+ const result=await queryHub({...member,role:"MASTER"},{area:"tasks",query:"E a Eduarda?",responsibleName:"Eduarda",status:"PENDING",start:"2026-12-16",end:"2026-12-16"});
+ expect(mock.find.mock.calls[0][0].where).toMatchObject({responsibleId:{in:["ed"]},status:{in:["OPEN","IN_PROGRESS","PAUSED","BLOCKED"]}});
+ expect(result).toMatchObject({total:13,filters:{responsible_name:"Eduarda Rocha",status:"PENDING",period_start:"2026-12-16"}});
+});
+it("não transforma nome desconhecido em consulta de toda a equipe",async()=>{
+ await expect(queryHub(member,{area:"tasks",responsibleName:"Pessoa fora do acesso"})).rejects.toThrow("Colaborador não encontrado");
+ expect(mock.find).not.toHaveBeenCalled();
+});
+it("confirma homônimos e não escolhe arbitrariamente um responsável",async()=>{
+ mock.members.mockResolvedValue([{userId:"ed1",user:{name:"Eduarda Rocha"}},{userId:"ed2",user:{name:"Eduarda Silva"}}]);
+ await expect(queryHub(member,{area:"tasks",responsibleName:"Eduarda"})).rejects.toThrow("mais de um");
+});
+it("rejeita status de concluídas em uma pergunta de abertas, sem devolver um total falso",async()=>{
+ await expect(queryHub(member,{area:"tasks",query:"Tarefas abertas hoje",status:"COMPLETED"})).rejects.toThrow("contradiz");
+ expect(mock.find).not.toHaveBeenCalled();
+});
+
+it("não concluídas continua sendo pendentes e não inverte o sentido da pergunta",async()=>{
+ await queryHub(member,{area:"tasks",query:"Tarefas não concluídas hoje",status:"PENDING"});
+ expect(mock.find.mock.calls[0][0].where.status).toEqual({in:["OPEN","IN_PROGRESS","PAUSED","BLOCKED"]});
+});

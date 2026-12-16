@@ -21,12 +21,13 @@ function range(start?:string,end?:string){
  if(!Number.isFinite(+from)||!Number.isFinite(+to)||from>to||+to-+from>367*86400000)throw new Error("Use um período válido de até 366 dias.");
  return {gte:from,lte:to};
 }
-export async function queryHub(member:AssistantMember,input:{area:HubArea;clientId?:string;query?:string;start?:string;end?:string;searchTerm?:string;recordId?:string;status?:string;offset?:number}){
+export async function queryHub(member:AssistantMember,input:{area:HubArea;clientId?:string;query?:string;start?:string;end?:string;searchTerm?:string;recordId?:string;status?:string;offset?:number;responsibleName?:string}){
  const moduleCode=Object.hasOwn(HUB_AREA_MODULE,input.area)?HUB_AREA_MODULE[input.area]:undefined;
  if(!moduleCode)throw new Error("Área não reconhecida.");
  await requireAssistantModule(member,moduleCode);
  if(input.clientId&&!await findAssistantClient(member,input.clientId))throw new Error("Cliente não encontrado ou fora do seu acesso.");
  if(input.status&&!["tasks","email","whatsapp","obligations","meetings","purchase","investments","contracts"].includes(input.area))throw new Error("Esta área interpreta a situação pela pergunta. Deixe status vazio e descreva o recorte desejado.");
+ if(input.responsibleName&&!["tasks","people"].includes(input.area))throw new Error("Filtro de colaborador não disponível nesta área.");
  const offset=input.offset??0;
  if(!Number.isInteger(offset)||offset<0||offset>3000)throw new Error("Página inválida. Use o próximo índice retornado pela consulta (até 3000).");
  const term=(input.searchTerm||"").trim().slice(0,200),match=term?{contains:term,mode:"insensitive" as const}:undefined;
@@ -38,14 +39,20 @@ export async function queryHub(member:AssistantMember,input:{area:HubArea;client
  let ownUsers=hasOrganizationClientScope(member)?undefined:[member.userId,...(member.isTeamLeader?member.teamMemberUserIds:[])];
     const personal=/\b(?:minhas?|meus?)\b/.test(text);
     if(personal)ownUsers=/\bminha (?:equipe|squad|time)\b/.test(text)&&member.isTeamLeader?[member.userId,...member.teamMemberUserIds]:[member.userId];
- const open=/\b(?:abert[oa]s?|pendentes?|faltantes?|faltando|atrasad[oa]s?|impedid[oa]s?)\b/.test(text);
+ const pendingNegation=/\b(?:nao (?:foram |estao )?concluid[oa]s?|a fazer|por fazer|restantes)\b/.test(text);
+ const open=pendingNegation||/\b(?:abert[oa]s?|pendentes?|faltantes?|faltando|atrasad[oa]s?|impedid[oa]s?)\b/.test(text);
+ let responsibleName="";
  if(["tasks","people"].includes(input.area)){
   const candidates=await prisma.organizationMember.findMany({where:{organizationId:org,active:true,role:{not:"CLIENT"},...(ownUsers?{userId:{in:ownUsers}}:{})},select:{userId:true,user:{select:{name:true}}},take:200});
-  const named=candidates.filter(m=>{const name=internalText(m.user.name||"");return name&&(text.includes(name)||new RegExp("(?:do|da|de|para|colaborador|colaboradora) "+name.split(" ")[0]+"\\b").test(text));});
+  const target=internalText(input.responsibleName||"");
+  const exact=target?candidates.filter(m=>internalText(m.user.name||"")===target):[];
+  const named=exact.length?exact:candidates.filter(m=>{const name=internalText(m.user.name||"");return target?name===target||name.startsWith(target+" "):name&&(text.includes(name)||new RegExp("(?:do|da|de|para|colaborador|colaboradora) "+name.split(" ")[0]+"\\b").test(text));});
+  if(target&&!named.length)throw new Error("Colaborador não encontrado dentro do seu acesso. Confirme o nome.");
   if(named.length>1)throw new Error("Há mais de um colaborador com esse nome. Informe o nome completo.");
-  if(named.length===1)ownUsers=[named[0].userId];
+  if(named.length===1){ownUsers=[named[0].userId];responsibleName=named[0].user.name||"";}
  }
  let items:unknown[]=[],summary:unknown,notice="",total:number|undefined;
+ let effectiveStatus=input.status||"";
  const groupTotal=(rows:Array<{_count:unknown}>)=>rows.reduce((sum,row)=>sum+(typeof row._count==="number"?row._count:Number((row._count as {_all?:number})._all||0)),0);
  if(input.area==="clients"){
   const where:Prisma.ClientWhereInput={AND:[clientScope,...(input.clientId?[{id:input.clientId}]:[]),record,...(match?[{OR:[{name:match},{document:match},{serviceAliases:match}]}]:[])]};
@@ -95,9 +102,18 @@ export async function queryHub(member:AssistantMember,input:{area:HubArea;client
   const where:Prisma.OperationActivityWhereInput={...record,...(match?{OR:[{title:match},{blockedReason:match},{client:{name:match}}]}:{}),organizationId:org,deletedAt:null,...clientFilter,
    ...(date?{scheduledDate:scheduleDate}:{}),
    ...(ownUsers?{responsibleId:{in:ownUsers}}:{}),
-   ...(/\bimpedid/.test(text)?{status:"BLOCKED"}:/\b(?:realizadas|concluidas|finalizadas)\b/.test(text)?{status:"COMPLETED"}:open?{status:{in:/\bsem impedimento/.test(text)?["OPEN","IN_PROGRESS","PAUSED"]:["OPEN","IN_PROGRESS","PAUSED","BLOCKED"]}}:{}),
+   ...(!pendingNegation&&/\bimpedid/.test(text)?{status:"BLOCKED"}:!pendingNegation&&/\b(?:realizadas|concluidas|finalizadas)\b/.test(text)?{status:"COMPLETED"}:open?{status:{in:/\bsem impedimento/.test(text)?["OPEN","IN_PROGRESS","PAUSED"]:["OPEN","IN_PROGRESS","PAUSED","BLOCKED"]}}:{}),
    ...(/\batrasad/.test(text)?{dueAt:{lt:new Date()}}:{})};
-  if(input.status){if(!["OPEN","IN_PROGRESS","PAUSED","BLOCKED","COMPLETED","DISREGARDED"].includes(input.status))throw new Error("Situação de tarefa inválida.");where.status=input.status as never;}
+  if(input.status){
+   if(!["OPEN","IN_PROGRESS","PAUSED","BLOCKED","COMPLETED","DISREGARDED","PENDING","PENDING_UNBLOCKED"].includes(input.status))throw new Error("Situação de tarefa inválida.");
+   const pending=["OPEN","IN_PROGRESS","PAUSED","BLOCKED"];
+   const allowed=input.status==="PENDING"?pending:input.status==="PENDING_UNBLOCKED"?pending.filter(s=>s!=="BLOCKED"):[input.status];
+   if((open&&allowed.every(s=>!pending.includes(s)))||(!pendingNegation&&/\b(?:concluidas|realizadas|finalizadas)\b/.test(text)&&!allowed.includes("COMPLETED")))
+    throw new Error("O status informado contradiz a pergunta. Consulte novamente com o mesmo critério de abertas ou concluídas.");
+   where.status=allowed.length===1?allowed[0] as never:{in:allowed as never};
+  }
+  const selected=where.status;
+  effectiveStatus=typeof selected==="string"?selected:selected&&typeof selected==="object"&&"in" in selected?((Array.isArray(selected.in)&&selected.in.includes("BLOCKED"))?"PENDING":"PENDING_UNBLOCKED"):"";
   [items,summary]=await Promise.all([prisma.operationActivity.findMany({where,orderBy:[{dueAt:"asc"},{id:"asc"}],...page,select:{id:true,title:true,status:true,dueAt:true,blockedReason:true,client:{select:{name:true}},responsible:{select:{name:true}},timeEntries:{take:input.recordId?100:5,orderBy:{startedAt:"desc"},select:{seconds:true,startedAt:true,endedAt:true}}}}),prisma.operationActivity.groupBy({by:["status"],where,_count:true})]);
   total=groupTotal(summary as Array<{_count:number}>);
   notice="Tempo apontado não mede sozinho a carga prevista. O filtro de período usa a programação da atividade; impedimentos não equivalem a conclusões.";
@@ -187,5 +203,5 @@ export async function queryHub(member:AssistantMember,input:{area:HubArea;client
    prisma.whatsAppConnection.findMany({where:{organizationId:org},...page,select:{status:true,lastWebhookAt:true,lastCheckedAt:true,updatedAt:true}})
   ]);items=[...gmail.map(row=>({service:"Gmail",...row})),...ca.map(row=>({service:"Conta Azul",...row})),...whats.map(row=>({service:"WhatsApp",...row}))];notice="Estado cadastrado das conexões, limitado por serviço; não executa testes nem prova entrega. Consulte o monitor em Configurações para incidentes e relatórios.";
  }
- return {offset,pageSize:LIMIT,nextOffset:total!==undefined&&total>offset+items.length&&offset+LIMIT<=3000?offset+LIMIT:null,area:input.area,title:ASSISTANT_AREAS.find(a=>a.live===input.area)?.title,queriedAt:new Date().toISOString(),period:date?{start:input.start,end:input.end}:null,total,summary,items,limited:total===undefined||total>items.length||offset>0,notice,href:ASSISTANT_AREAS.find(a=>a.live===input.area)?.path};
+ return {filters:{area:input.area,client_id:input.clientId||"",query:input.query||"",period_start:input.start||"",period_end:input.end||"",status:effectiveStatus,responsible_name:responsibleName,search_term:term,record_id:input.recordId||"",offset},offset,pageSize:LIMIT,nextOffset:total!==undefined&&total>offset+items.length&&offset+LIMIT<=3000?offset+LIMIT:null,area:input.area,title:ASSISTANT_AREAS.find(a=>a.live===input.area)?.title,queriedAt:new Date().toISOString(),period:date?{start:input.start,end:input.end}:null,total,summary,items,limited:total===undefined||total>items.length||offset>0,notice,href:ASSISTANT_AREAS.find(a=>a.live===input.area)?.path};
 }

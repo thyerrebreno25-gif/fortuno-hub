@@ -1,6 +1,7 @@
+import {lastHubQuery} from "./query-context";
 import {HUB_AREA_MODULE} from "./capabilities";
 import {MODULE_CODES,type ModuleCode} from "@/modules/permissions/catalog";
-export const ASSISTANT_HISTORY_MESSAGES = 8;
+export const ASSISTANT_HISTORY_MESSAGES = 20;
 export const ASSISTANT_HISTORY_CHARS = 12_000;
 export const ASSISTANT_TOOL_RESULT_CHARS = 12_000;
 
@@ -88,7 +89,7 @@ export function buildAssistantHistory(messages: AssistantHistoryMessage[]) {
     });
     const previousQuery=[...(Array.isArray(metadata.toolEvents)?metadata.toolEvents:[])].reverse().map(record).find(event=>["query_hub","get_client_demand"].includes(String(event.name))&&event.ok!==false);
     const args=record(previousQuery?.arguments);
-    const queryContext=previousQuery?serializeAssistantData(Object.fromEntries(["area","client_id","query","period_start","period_end","search_term","record_id","status","offset"].filter(key=>typeof args[key]==="string"||typeof args[key]==="number").map(key=>[key,args[key]])),1400):"";
+    const queryContext=previousQuery?serializeAssistantData(Object.fromEntries(["area","client_id","query","period_start","period_end","search_term","record_id","status","offset","responsible_name"].filter(key=>typeof args[key]==="string"||typeof args[key]==="number").map(key=>[key,args[key]])),1400):"";
     const preview = record(metadata.categoryLearningPreview);
     const previewContext = metadata.categoryLearningPreview ? serializeAssistantData({
       client: preview.client, account: preview.account, period: preview.period,
@@ -105,6 +106,14 @@ export function buildAssistantHistory(messages: AssistantHistoryMessage[]) {
   }
   // Uma resposta isolada sem sua pergunta não ajuda a preservar contexto.
   while (history[0]?.role === "assistant") history.shift();
+  const last=lastHubQuery(messages);
+  if(last&&history.length){
+    const context=serializeAssistantData({filters:last.args,...last.memory},2200);
+    // Compact verified context survives even when older prose has been reduced.
+    const note="\nÚltima consulta confirmada (histórica, não substitui nova leitura): "+context;
+    while(history.length>2&&history.reduce((n,m)=>n+m.content.length,0)+note.length>ASSISTANT_HISTORY_CHARS)history.splice(0,2);
+    if(history.reduce((n,m)=>n+m.content.length,0)+note.length<=ASSISTANT_HISTORY_CHARS)history[history.length-1].content+=note;
+  }
   return history;
 }
 

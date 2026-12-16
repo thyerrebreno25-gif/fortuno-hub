@@ -38,7 +38,7 @@ export function assistantSuggestions(prompt: string) {
  return [...new Set(ranked.flatMap(({a,score})=>score?a.questions:[]))].slice(0,3);
 }
 export function findAssistantArea(prompt:string){
- const text=internalText(prompt);
+ const text=internalText(prompt).replace(/\be[ -]?mails?\b/g,"email");
  // Specific areas precede generic activity/client terms.
  const priorities:HubArea[]=["obligations","onboarding","meetings","purchase","investments","contracts","exchange","sales","management","dashboard","email","whatsapp","audit","daily","calendar","notices","mapping","connections","reports","campaigns","support","people","history","imports","tasks","clients"];
  for(const live of priorities){if(live==="support"&&!/\b(?:suporte|chamados? tecnicos?)\b/.test(text))continue;const a=ASSISTANT_AREAS.find(a=>a.live===live&&a.terms.split(" ").some(t=>new RegExp("\\b"+t+"\\b").test(text)));if(a)return a;}

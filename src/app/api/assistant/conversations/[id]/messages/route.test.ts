@@ -48,7 +48,7 @@ describe("contexto e diagnóstico persistidos da assistente", () => {
     const body = await (await send()).json();
     expect(mocks.db.assistantConversation.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: "c1", organizationId: "org1", userId: "user1", status: "ACTIVE" },
-      select: expect.objectContaining({ messages: expect.objectContaining({ take: 8 }) }),
+      select: expect.objectContaining({ messages: expect.objectContaining({ take: 20 }) }),
     }));
     expect(mocks.run.mock.calls[0][0].history.map((message: { content: string }) => message.content)).toEqual(["Pergunta anterior", "Resposta anterior"]);
     expect(mocks.run.mock.calls[0][0].previousResponseId).toBeUndefined();

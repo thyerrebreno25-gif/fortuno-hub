@@ -1,0 +1,68 @@
+import {describe,it,expect} from "vitest";
+import {isQueryContinuation,lastHubQuery,normalizeHubQuery,queryMemory} from "./query-context";
+const initial={area:"tasks",client_id:"",query:"Quantas tarefas abertas hoje?",period_start:"2026-12-16",period_end:"2026-12-16",status:"PENDING",search_term:"",record_id:"",offset:0,responsible_name:""};
+const history=[{role:"USER",content:initial.query},{role:"ASSISTANT",content:"185 tarefas.",metadata:{toolEvents:[{name:"query_hub",arguments:initial,ok:true,queryContext:{area:"tasks",total:185,queriedAt:"2026-12-16T12:00Z",filters:initial,period:{start:"2026-12-16",end:"2026-12-16"}}}]}}];
+describe("continuidade dos critérios da conversa",()=>{
+ it("e a Eduarda mantém dia e abertas mesmo se o modelo enviar outros filtros",()=>{
+  const args=normalizeHubQuery({...initial,status:"COMPLETED",period_start:"",period_end:"",search_term:"Eduarda"},"E a Eduarda?",history);
+  expect(args).toMatchObject({status:"PENDING",period_start:"2026-12-16",period_end:"2026-12-16",responsible_name:"eduarda",search_term:"",offset:0});
+  expect(args.query).toBe("E a Eduarda?");
+ });
+ it("uma mudança de status não mantém o filtro anterior por engano",()=>{
+  expect(normalizeHubQuery(initial,"E as concluídas?",history)).toMatchObject({status:"COMPLETED",period_start:"2026-12-16"});
+  expect(normalizeHubQuery(initial,"E as de ontem?",history,new Date("2026-12-16T15:00Z"))).toMatchObject({period_start:"2026-12-15",period_end:"2026-12-15"});
+ });
+ it("atrasadas em geral não ficam presas ao único dia da consulta de hoje",()=>{
+  expect(normalizeHubQuery(initial,"E quantas estão atrasadas?",history)).toMatchObject({status:"PENDING",period_start:"",period_end:""});
+  expect(normalizeHubQuery(initial,"E dessas quantas estão atrasadas?",history)).toMatchObject({period_start:"2026-12-16"});
+ });
+ it("corrige o status contraditório em uma consulta inicial",()=>{
+  expect(normalizeHubQuery({...initial,status:"COMPLETED"},"Quantas tarefas abertas hoje?",[],new Date("2026-12-16T15:00Z"))).toMatchObject({status:"PENDING",period_start:"2026-12-16"});
+ });
+ it("retém a última consulta após interação social sem transformar saudações em consultas",()=>{
+  const mixed=[...history,{role:"USER",content:"obrigado"},{role:"ASSISTANT",content:"Disponha!",metadata:{}}];
+  expect(isQueryContinuation("E a Eduarda?",mixed)).toBe(true);
+  expect(isQueryContinuation("Obrigado!",mixed)).toBe(false);
+  expect(isQueryContinuation("E quantos e-mails chegaram?",mixed)).toBe(false);
+ });
+ it("mudar para todas as pessoas não mantém o nome da anterior",()=>{
+  const named=[{role:"ASSISTANT",metadata:{toolEvents:[{name:"query_hub",ok:true,arguments:{...initial,responsible_name:"Eduarda Rocha"}}]}}];
+  expect(normalizeHubQuery(initial,"E todos os colaboradores?",named)).toMatchObject({responsible_name:""});
+ });
+ it("não usa consultas fracassadas nem persiste linhas e campos arbitrários na memória",()=>{
+  const memory=queryMemory({area:"tasks",total:185,items:[{secret:"NÃO_ENVIAR"}],filters:{...initial,privateField:"NÃO_ENVIAR"},metadata:{secret:"NÃO_ENVIAR"}});
+  expect(JSON.stringify(memory)).not.toContain("NÃO_ENVIAR");
+  expect(lastHubQuery([{role:"ASSISTANT",metadata:{toolEvents:[{name:"query_hub",arguments:initial,ok:false}]}}])).toBeNull();
+  expect(JSON.stringify(lastHubQuery([{role:"ASSISTANT",metadata:{toolEvents:[{name:"query_hub",arguments:{...initial,secret:"NÃO_ENVIAR"},ok:true}]}}]))).not.toContain("NÃO_ENVIAR");
+ });
+});
+
+it("nova pessoa em pergunta completa substitui a anterior e preserva o período",()=>{
+ const history=[{role:"ASSISTANT",metadata:{toolEvents:[{name:"query_hub",ok:true,arguments:{...initial,responsible_name:"Eduarda Rocha"}}]}}];
+ expect(normalizeHubQuery({...initial,responsible_name:"Brunna Ferreira"},"E quantas a Brunna tem?",history)).toMatchObject({responsible_name:"Brunna Ferreira",period_start:"2026-12-16"});
+});
+it("referência curta exige leitura e paginação não volta à primeira página",()=>{
+ const history=[{role:"ASSISTANT",metadata:{toolEvents:[{name:"query_hub",ok:true,arguments:initial}]}}];
+ expect(isQueryContinuation("Quais são?",history)).toBe(true);
+ expect(normalizeHubQuery({...initial,offset:20},"Continue na próxima página",history)).toMatchObject({offset:20});
+});
+
+it("não concluídas e sem impedimento não são interpretadas como concluídas/impedidas",()=>{
+ expect(normalizeHubQuery(initial,"Quantas tarefas não concluídas hoje?",[])).toMatchObject({status:"PENDING"});
+ expect(normalizeHubQuery(initial,"E sem impedimento?",[])).toMatchObject({status:"PENDING_UNBLOCKED"});
+});
+it("comparação mantém as subconsultas distintas em vez de forçar o mesmo status",()=>{
+ const question="Compare as atividades abertas e concluídas hoje";
+ expect(normalizeHubQuery({...initial,status:"COMPLETED",query:"Tarefas concluídas hoje"},question,[])).toMatchObject({status:"COMPLETED",query:"Tarefas concluídas hoje"});
+ expect(normalizeHubQuery({...initial,status:"PENDING",query:"Tarefas abertas hoje"},question,[])).toMatchObject({status:"PENDING",query:"Tarefas abertas hoje"});
+});
+
+it("minhas tarefas não vira a carteira geral ao pedir a lista",()=>{
+ const history=[{role:"ASSISTANT",metadata:{toolEvents:[{name:"query_hub",ok:true,arguments:{...initial,query:"Minhas tarefas abertas hoje"}}]}}];
+ expect(normalizeHubQuery(initial,"E quais são?",history).query).toContain("minhas atividades");
+ expect(normalizeHubQuery(initial,"E todos os colaboradores?",history).query).not.toContain("minhas atividades");
+});
+it("pedidos de redação e conversa não obrigam consulta de dados sem necessidade",()=>{
+ const history=[{role:"ASSISTANT",metadata:{toolEvents:[{name:"query_hub",ok:true,arguments:initial}]}}];
+ expect(isQueryContinuation("Agora escreva uma mensagem simpática",history)).toBe(false);
+});

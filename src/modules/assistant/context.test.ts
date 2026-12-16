@@ -7,7 +7,7 @@ describe("histórico limitado da assistente", () => {
     const history = buildAssistantHistory(Array.from({ length: 100 }, (_, i) => ({
       role: i % 2 ? "ASSISTANT" : "USER", content: `mensagem ${i}: ${"x".repeat(15000)}`,
     })));
-    expect(history.length).toBeLessThanOrEqual(8);
+    expect(history.length).toBeLessThanOrEqual(20);
     expect(history.map((message) => message.content).join("").length).toBeLessThanOrEqual(12000);
     expect(history[0].role).toBe("user"); expect(history.at(-1)?.content).toContain("mensagem 99:");
     expect(history.some((message) => message.content.includes("mensagem 0:"))).toBe(false);

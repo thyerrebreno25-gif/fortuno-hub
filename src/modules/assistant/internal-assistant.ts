@@ -1,3 +1,4 @@
+import {queryMemory} from "./query-context";
 import {socialReply,notionFollowUp,hubFollowUp} from "./conversation";
 import { planAssistantRequest } from "./request-plan";
 import { formatHubResult } from "./query-format";
@@ -11,7 +12,7 @@ export type InternalAssistantResult = {
   text: string;
   handled?: boolean;
   conversational?: boolean;
-  toolEvents: Array<{ name: string; arguments: Record<string, unknown>; ok: boolean }>;
+  toolEvents: Array<{ name: string; arguments: Record<string, unknown>; ok: boolean; queryContext?: ReturnType<typeof queryMemory> }>;
   consultedClientIds: string[];
   links: Array<{ label: string; href: string }>;
   reportTitle?: string;
@@ -31,7 +32,7 @@ export async function runInternalAssistant(input: {
   const run = async (tool: string, args: Record<string, unknown>) => {
     try {
       const data = await executeAssistantTool(input.context, tool, JSON.stringify(args));
-      result.toolEvents.push({ name: tool, arguments: args, ok: true });
+      result.toolEvents.push({ name: tool, arguments: args, ok: true, ...(tool==="query_hub"?{queryContext:queryMemory(data)}:{}) });
       if (typeof args.client_id === "string") result.consultedClientIds.push(args.client_id);
       if (tool === "search_clients") result.consultedClientIds.push(...array(data).flatMap((item) => typeof item.id === "string" ? [item.id] : []));
       return data;
