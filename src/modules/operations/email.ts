@@ -1,8 +1,11 @@
+import {completionDocumentDownloads,type CompletionDocument,type CompletionDownload} from "./completion-documents";
 import { resolvePlatformEmailFrom } from "@/lib/email/platform-sender";
 
 type CompletionInput = {
   to: string[];
   activityId: string;
+  organizationId?:string;
+  documents?:CompletionDocument[];
   title: string;
   clientName: string;
   responsibleName: string;
@@ -53,7 +56,7 @@ const isPaymentAgenda = (title: string) => {
   );
 };
 
-function buildFileRows(files: string[]) {
+function buildFileRows(files: string[],downloads:CompletionDownload[]) {
   if (!files.length) {
     return `
       <tr>
@@ -66,7 +69,7 @@ function buildFileRows(files: string[]) {
 
   return files
     .map(
-      (file) => `
+      (file,index) => `
         <tr>
           <td style="padding:0 0 10px 0;">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;">
@@ -76,7 +79,7 @@ function buildFileRows(files: string[]) {
                     <tr>
                       <td width="34" valign="middle" style="font-size:20px;">📄</td>
                       <td valign="middle" style="font-size:14px;line-height:20px;color:#1e293b;font-weight:700;">
-                        ${esc(file)}
+                        ${downloads[index]?`<a href="${esc(downloads[index]!.url)}" style="color:#163b75;text-decoration:underline;">${esc(file)} — Baixar arquivo</a>`:esc(file)}
                       </td>
                     </tr>
                   </table>
@@ -207,10 +210,10 @@ function buildGenericContent(input: CompletionInput) {
   `;
 }
 
-function buildHtml(input: CompletionInput, activityUrl: string) {
+function buildHtml(input: CompletionInput, downloads:CompletionDownload[]) {
   const agenda = isPaymentAgenda(input.title);
   const logoUrl = process.env.FORTUNO_LOGO_URL?.trim();
-  const filesRows = buildFileRows(input.files);
+  const filesRows = buildFileRows(input.files,downloads);
   const noteHtml = input.note
     ? `
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px 0;">
@@ -231,18 +234,7 @@ function buildHtml(input: CompletionInput, activityUrl: string) {
       <div style="margin-top:4px;font-size:9px;letter-spacing:3px;color:#94a3b8;font-weight:700;">GESTÃO FINANCEIRA</div>
     `;
 
-  const cta = activityUrl
-    ? `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:12px 0 4px 0;">
-        <tr>
-          <td align="center">
-            <a href="${esc(activityUrl)}" style="display:inline-block;background:#163b75;color:#ffffff;text-decoration:none;font-size:14px;font-weight:800;padding:14px 24px;border-radius:10px;">Baixar documentos da tarefa</a>
-          </td>
-        </tr>
-      </table>
-      <p style="margin:10px 0 0 0;text-align:center;font-size:12px;line-height:18px;color:#94a3b8;">O acesso será realizado com segurança pelo Fortuno Hub.</p>
-    `
-    : "";
+  const cta = downloads.length ? `<p style="margin:10px 0 0;font-size:12px;color:#64748b;">Clique no nome do documento para baixar. Links válidos por 30 dias, exclusivos destes arquivos. Eles não dão acesso ao sistema interno.</p>` : "";
 
   return `<!doctype html>
 <html lang="pt-BR">
@@ -295,9 +287,9 @@ function buildHtml(input: CompletionInput, activityUrl: string) {
 </html>`;
 }
 
-function buildText(input: CompletionInput, activityUrl: string) {
+function buildText(input: CompletionInput, downloads:CompletionDownload[]) {
   const agenda = isPaymentAgenda(input.title);
-  const files = input.files.length ? input.files.map((file) => `- ${file}`).join("\n") : "Nenhum documento anexado.";
+  const files = input.files.length ? input.files.map((file,index) => `- ${file}${downloads[index]?"\n"+downloads[index]!.url:""}`).join("\n") : "Nenhum documento anexado.";
   const agendaText = agenda
     ? `
 As autorizações dos agendamentos deverão ser realizadas hoje, até às 16:00h.
@@ -336,7 +328,7 @@ ${input.note ? `Observação:\n${input.note}\n` : ""}
 Documentos disponíveis:
 ${files}
 
-${activityUrl ? `Baixe os documentos da tarefa:\n${activityUrl}\n` : ""}
+${downloads.length ? "Os links acima baixam apenas os documentos indicados, são válidos por 30 dias e não dão acesso ao Hub." : ""}
 
 Qualquer dúvida, estamos à disposição.
 
@@ -361,15 +353,20 @@ export async function sendOperationCompletionEmail(input: CompletionInput): Prom
   );
   if (!recipients.length) return { sent: false, reason: "Cliente sem e-mail operacional cadastrado." };
 
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
-  const activityUrl = appUrl ? `${appUrl}/operacoes?atividade=${encodeURIComponent(input.activityId)}` : "";
+  let downloads:CompletionDownload[]=[];
+  try{
+    if(input.documents?.length){
+      if(!input.organizationId)return {sent:false,reason:"Organização dos documentos não informada."};
+      downloads=await completionDocumentDownloads({organizationId:input.organizationId,activityId:input.activityId,documents:input.documents});
+    }
+  }catch(error){return {sent:false,reason:error instanceof Error?error.message:"Falha ao preparar os documentos."};}
   const paymentAgenda = isPaymentAgenda(input.title);
   const subject = paymentAgenda
     ? `⏰ Agenda de Pagamentos concluída — ação necessária até às 16:00 | ${input.clientName}`
     : `✅ ${input.title} concluída — ${input.clientName}`;
 
-  const html = buildHtml(input, activityUrl);
-  const text = buildText(input, activityUrl);
+  const html = buildHtml(input, downloads);
+  const text = buildText(input, downloads);
 
   try {
     const response = await fetch("https://api.resend.com/emails", {

@@ -37,6 +37,10 @@ function redirectTo(request: NextRequest, pathname: string, source?: NextRespons
 }
 
 export async function proxy(request: NextRequest) {
+  // Legacy completion emails must never open the internal application, even with a saved session.
+  if(request.nextUrl.pathname==="/operacoes"&&request.nextUrl.searchParams.has("atividade")){
+    return new NextResponse("Este link antigo de documentos foi desativado. Solicite à equipe Fortuno os arquivos ou um novo link de download. Este endereço não permite acesso ao Hub.",{status:410,headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'; sandbox"}});
+  }
   if(process.env.NODE_ENV==="development"&&process.env.FORTUNO_PREVIEW==="1"&&["localhost","127.0.0.1"].includes(request.nextUrl.hostname)&&request.nextUrl.pathname==="/validation-08-12")return NextResponse.next({request});
   // Public campaigns contain only approved login artwork copy; management stays authenticated.
   if((request.method==="GET"||request.method==="HEAD")&&request.nextUrl.pathname==="/api/login-campaigns")return NextResponse.next({request});

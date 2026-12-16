@@ -52,6 +52,8 @@ async function finalizeActivity(id: string, member: Member, note?: string | null
     const mail = await sendOperationCompletionEmail({
       to: recipients,
       activityId: id,
+      organizationId: member.organizationId,
+      documents: fresh.attachments.map(attachment=>({name:attachment.name,storagePath:attachment.storagePath})),
       title: fresh.title,
       clientName: fresh.client.name,
       responsibleName: fresh.responsible?.name || fresh.responsible?.email || member.user.name || member.user.email,

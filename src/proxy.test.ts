@@ -152,3 +152,12 @@ it('blocks existing sessions of inactive members before MFA or Hub APIs, while k
 it("offers the remembered profile on login while a verified device can still access protected pages",async()=>{session.user={id:"user",last_sign_in_at:"2026-11-01T12:00Z"};session.daily=true;expect((await proxy(new NextRequest("https://example.test/login"))).headers.get("location")).toBeNull();expect((await proxy(new NextRequest("https://example.test/inicio"))).headers.get("x-middleware-next")).toBe("1");expect((await proxy(new NextRequest("https://example.test/mfa"))).headers.get("location")).toBe("https://example.test/inicio");});
 
 it("keeps a signed trusted browser when factor lookup temporarily fails and does not waive an untrusted browser",async()=>{session.user={id:"user"};session.factorError=true;session.totp=false;expect((await proxy(new NextRequest("https://example.test/operacoes"))).headers.get("x-middleware-next")).toBe("1");expect((await proxy(new NextRequest("https://example.test/mfa"))).headers.get("location")).toBe("https://example.test/inicio");session.daily=false;const denied=await proxy(new NextRequest("https://example.test/operacoes"));expect(denied.status).toBe(503);expect(denied.headers.get("location")).toBeNull();});
+
+it.each([false,true])("bloqueia links antigos dos e-mails sem abrir login ou Hub (sessão=%s)",async authenticated=>{
+ session.user=authenticated?{id:"user"}:null;
+ const response=await proxy(new NextRequest("https://example.test/operacoes?atividade=old-file-link"));
+ expect(response.status).toBe(410);
+ expect(response.headers.get("location")).toBeNull();expect(response.headers.get("x-middleware-next")).toBeNull();
+ expect(response.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
+ expect(await response.text()).not.toContain("<script");
+});
