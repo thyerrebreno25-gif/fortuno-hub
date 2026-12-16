@@ -1,3 +1,4 @@
+import {clearsClientContext,isQueryContinuation} from "@/modules/assistant/query-context";
 import {privateSafeHistory} from "@/modules/assistant/private-reading";
 import {assistantExecution,type AssistantMode} from "@/modules/assistant/execution";
 import {assistantIsDeleted} from "@/modules/assistant/history";
@@ -89,10 +90,11 @@ export async function POST(request: Request, context: Context) {
   if(clients.length>2000)return NextResponse.json({error:"A carteira excede o limite da Assistente. Refine pelo cadastro."},{status:422});
   const pending=pendingClientClarification(history);
   const chosen=pending?resolveClientClarification(prompt,clients.filter(c=>pending.candidateIds.includes(c.id))):null;
-  const resolution=chosen||resolveClientMention(prompt,clients,conversation.client);
+  const clearClient=clearsClientContext(prompt);
+  const resolution=chosen||resolveClientMention(prompt,clients,conversation.client,{operationalContext:isQueryContinuation(prompt,history)});
   const intentPrompt=chosen&&pending?pending.prompt:prompt;
-  const resolvedClient=resolution.kind==="resolved"?resolution.client:null;
-  const clarification=resolution.kind==="ambiguous"?"Encontrei mais de um cliente: "+resolution.candidates.map(c=>c.name).join("; ")+". Informe o nome completo ou CNPJ para escolher corretamente.":resolution.kind==="none"&&resolution.explicit?"Não localizei esse cliente dentro do seu acesso. Informe o nome completo ou CNPJ.":null;
+  const resolvedClient=!clearClient&&resolution.kind==="resolved"?resolution.client:null;
+  const clarification=clearClient?null:resolution.kind==="ambiguous"?"Encontrei mais de um cliente: "+resolution.candidates.map(c=>c.name).join("; ")+". Informe o nome completo ou CNPJ para escolher corretamente.":resolution.kind==="none"&&resolution.explicit?"Não localizei esse cliente dentro do seu acesso. Informe o nome completo ou CNPJ.":null;
   // Automático prioriza a base. Arquivos reconhecidos nunca são enviados à OpenAI.
   const aiPolicy=await aiProviderPolicy(member.organizationId);
   if(formatSource&&historyUsesNotion([formatSource]))return NextResponse.json({error:"Acessos do Notion ficam na resposta interna; esse conteúdo não é encaminhado à IA compartilhada."},{status:400});
@@ -202,11 +204,11 @@ export async function POST(request: Request, context: Context) {
       data: {
         ...(conversation.title === "Nova conversa" ? { title: titleFrom(prompt, [...files,...localFiles]) } : {}),
         lastOpenAiResponseId: responseId,
-        ...(resolvedClient?{clientId:resolvedClient.id}:{}),
+        ...(resolvedClient?{clientId:resolvedClient.id}:clearClient?{clientId:null}:{}),
       },
     });
     return message;
   });
 
-  return NextResponse.json({ userMessage, assistantMessage, ticketCodes, resolvedClient });
+  return NextResponse.json({ userMessage, assistantMessage, ticketCodes, resolvedClient, clientContextId:clearClient?null:resolvedClient?.id||conversation.clientId });
 }

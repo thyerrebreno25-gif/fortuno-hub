@@ -249,6 +249,7 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
       setConversations((current) => current.map((item) => item.id === conversation.id ? {
         ...item,
         title: item.title === "Nova conversa" ? (text.trim() || files[0]?.name || item.title).slice(0, 58) : item.title,
+        ...(Object.hasOwn(payload,"clientContextId")?{clientId:payload.clientContextId,client:payload.clientContextId?{name:bootstrap?.clients.find(c=>c.id===payload.clientContextId)?.name||"Cliente"}:null}:{}),
         preview: payload.assistantMessage.content,
         updatedAt: payload.assistantMessage.createdAt,
       } : item).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()));

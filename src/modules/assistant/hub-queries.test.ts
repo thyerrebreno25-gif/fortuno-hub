@@ -1,3 +1,4 @@
+import {overdueActivityDates} from "@/modules/operations/activity-deadline";
 import {beforeEach,describe,it,expect,vi} from "vitest";
 const mock=vi.hoisted(()=>({permissions:vi.fn(),allowed:vi.fn(),members:vi.fn(),find:vi.fn(),group:vi.fn(),count:vi.fn(),account:vi.fn(),reviews:vi.fn()}));
 vi.mock("@/lib/prisma",()=>({prisma:{
@@ -117,4 +118,44 @@ it("rejeita status de concluídas em uma pergunta de abertas, sem devolver um to
 it("não concluídas continua sendo pendentes e não inverte o sentido da pergunta",async()=>{
  await queryHub(member,{area:"tasks",query:"Tarefas não concluídas hoje",status:"PENDING"});
  expect(mock.find.mock.calls[0][0].where.status).toEqual({in:["OPEN","IN_PROGRESS","PAUSED","BLOCKED"]});
+});
+
+it("usa o mesmo critério de atraso da gestão: data programada, ou vencimento quando não há programação",async()=>{
+ vi.useFakeTimers();vi.setSystemTime(new Date("2026-12-16T15:00Z"));
+ try{
+  await queryHub({...member,role:"MASTER"},{area:"tasks",query:"Quantas tarefas vencidas?"});
+  const where=mock.find.mock.calls[0][0].where;
+  expect(where.AND).toEqual([overdueActivityDates()]);
+  expect(where.status).toEqual({in:["OPEN","IN_PROGRESS","PAUSED","BLOCKED"]});
+  expect(where.dueAt).toBeUndefined();
+ }finally{vi.useRealTimers();}
+});
+it("reconhece a pessoa na frase natural sem filtrar o título pelo nome",async()=>{
+ mock.members.mockResolvedValue([{userId:"ed",user:{name:"Eduarda Rocha"}}]);
+ const result=await queryHub({...member,role:"MASTER"},{area:"tasks",query:"Quantas atividades a Eduarda tem hoje?"});
+ expect(mock.find.mock.calls[0][0].where.responsibleId).toEqual({in:["ed"]});
+ expect(result.filters.responsible_name).toBe("Eduarda Rocha");
+});
+it.each(["email","whatsapp"] as const)("aplica colaborador em %s sem mudar de carteira nem incluir outros responsáveis",async area=>{
+ mock.members.mockResolvedValue([{userId:"ed",user:{name:"Eduarda Rocha"}}]);
+ await queryHub({...member,role:"MASTER"},{area,responsibleName:"Eduarda",query:"Quantos atendimentos da Eduarda?"});
+ expect(mock.find.mock.calls[0][0].where).toMatchObject({assignedToId:{in:["ed"]}});
+});
+
+it("busca textual e atraso se combinam, sem apagar o título procurado",async()=>{
+ await queryHub({...member,role:"MASTER"},{area:"tasks",query:"Tarefas atrasadas de conciliação",searchTerm:"conciliação"});
+ const where=mock.find.mock.calls[0][0].where;
+ expect(where.OR[0]).toEqual({title:{contains:"conciliação",mode:"insensitive"}});
+ expect(where.AND).toEqual([overdueActivityDates()]);
+});
+it("atrasadas hoje significa a pendência anterior existente hoje, sem zerar por filtrar só programação de hoje",async()=>{
+ vi.useFakeTimers();vi.setSystemTime(new Date("2026-12-16T15:00Z"));
+ try{
+  const result=await queryHub({...member,role:"MASTER"},{area:"tasks",query:"Quantas tarefas estão atrasadas hoje?",start:"2026-12-16",end:"2026-12-16"});
+  const where=mock.find.mock.calls[0][0].where;
+  expect(where.scheduledDate).toBeUndefined();
+  expect(where.AND).toEqual([overdueActivityDates()]);
+  expect(result.period).toBeNull();
+  expect(result.filters.period_start).toBe("");
+ }finally{vi.useRealTimers();}
 });

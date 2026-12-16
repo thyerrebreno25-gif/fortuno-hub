@@ -19,3 +19,9 @@ describe("respostas operacionais resumidas",()=>{
   expect(text).toContain("Concluída");expect(text).toContain("Sem prazo");expect(text).not.toContain("undefined");
  });
 });
+
+it("contagem identifica a pessoa e usa frase direta, sem plural técnico",()=>{
+ const text=formatHubResult({...fixture,filters:{responsible_name:"Eduarda Rocha"},total:1} as Result,"Quantas atividades da Eduarda?");
+ expect(text).toContain("Encontrei **1 atividade** de **Eduarda Rocha**");
+ expect(text).not.toContain("atividade(s)");
+});

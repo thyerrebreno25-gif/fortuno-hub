@@ -73,3 +73,18 @@ describe("continuação depois de escolher a unidade",()=>{
   expect(pendingClientClarification([pending,{role:"ASSISTANT",metadata:{}}])).toBeNull();
  });
 });
+
+describe("pessoas e expressões de trabalho não são nomes de clientes",()=>{
+ it.each(["Quantas tarefas da Eduarda existem para hoje?","Quantas atividades a Eduarda tem hoje?","Tarefas da minha equipe","Atividades de hoje","Tarefas do mês"])( "não bloqueia %s com pedido de CNPJ",prompt=>{
+  expect(resolveClientMention(prompt,clients,clients[0])).toMatchObject({kind:"none",explicit:false});
+ });
+ it("continuação por pessoa não exige cliente, mas empresa mencionada continua identificada",()=>{
+  expect(resolveClientMention("E da Eduarda?",clients,clients[0],{operationalContext:true})).toMatchObject({kind:"none",explicit:false});
+  expect(resolveClientMention("E da LAZU?",clients,clients[0],{operationalContext:true})).toMatchObject({kind:"resolved",client:{id:"l"}});
+  expect(resolveClientMention("Tarefas do cliente Inexistente",clients,clients[0],{operationalContext:true})).toMatchObject({kind:"none",explicit:true});
+ });
+});
+
+it("tarefas desse cliente mantém a empresa já confirmada",()=>{
+ expect(resolveClientMention("Quais tarefas desse cliente estão abertas hoje?",clients,clients[0])).toMatchObject({kind:"resolved",client:{id:"h"}});
+});

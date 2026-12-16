@@ -5,7 +5,7 @@ const STOP=new Set(["de","da","do","das","dos","e","ltda","me","epp","sa","s","a
 function words(value:string){return internalText(value).split(" ").filter(t=>/^[a-z0-9]+$/.test(t)&&!STOP.has(t));}
 export function clientIdentityNames(client:AssistantClientIdentity){return [client.name,...(client.serviceAliases||"").split(/[,;\n]/)].map(internalText).filter(Boolean);}
 function padded(value:string){return " "+value+" ";}
-export function resolveClientMention(prompt:string,clients:AssistantClientIdentity[],current?:AssistantClientIdentity|null):ClientResolution{
+export function resolveClientMention(prompt:string,clients:AssistantClientIdentity[],current?:AssistantClientIdentity|null,options?:{operationalContext?:boolean}):ClientResolution{
  const normalized=internalText(prompt),compact=prompt.replace(/\D/g,"");
  // A named client takes precedence over incidental words elsewhere in the question.
  const named=normalized.match(/\bcliente\s+(.+?)(?=\s+(?:no notion|na conta|no banco|em |e (?:busque|procure|traga|consulte))|$)/)?.[1]||"";
@@ -15,6 +15,7 @@ export function resolveClientMention(prompt:string,clients:AssistantClientIdenti
  const bankOrContext=/^(?:bradesco|itau|santander|inter|nubank|sicoob|sicredi|cora|btg|caixa|brb|banco do brasil|cliente|conversa|hub|notion|conta azul|mes|dia|equipe|time|squad|colaborador|operador|ano|semana|sistema|plataforma|empresa)(?: |$)/.test(last);
  const inferred=!named&&!bankOrContext?last:"";
  const explicit=Boolean(named&&!/^(?:selecionado|da conversa|no |na |em |que |tem |esta |ja |possui |com |sem |de |do |da )/.test(named))&&!/\b(?:deste|desse|este|esse|aquele) cliente\b/.test(normalized);
+ const operationalContext=options?.operationalContext||/\b(?:tarefas?|atividades?|pendencias?|colaborador[ae]s?|operador[ae]s?|equipe|squad)\b/.test(normalized);
  const target=explicit?named:inferred||normalized,tokens=new Set(words(target));
  const matches=clients.map(client=>{
   const document=client.document?.replace(/\D/g,"");
@@ -37,8 +38,9 @@ export function resolveClientMention(prompt:string,clients:AssistantClientIdenti
  const candidates=matches.filter(row=>row.score===max);
  if(candidates.length===1)return {kind:"resolved",client:candidates[0].client};
  if(candidates.length>1)return {kind:"ambiguous",candidates:candidates.map(r=>r.client).slice(0,6)};
- const bankFollowUp=/\b(?:bradesco|itau|santander|inter|nubank|sicoob|sicredi|cora|btg|caixa|brb)\b/.test(normalized)&&!explicit;
  if(current&&/\b(?:deste|desse|este|esse|aquele) cliente\b/.test(normalized))return {kind:"resolved",client:current};
+ if(!explicit&&operationalContext)return {kind:"none",explicit:false};
+ const bankFollowUp=/\b(?:bradesco|itau|santander|inter|nubank|sicoob|sicredi|cora|btg|caixa|brb)\b/.test(normalized)&&!explicit;
  if(bankFollowUp&&!inferred&&current)return {kind:"resolved",client:current};
  if(!explicit&&!inferred&&current&&/^(?:e |desse |deste |dessa |desta |nesse |neste |nessa |nesta |agora |tambem |qual |quanto |quais |como |me |busque |procure |consulte )/.test(normalized)&&!/\b(?:da|do|de)\s+(?:cliente\s+)?[a-z][a-z0-9]*\s*$/.test(normalized))return {kind:"resolved",client:current};
  // Unknown names after "da/do" must not silently reuse yesterday's client.

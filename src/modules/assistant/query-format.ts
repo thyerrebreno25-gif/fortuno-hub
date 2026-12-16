@@ -21,7 +21,8 @@ export function formatHubResult(data:Awaited<ReturnType<typeof queryHub>>,query=
   const groups=Array.isArray(data.summary)?data.summary.map(record):[];
   const summary=groups.map(g=>{const n=typeof g._count==="number"?g._count:Number(record(g._count)._all||0);return n+" "+(STATUS[String(g.status)]||String(g.status)).toLocaleLowerCase("pt-BR");}).join(" · ");
   const notice=data.area==="daily"||/\b(?:tempo|carga|capacidade)\b/.test(internalText(query))?data.notice:"";
-  const top=title+(period?"\n"+period:"")+"\n\n"+(typeof data.total==="number"?"**"+data.total+" atividade(s)** encontradas.":"Atividades no recorte consultado.")+(summary?"\n"+summary:"");
+  const responsible=data.filters?.responsible_name;
+  const top=title+(period?"\n"+period:"")+"\n\n"+(typeof data.total==="number"?"Encontrei **"+data.total+" "+(data.total===1?"atividade":"atividades")+"**"+(responsible?" de **"+responsible+"**":"")+" neste recorte.":"Atividades no recorte consultado.")+(summary?"\n"+summary:"");
   if(countOnly)return top+(notice?"\n\n"+notice:"");
   const rows=data.items.slice(0,8).map(raw=>{const r=record(raw);return "• **"+value(r.title||r.name)+"** — "+value(r.status||(data.area==="daily"?(r.completedAt?"COMPLETED":"OPEN"):""))+"\n"+[value(r.client),value(r.responsible||r.assignedTo),"Prazo: "+shortDate(r.dueAt||r.dueDate),r.blockedReason?"Impedimento: "+value(r.blockedReason):""].filter(Boolean).join(" · ");});
   return [top,notice,rows.length?rows.join("\n\n"):"Nenhuma atividade neste recorte.",data.total!==undefined&&data.total>rows.length?"Mostrando "+rows.length+" de "+data.total+". Abra a tela para ver todas ou refine por cliente ou colaborador.":""].filter(Boolean).join("\n\n");

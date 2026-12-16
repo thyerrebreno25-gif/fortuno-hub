@@ -160,3 +160,24 @@ describe("modo automático econômico",()=>{
   await send([],"AUTO","Como importar uma fatura?");expect(mocks.run).not.toHaveBeenCalled();
  });
 });
+
+it("deixa a IA interpretar tarefas da colaboradora sem solicitar CNPJ dela",async()=>{
+ const response=await(await send([],"AI","Quantas tarefas da Eduarda estão abertas hoje?")).json();
+ expect(mocks.run).toHaveBeenCalledTimes(1);
+ expect(response.assistantMessage.content).not.toContain("cliente");
+});
+it("e da colaboradora continua a consulta, sem usar o cliente anterior como pessoa",async()=>{
+ conversation.clientId="client1";conversation.client={id:"client1",name:"Empresa Anterior"};
+ conversation.messages=[{role:"ASSISTANT",content:"185 abertas.",metadata:{toolEvents:[{name:"query_hub",ok:true,arguments:{area:"tasks",query:"tarefas abertas hoje",client_id:"",period_start:"2026-12-16",period_end:"2026-12-16",status:"PENDING"}}]}}];
+ await send([],"AI","E da Eduarda?");
+ expect(mocks.run).toHaveBeenCalledTimes(1);
+ expect(mocks.run.mock.calls[0][0].prompt).toBe("E da Eduarda?");
+});
+
+it("voltar à visão geral limpa o cliente da conversa sem exigir nova conversa",async()=>{
+ conversation.clientId="client1";conversation.client={id:"client1",name:"Cliente"};
+ const body=await(await send([],"AI","Agora quero as atividades de todos os clientes")).json();
+ expect(body.clientContextId).toBeNull();
+ expect(mocks.run.mock.calls[0][0].client).toBeNull();
+ expect(mocks.db.assistantConversation.update.mock.calls[0][0].data.clientId).toBeNull();
+});

@@ -33,3 +33,13 @@ it("cumprimento usa a IA sem obrigar consulta nem reenviar os números como resp
  expect(result.text).toBe("Oi! Tudo certo, e por aí?");expect(executeAssistantTool).not.toHaveBeenCalled();
  const first=JSON.parse(String(remote.mock.calls[0][1]?.body));expect(first.tool_choice).toBeUndefined();expect(first.instructions).toContain("não é um formulário");
 });
+
+it("uma consulta a outra aba não serve como prova de quantidade de tarefas",async()=>{
+ const remote=vi.fn<typeof fetch>()
+ .mockResolvedValueOnce(new Response(JSON.stringify({id:"one",output:[{type:"function_call",name:"query_hub",call_id:"call",arguments:JSON.stringify({...filters,area:"email"})}]})))
+ .mockResolvedValueOnce(new Response(JSON.stringify({id:"two",output_text:"Não há tarefas abertas."})));
+ vi.stubGlobal("fetch",remote);
+ vi.mocked(executeAssistantTool).mockResolvedValue({area:"email",total:0,items:[]} as never);
+ await expect(runFortunoAssistant({context:{member,conversationId:"c"},prompt:"Quantas tarefas abertas hoje?",history:[],files:[]})).rejects.toThrow("não consultou");
+ expect(JSON.parse(String(remote.mock.calls[1][1]?.body)).tool_choice).toBe("required");
+});

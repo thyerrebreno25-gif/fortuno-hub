@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {isQueryContinuation,lastHubQuery,normalizeHubQuery,queryMemory} from "./query-context";
+import {clearsClientContext,isQueryContinuation,lastHubQuery,normalizeHubQuery,queryMemory} from "./query-context";
 const initial={area:"tasks",client_id:"",query:"Quantas tarefas abertas hoje?",period_start:"2026-12-16",period_end:"2026-12-16",status:"PENDING",search_term:"",record_id:"",offset:0,responsible_name:""};
 const history=[{role:"USER",content:initial.query},{role:"ASSISTANT",content:"185 tarefas.",metadata:{toolEvents:[{name:"query_hub",arguments:initial,ok:true,queryContext:{area:"tasks",total:185,queriedAt:"2026-12-16T12:00Z",filters:initial,period:{start:"2026-12-16",end:"2026-12-16"}}}]}}];
 describe("continuidade dos critérios da conversa",()=>{
@@ -65,4 +65,34 @@ it("minhas tarefas não vira a carteira geral ao pedir a lista",()=>{
 it("pedidos de redação e conversa não obrigam consulta de dados sem necessidade",()=>{
  const history=[{role:"ASSISTANT",metadata:{toolEvents:[{name:"query_hub",ok:true,arguments:initial}]}}];
  expect(isQueryContinuation("Agora escreva uma mensagem simpática",history)).toBe(false);
+});
+
+it("mudar de fonte para Conta Azul não reaplica filtros antigos de tarefas",()=>{
+ const changed=[...history,{role:"ASSISTANT",metadata:{toolEvents:[{name:"get_client_financial_position",ok:true,arguments:{client_id:"c1",metric:"OPEN_PAYABLES"}}]}}];
+ expect(lastHubQuery(changed)).toBeNull();
+ expect(isQueryContinuation("E a receber?",changed)).toBe(false);
+});
+it("uma pergunta causal não vira o nome de um colaborador",()=>{
+ expect(normalizeHubQuery(initial,"E por que?",history).responsible_name).toBe("");
+ expect(isQueryContinuation("E agora?",history)).toBe(false);
+});
+it("e da pessoa em e-mails mantém o período e o status de ticket, sem convertê-lo em tarefa",()=>{
+ const email={...initial,area:"email",status:"NEW",responsible_name:"Brunna Ferreira"};
+ const prior=[{role:"ASSISTANT",metadata:{toolEvents:[{name:"query_hub",ok:true,arguments:email}]}}];
+ expect(normalizeHubQuery({...email,responsible_name:"",period_start:"",period_end:""},"E da Eduarda?",prior)).toMatchObject({area:"email",responsible_name:"eduarda",status:"NEW",period_start:"2026-12-16"});
+});
+
+it("cliente identificado na frase não vira filtro de colaborador",()=>{
+ const prior=[{role:"ASSISTANT",metadata:{toolEvents:[{name:"query_hub",ok:true,arguments:{...initial,client_id:"old"}}]}}];
+ const args=normalizeHubQuery({...initial,client_id:"lazu"},"E da Lazu?",prior,new Date("2026-12-16T15:00Z"),{id:"lazu"});
+ expect(args).toMatchObject({client_id:"lazu",responsible_name:""});
+});
+it("pedir todos os clientes limpa o filtro anterior e mantém os outros critérios",()=>{
+ const prior=[{role:"ASSISTANT",metadata:{toolEvents:[{name:"query_hub",ok:true,arguments:{...initial,client_id:"old",responsible_name:"Eduarda Rocha"}}]}}];
+ expect(normalizeHubQuery(initial,"Agora todos os clientes",prior)).toMatchObject({client_id:"",responsible_name:"Eduarda Rocha",period_start:"2026-12-16"});
+});
+
+it("visão geral de uma empresa é diferente de remover o cliente",()=>{
+ expect(clearsClientContext("Agora visão geral")).toBe(true);
+ expect(clearsClientContext("Quero uma visão geral do cliente Lazu")).toBe(false);
 });
