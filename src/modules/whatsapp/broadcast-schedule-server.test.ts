@@ -1,8 +1,9 @@
 import {beforeEach,afterEach,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
-const m=vi.hoisted(()=>({account:vi.fn(),raw:vi.fn(),execute:vi.fn(),count:vi.fn(),tickets:vi.fn(),create:vi.fn(),update:vi.fn(),deliveries:vi.fn()}));
+const m=vi.hoisted(()=>({account:vi.fn(),raw:vi.fn(),execute:vi.fn(),count:vi.fn(),tickets:vi.fn(),create:vi.fn(),update:vi.fn(),deliveries:vi.fn(),first:vi.fn(),media:vi.fn()}));
+vi.mock("./broadcast-media",()=>({resolveBroadcastAttachment:m.media}));
 vi.mock("./account-scope",()=>({currentWhatsAppAccount:m.account}));
-vi.mock("@/lib/prisma",()=>{const tx={$queryRaw:m.raw,$executeRaw:m.execute,serviceTicket:{findMany:m.tickets},whatsAppBatchDelivery:{count:m.count,createMany:m.create,updateMany:m.update,findMany:m.deliveries}};return {prisma:{...tx,$transaction:(fn:(tx:unknown)=>unknown)=>fn(tx)}};});
+vi.mock("@/lib/prisma",()=>{const tx={$queryRaw:m.raw,$executeRaw:m.execute,serviceTicket:{findMany:m.tickets},whatsAppBatchDelivery:{count:m.count,createMany:m.create,updateMany:m.update,findMany:m.deliveries,findFirst:m.first}};return {prisma:{...tx,$transaction:(fn:(tx:unknown)=>unknown)=>fn(tx)}};});
 import {scheduleBroadcast,changeBroadcastSchedule,listBroadcastSchedules,broadcastScheduleDetails} from "./broadcast-schedule-server";
 const actor={organizationId:"org",userId:"operator",role:"OPERATOR"},id="5d28aa69-d6a3-48ba-a1dd-384084f33a9a";
 const input={id,name:"Todos os clientes",content:"Aviso da equipe",scheduledAt:"2026-11-26T18:00:00.000Z",recipients:Array.from({length:75},(_,i)=>({clientId:"c"+i,ticketId:"t"+i}))};
@@ -59,4 +60,11 @@ it.each([
 it("reports the clients sharing the same physical destination even when addresses use different formatting",async()=>{
  const rows=input.recipients.slice(0,2);m.tickets.mockResolvedValueOnce(rows.map((row,i)=>({id:row.ticketId,clientId:row.clientId,senderEmail:i?"wa-contact:5561999999999@s.whatsapp.net":"wa-contact:+55 (61) 99999-9999",senderName:"Destino "+i,subject:"Contato",mergedIntoId:null,isSpam:false,status:"RESOLVED",client:{name:"Cliente "+i,active:true}})));
  await expect(scheduleBroadcast(actor,{...input,recipients:rows})).rejects.toMatchObject({recipientIssues:[{code:"DUPLICATE_DESTINATION",recipients:rows.map(row=>expect.objectContaining(row))}]});expect(m.create).not.toHaveBeenCalled();
+});
+
+it("freezes the same image for all scheduled recipients, including image-only broadcasts",async()=>{
+ const attachment={uploadId:"image",path:"org/t/image.png",name:"imagem.png",mimeType:"image/png",size:100};m.media.mockResolvedValue(attachment);
+ await scheduleBroadcast(actor,{...input,content:"",uploadId:"image"});
+ expect(m.create.mock.calls[0][0].data).toHaveLength(75);
+ for(const delivery of m.create.mock.calls[0][0].data)expect(delivery).toMatchObject({body:"",attachment});
 });

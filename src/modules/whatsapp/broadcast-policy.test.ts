@@ -14,3 +14,9 @@ it("validates the complete scheduled intent before persistence",()=>{
  const input={id:"5d28aa69-d6a3-48ba-a1dd-384084f33a9a",name:"Clientes",content:"Bom dia!",scheduledAt:"2026-11-26T15:30:00-03:00",recipients:recipients(75)};
  expect(broadcastScheduleSchema.safeParse(input).success).toBe(true);expect(broadcastScheduleSchema.safeParse({...input,scheduledAt:"2026-11-26T15:30"}).success).toBe(false);
 });
+
+it("allows an image-only schedule but never an empty broadcast",()=>{
+ const input={id:"5d28aa69-d6a3-48ba-a1dd-384084f33a9a",name:"Aviso",content:"",scheduledAt:"2026-12-17T18:00:00Z",recipients:recipients(3)};
+ expect(broadcastScheduleSchema.safeParse(input).success).toBe(false);
+ expect(broadcastScheduleSchema.safeParse({...input,uploadId:"image"}).success).toBe(true);
+});

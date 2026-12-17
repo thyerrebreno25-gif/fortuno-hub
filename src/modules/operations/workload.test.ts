@@ -15,3 +15,9 @@ it("keeps all 29 activities of today on time after their configured hour, and ma
  expect(buildOperatorWorkload(activities,[person],period,new Date("2026-11-13T02:59:59Z"))[0]).toMatchObject({open:29,onTime:29,overdue:0});
  expect(buildOperatorWorkload(activities,[person],period,new Date("2026-11-13T03:00:00Z"))[0]).toMatchObject({open:29,onTime:0,overdue:29});
 });
+
+it("separates today's scheduled completion from the period, backlog and completions of old tasks",()=>{
+ const tasks=[{...a,id:"today-done",status:"COMPLETED"},a,{...a,id:"ignored",status:"DISREGARDED"},{...a,id:"old-done",scheduledDate:"2026-11-01",status:"COMPLETED",completedAt:"2026-11-12"},{...a,id:"future",scheduledDate:"2026-11-13"},{...a,id:"undated",scheduledDate:null,status:"COMPLETED"}];
+ const row=buildOperatorWorkload(tasks,[person],period,now)[0];expect(row.today).toEqual({total:2,completed:1,percentage:50});expect(row.completion).toBe(75);
+ const outside=buildOperatorWorkload(tasks,[person],analyticsPeriod("2026-10-01","2026-10-31"),now)[0];expect(outside.total).toBe(0);expect(outside.today?.percentage).toBe(50);
+});

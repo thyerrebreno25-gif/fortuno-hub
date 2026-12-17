@@ -1,3 +1,4 @@
+import {resolveBroadcastAttachment} from "./broadcast-media";
 import "server-only";
 import {createHash} from "node:crypto";
 import {Prisma} from "@/generated/prisma/client";
@@ -14,7 +15,7 @@ export async function scheduleBroadcast(actor:BroadcastActor,input:BroadcastSche
  return prisma.$transaction(async tx=>{
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${actor.organizationId}:${actor.userId}:${input.id}`}))`;
   const [existing]=await tx.$queryRaw<BroadcastJob[]>(Prisma.sql`SELECT * FROM "WhatsAppBroadcastSchedule" WHERE id=${input.id} AND "organizationId"=${actor.organizationId} AND "userId"=${actor.userId}`);
-  if(existing){const keys=(rows:Array<{clientId:string;ticketId:string}>)=>rows.map(r=>JSON.stringify([r.clientId,r.ticketId])).sort().join(";");if(existing.body!==input.content||existing.name!==input.name||+existing.scheduledAt!==+new Date(input.scheduledAt)||existing.accountRecipient!==account.recipient||keys(existing.recipients)!==keys(input.recipients))throw new BroadcastScheduleError("Esta tentativa já foi salva com outros dados. Reabra o envio para criar outro agendamento.");return {id:existing.id,status:existing.status,scheduledAt:existing.scheduledAt};}
+  if(existing){const first=await tx.whatsAppBatchDelivery.findFirst({where:{organizationId:actor.organizationId,userId:actor.userId,batchId:input.id},select:{attachment:true}});const upload=first?.attachment&&typeof first.attachment==="object"&&!Array.isArray(first.attachment)?first.attachment.uploadId:undefined;if(upload!==input.uploadId)throw new BroadcastScheduleError("Esta tentativa já foi salva com outra imagem.");const keys=(rows:Array<{clientId:string;ticketId:string}>)=>rows.map(r=>JSON.stringify([r.clientId,r.ticketId])).sort().join(";");if(existing.body!==input.content||existing.name!==input.name||+existing.scheduledAt!==+new Date(input.scheduledAt)||existing.accountRecipient!==account.recipient||keys(existing.recipients)!==keys(input.recipients))throw new BroadcastScheduleError("Esta tentativa já foi salva com outros dados. Reabra o envio para criar outro agendamento.");return {id:existing.id,status:existing.status,scheduledAt:existing.scheduledAt};}
   if(!validBroadcastTime(input.scheduledAt,now))throw new BroadcastScheduleError("Escolha um horário com pelo menos 1 minuto de antecedência e até um ano à frente.",400);
   if(await tx.whatsAppBatchDelivery.count({where:{organizationId:actor.organizationId,userId:actor.userId,batchId:input.id}}))throw new BroadcastScheduleError("Este lote já foi preparado para envio imediato. Crie um novo agendamento.");
   // Keep the account/organization scope while loading disqualifying states, so
@@ -22,13 +23,14 @@ export async function scheduleBroadcast(actor:BroadcastActor,input:BroadcastSche
   const tickets=await tx.serviceTicket.findMany({where:{...account.where,id:{in:input.recipients.map(r=>r.ticketId)}},select:{id:true,clientId:true,senderEmail:true,senderName:true,subject:true,mergedIntoId:true,isSpam:true,status:true,client:{select:{name:true,active:true}}}});
   const {targets,issues}=validateBroadcastRecipients(input.recipients,tickets);
   if(issues.length){const affected=new Set(issues.flatMap(issue=>issue.recipients.map(recipient=>recipient.ticketId))).size;throw new BroadcastScheduleError((affected===1?"1 destinatário precisa de revisão.":affected+" destinatários precisam de revisão.")+" Nenhum disparo foi agendado.",409,issues);}
+  const attachment=await resolveBroadcastAttachment(input.uploadId,actor,account.recipient!);
   const scheduledAt=new Date(input.scheduledAt);
-  const fingerprint=createHash("sha256").update(JSON.stringify([actor.organizationId,actor.userId,account.recipient,input.content,scheduledAt.toISOString(),targets.map(t=>JSON.stringify([t.clientId,t.address])).sort()])).digest("hex");
+  const fingerprint=createHash("sha256").update(JSON.stringify([actor.organizationId,actor.userId,account.recipient,input.content,scheduledAt.toISOString(),targets.map(t=>JSON.stringify([t.clientId,t.address])).sort(),...(attachment?[attachment.uploadId]:[])])).digest("hex");
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"broadcast-intent:"+fingerprint}))`;
   const [duplicate]=await tx.$queryRaw<BroadcastJob[]>(Prisma.sql`SELECT * FROM "WhatsAppBroadcastSchedule" WHERE "organizationId"=${actor.organizationId} AND "userId"=${actor.userId} AND fingerprint=${fingerprint} AND status<>'CANCELLED'`);
   if(duplicate)return {id:duplicate.id,status:duplicate.status,scheduledAt:duplicate.scheduledAt};
   await tx.$executeRaw(Prisma.sql`INSERT INTO "WhatsAppBroadcastSchedule" (id,"organizationId","userId","accountRecipient",name,body,recipients,"scheduledAt",fingerprint) VALUES (${input.id},${actor.organizationId},${actor.userId},${account.recipient},${input.name},${input.content},${JSON.stringify(targets)}::jsonb,${scheduledAt},${fingerprint})`);
-  await tx.whatsAppBatchDelivery.createMany({data:tickets.map(t=>({organizationId:actor.organizationId,userId:actor.userId,batchId:input.id,ticketId:t.id,accountRecipient:account.recipient!,recipientName:`${t.client!.name} · ${t.senderName||t.subject}`,body:input.content}))});
+  await tx.whatsAppBatchDelivery.createMany({data:tickets.map(t=>({organizationId:actor.organizationId,userId:actor.userId,batchId:input.id,ticketId:t.id,accountRecipient:account.recipient!,recipientName:`${t.client!.name} · ${t.senderName||t.subject}`,body:input.content,...(attachment?{attachment}:{})}))});
   return {id:input.id,status:"SCHEDULED",scheduledAt};
  },{maxWait:10000,timeout:30000});
 }

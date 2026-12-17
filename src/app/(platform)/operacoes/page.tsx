@@ -146,7 +146,7 @@ export default function OperationsPage(){
   <Group justify="space-between"><div><Title order={2}>Gestão de tarefas</Title></div><Group>{data.canManage&&data.canEdit!==false&&<OperationsResetControl onChanged={()=>window.location.reload()}/>} {data.canManage&&data.canEdit!==false&&<Button variant="default" loading={seeding} onClick={seedProcesses}>Atualizar processos padrões</Button>}{data.canManage&&data.canEdit!==false&&<><Button variant="light" leftSection={<IconRefresh size={16}/>} loading={generating} onClick={generate}>Gerar próximos 90 dias</Button></>}</Group></Group>
   {error&&<Alert color="red" withCloseButton onClose={()=>setError("")}>{error}</Alert>}
   <Tabs value={data.canManage?tab:"activities"} onChange={setTab} keepMounted={false}><Tabs.List>{data.canManage&&<Tabs.Tab value="analytics" leftSection={<IconChartBar size={16}/>}>Painel de tempo</Tabs.Tab>}<Tabs.Tab value="activities" leftSection={<IconListCheck size={16}/>}>Atividades</Tabs.Tab>{data.canManage&&<Tabs.Tab value="routines" leftSection={<IconClock size={16}/>}>Rotinas configuradas</Tabs.Tab>}</Tabs.List>
-   {data.canManage&&<Tabs.Panel value="analytics" pt="md"><Stack gap="lg"><OperationsOverviewPanel/><AdHocConsolidatedPanel/><OperationsAnalyticsPanel onOpenActivity={(id)=>void openActivity(id)} onOpenActivities={()=>setTab("activities")}/></Stack></Tabs.Panel>}
+   {data.canManage&&<Tabs.Panel value="analytics" pt="md"><Stack gap="lg"><OperationsOverviewPanel/><OperationsAnalyticsPanel onOpenActivity={(id)=>void openActivity(id)} onOpenActivities={()=>setTab("activities")}/><AdHocConsolidatedPanel/></Stack></Tabs.Panel>}
    <Tabs.Panel value="activities" pt="md"><Stack>
     <AdHocActivityCard/>
 

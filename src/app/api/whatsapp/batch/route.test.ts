@@ -1,5 +1,6 @@
 import {beforeEach,expect,it,vi} from "vitest";
-const m=vi.hoisted(()=>({member:vi.fn(),permission:vi.fn(),account:vi.fn(),tickets:vi.fn(),clients:vi.fn(),count:vi.fn(),create:vi.fn(),deliver:vi.fn(),existing:vi.fn(),lock:vi.fn(),scheduled:vi.fn(),transaction:vi.fn()}));
+const m=vi.hoisted(()=>({member:vi.fn(),permission:vi.fn(),account:vi.fn(),tickets:vi.fn(),clients:vi.fn(),count:vi.fn(),create:vi.fn(),deliver:vi.fn(),existing:vi.fn(),lock:vi.fn(),scheduled:vi.fn(),transaction:vi.fn(),media:vi.fn()}));
+vi.mock("@/modules/whatsapp/broadcast-media",()=>({resolveBroadcastAttachment:m.media,BroadcastMediaError:class extends Error{}}));
 vi.mock("@/modules/atendimento/auth",()=>({getServiceCenterMember:m.member,getWhatsAppPermission:m.permission,SERVICE_CENTER_MANAGER_ROLES:new Set(['MASTER','ADMIN','MANAGER'])}));
 vi.mock("@/modules/whatsapp/account-scope",()=>({currentWhatsAppAccount:m.account}));
 vi.mock("@/modules/whatsapp/batch-send",()=>({deliverBatchMessage:m.deliver}));
@@ -9,7 +10,7 @@ import {GET,POST} from "./route";
 const batchId="2c2f6ab6-e537-4b9e-9038-7415f492381b";
 const post=(body:unknown)=>POST(new Request('https://hub.test/api/whatsapp/batch',{method:'POST',body:JSON.stringify(body)}));
 const prepare=(ticketIds=['t'])=>post({action:'prepare',batchId,content:'Olá!',ticketIds});
-beforeEach(()=>{vi.clearAllMocks();m.scheduled.mockResolvedValue(false);m.member.mockResolvedValue({organizationId:'org',userId:'me',role:'OPERATOR'});m.permission.mockResolvedValue({canView:true,canEdit:true,canManage:false});m.account.mockResolvedValue({recipient:'wa-account:c:5511',where:{organizationId:'org',source:'WHATSAPP_API',recipientEmail:'wa-account:c:5511'}});m.tickets.mockResolvedValue([{id:'t',senderName:'Contato',subject:'Contato',senderEmail:'wa-contact:551111111111',clientId:'client',client:{name:'Cliente'}}]);m.existing.mockResolvedValue([]);m.count.mockResolvedValue(1);m.clients.mockResolvedValue([{id:'client',name:'Cliente',serviceTickets:[{id:'t',subject:'Contato',senderName:'Contato',senderEmail:'wa-contact:551111111111',status:'RESOLVED',lastMessageAt:new Date(),assignedTo:null}]}]);m.transaction.mockImplementation(async fn=>fn({$executeRaw:m.lock,whatsAppBatchDelivery:{findMany:m.existing,createMany:m.create}}));});
+beforeEach(()=>{vi.resetAllMocks();m.scheduled.mockResolvedValue(false);m.member.mockResolvedValue({organizationId:'org',userId:'me',role:'OPERATOR'});m.permission.mockResolvedValue({canView:true,canEdit:true,canManage:false});m.account.mockResolvedValue({recipient:'wa-account:c:5511',where:{organizationId:'org',source:'WHATSAPP_API',recipientEmail:'wa-account:c:5511'}});m.tickets.mockResolvedValue([{id:'t',senderName:'Contato',subject:'Contato',senderEmail:'wa-contact:551111111111',clientId:'client',client:{name:'Cliente'}}]);m.existing.mockResolvedValue([]);m.count.mockResolvedValue(1);m.clients.mockResolvedValue([{id:'client',name:'Cliente',serviceTickets:[{id:'t',subject:'Contato',senderName:'Contato',senderEmail:'wa-contact:551111111111',status:'RESOLVED',lastMessageAt:new Date(),assignedTo:null}]}]);m.transaction.mockImplementation(async fn=>fn({$executeRaw:m.lock,whatsAppBatchDelivery:{findMany:m.existing,createMany:m.create}}));});
 it('requires staff membership and edit access before preparing or dispatching',async()=>{m.member.mockResolvedValueOnce(null);expect((await prepare()).status).toBe(403);m.member.mockResolvedValueOnce({role:'CLIENT'});expect((await prepare()).status).toBe(403);m.permission.mockResolvedValueOnce({canView:true,canEdit:false});expect((await prepare()).status).toBe(403);expect(m.tickets).not.toHaveBeenCalled();expect(m.deliver).not.toHaveBeenCalled();});
 it('rejects duplicate, empty and oversized recipient lists before any database write',async()=>{for(const ids of [[],['t','t'],Array.from({length:1001},(_,i)=>'t'+i)])expect((await prepare(ids)).status).toBe(400);expect(m.create).not.toHaveBeenCalled();expect(m.tickets).not.toHaveBeenCalled();});
 it('prepares atomically only when every requested conversation belongs to the current account and is eligible',async()=>{expect((await prepare(['t','foreign'])).status).toBe(409);expect(m.create).not.toHaveBeenCalled();expect(m.tickets.mock.calls[0][0].where).toMatchObject({organizationId:'org',recipientEmail:'wa-account:c:5511',mergedIntoId:null,isSpam:false,status:{not:'SPAM'}});expect(m.tickets.mock.calls[0][0].where).not.toHaveProperty('assignedToId');});
@@ -52,4 +53,28 @@ it('prepares more than 50 distinct linked clients and supports selecting all fil
 });
 it('never converts a server-scheduled batch into a manual preparation',async()=>{
  m.scheduled.mockResolvedValueOnce(true);expect((await prepare()).status).toBe(409);expect(m.create).not.toHaveBeenCalled();
+});
+
+it("persists one verified image on every recipient rather than consuming it for the first",async()=>{
+ const attachment={uploadId:"image",path:"org/t/image.png",name:"aviso.png",mimeType:"image/png",size:200};
+ m.media.mockResolvedValue(attachment);
+ m.tickets.mockResolvedValue(["a","b","c"].map((id,index)=>({id,clientId:"client-"+id,senderEmail:"wa-contact:55119999999"+index,client:{name:id}})));
+ expect((await post({action:"prepare",batchId,content:"",uploadId:"image",ticketIds:["a","b","c"]})).status).toBe(200);
+ expect(m.media).toHaveBeenCalledWith("image",expect.objectContaining({organizationId:"org",userId:"me"}),"wa-account:c:5511");
+ expect(m.create.mock.calls[0][0].data).toHaveLength(3);for(const row of m.create.mock.calls[0][0].data)expect(row).toMatchObject({body:"",attachment});
+});
+it("blocks an invalid image before creating any deliveries",async()=>{
+ m.media.mockRejectedValue(Error("invalid"));
+ expect((await post({action:"prepare",batchId,content:"Aviso",uploadId:"other",ticketIds:["t"]})).status).toBe(503);
+ expect(m.create).not.toHaveBeenCalled();expect(m.deliver).not.toHaveBeenCalled();
+});
+it("does not replace the frozen image of an existing batch",async()=>{
+ m.existing.mockResolvedValue([{id:"d",ticketId:"t",body:"Olá!",accountRecipient:"wa-account:c:5511",attachment:{uploadId:"old"}}]);
+ expect((await prepare()).status).toBe(409);expect(m.create).not.toHaveBeenCalled();
+});
+
+it("recovers a batch with the same upload even when JSONB changes property order",async()=>{
+ const attachment={uploadId:"image",path:"org/t/image.png",name:"imagem.png",mimeType:"image/png",size:8};m.media.mockResolvedValue(attachment);
+ m.existing.mockResolvedValue([{id:"d",ticketId:"t",body:"Olá!",accountRecipient:"wa-account:c:5511",attachment:{size:8,mimeType:"image/png",name:"imagem.png",path:"org/t/image.png",uploadId:"image"}}]);
+ expect((await post({action:"prepare",batchId,content:"Olá!",uploadId:"image",ticketIds:["t"]})).status).toBe(200);expect(m.create).not.toHaveBeenCalled();
 });

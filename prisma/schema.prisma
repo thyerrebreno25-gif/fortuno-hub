@@ -2291,6 +2291,7 @@ model WhatsAppOperatorPreference {
 }
 
 model WhatsAppBatchDelivery {
+  attachment Json?
   id String @id @default(cuid())
   organizationId String
   userId String

@@ -1,4 +1,5 @@
 "use client";
+import {PendingAgePanel} from "./pending-age-panel";
 import {clientViewId,clientViewIdentity} from "@/modules/clients/groups";
 import {AllClientTimes} from "./all-client-times";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
@@ -14,7 +15,7 @@ import { brazilDay, shiftDay, type AnalyticsGroup, type OperationsAnalytics } fr
 import styles from "./analytics-panel.module.css";
 import { CollapsibleOperationFilters } from "./collapsible-filters";
 type Options = { clients: Array<{ id: string; name: string }>; operators: Array<{ id: string; name: string }>; processes: Array<{ id: string; name: string }>; teams: string[] };
-type Data = OperationsAnalytics & {allClientTimes?:import("./analytics").AnalyticsGroup[];workload:OperatorWorkload[]; options: Options; preferenceScope:string; ownOnly: boolean; currentUserId: string };
+type Data = OperationsAnalytics & {pendingAge?:import("./pending-age").PendingAgeRanking;allClientTimes?:import("./analytics").AnalyticsGroup[];workload:OperatorWorkload[]; options: Options; preferenceScope:string; ownOnly: boolean; currentUserId: string };
 const emptyOptions: Options = { clients: [], operators: [], processes: [], teams: [] };
 const time = (seconds: number, precise = false) => `${Math.floor(seconds / 3600)}h ${String(Math.floor(seconds % 3600 / 60)).padStart(2, "0")}m${precise ? ` ${String(Math.floor(seconds % 60)).padStart(2, "0")}s` : ""}`;
 const dateLabel = (value: string) => value.slice(0, 10).split("-").reverse().join("/");
@@ -120,6 +121,7 @@ export function OperationsAnalyticsPanel({ onOpenActivity, onOpenActivities }: {
     {error && <Alert color="red" title="Não foi possível carregar o painel">{error}</Alert>}
     {!data && loading && <FortunoLoading variant="panel" label="Calculando indicadores da operação…"/>}
     {data && <>
+      {data.pendingAge&&<PendingAgePanel data={data.pendingAge} onOpen={onOpenActivity}/>}
       <OperationsWorkloadPanel onOpenActivity={onOpenActivity} rows={data.workload||[]} onInspect={(id,name)=>drill("operator",id,name)}/>
       <SimpleGrid cols={{ base: 2, lg: 3, xl: 6 }}>{metrics.map((metric) => <div className={styles.metric} key={metric.label} style={{ "--accent": metric.color } as CSSProperties}><Text size="sm" c="dimmed">{metric.label}</Text><div className={styles.metricValue}>{metric.value}</div><Text size="xs" c="dimmed">{metric.detail}</Text></div>)}</SimpleGrid>
       {data.summary.longRunningTimers > 0 && <Alert color="orange" title="Confira os cronômetros em aberto">{data.summary.longRunningTimers} cronômetro(s) estão ativos há mais de 12 horas. O tempo continua entrando como provisório até a pausa; confira se foram esquecidos ligados.</Alert>}

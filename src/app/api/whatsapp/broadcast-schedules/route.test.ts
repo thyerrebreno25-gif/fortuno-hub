@@ -1,3 +1,4 @@
+vi.mock("@/modules/whatsapp/broadcast-media",()=>({BroadcastMediaError:class extends Error{}}));
 import {beforeEach,expect,it,vi} from "vitest";
 const m=vi.hoisted(()=>({member:vi.fn(),permission:vi.fn(),create:vi.fn(),list:vi.fn(),change:vi.fn(),details:vi.fn()}));
 vi.mock("@/modules/atendimento/auth",()=>({getServiceCenterMember:m.member,getWhatsAppPermission:m.permission}));
