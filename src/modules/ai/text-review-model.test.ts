@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {prepareReview,reviewRequestSchema} from "./text-review-model";
+import {prepareReview,reviewRequestSchema,writingCompletion} from "./text-review-model";
 describe("revisão de escrita",()=>{
  it("protege valores, contas, links e e-mails antes da chamada e restaura sem alteração",()=>{
   const original="bom dia, pagar R$ 1.250,30 em 15/12/2026, conta: 12345-6. https://exemplo.com/a?x=2 financeiro@exemplo.com";
@@ -31,3 +31,5 @@ describe("revisão de escrita",()=>{
   expect(reviewRequestSchema.safeParse({channel:"WHATSAPP",segments:[{id:"0",text:"a".repeat(12001)}]}).success).toBe(false);
  });
 });
+
+it("complementos são opcionais e não incluem números, contas, links ou confirmações",()=>{expect(writingCompletion("Se precisar, estou à disposição.")).toBe("Se precisar, estou à disposição.");for(const value of ["Paguei 100","Confirmado","amanhã","conta: 123","https://x.test"]){expect(writingCompletion(value)).toBe("");}});

@@ -1,10 +1,8 @@
-import {clearsClientContext,isQueryContinuation} from "@/modules/assistant/query-context";
 import {privateSafeHistory} from "@/modules/assistant/private-reading";
 import {assistantExecution,type AssistantMode} from "@/modules/assistant/execution";
 import {assistantIsDeleted} from "@/modules/assistant/history";
 import {aiProviderPolicy} from "@/modules/api-usage/server";
 import {parseLocalAssistantFiles} from "@/modules/assistant/local-files";
-import { resolveClientMention,resolveClientClarification,pendingClientClarification } from "@/modules/assistant/client-resolution";
 import { reserveAssistantAI } from "@/modules/assistant/ai-budget";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
@@ -88,13 +86,9 @@ export async function POST(request: Request, context: Context) {
 
   const clients=await listAssistantClients(member);
   if(clients.length>2000)return NextResponse.json({error:"A carteira excede o limite da Assistente. Refine pelo cadastro."},{status:422});
-  const pending=pendingClientClarification(history);
-  const chosen=pending?resolveClientClarification(prompt,clients.filter(c=>pending.candidateIds.includes(c.id))):null;
-  const clearClient=clearsClientContext(prompt);
-  const resolution=chosen||resolveClientMention(prompt,clients,conversation.client,{operationalContext:isQueryContinuation(prompt,history)});
-  const intentPrompt=chosen&&pending?pending.prompt:prompt;
-  const resolvedClient=!clearClient&&resolution.kind==="resolved"?resolution.client:null;
-  const clarification=clearClient?null:resolution.kind==="ambiguous"?"Encontrei mais de um cliente: "+resolution.candidates.map(c=>c.name).join("; ")+". Informe o nome completo ou CNPJ para escolher corretamente.":resolution.kind==="none"&&resolution.explicit?"Não localizei esse cliente dentro do seu acesso. Informe o nome completo ou CNPJ.":null;
+  // Client lookup is a tool chosen from the question, never a gate before conversation.
+  const intentPrompt=prompt;
+  const resolvedClient=null;
   // Automático prioriza a base. Arquivos reconhecidos nunca são enviados à OpenAI.
   const aiPolicy=await aiProviderPolicy(member.organizationId);
   if(formatSource&&historyUsesNotion([formatSource]))return NextResponse.json({error:"Acessos do Notion ficam na resposta interna; esse conteúdo não é encaminhado à IA compartilhada."},{status:400});
@@ -110,7 +104,7 @@ export async function POST(request: Request, context: Context) {
         description: `O Assistente Fortuno recebeu a planilha ${file.name}, mas nenhum leitor de adquirente reconheceu o layout. Solicitação do usuário: ${prompt || "analisar e configurar o arquivo"}.`,
         priority: "MEDIUM",
         module: "Adquirentes",
-        clientId: resolvedClient?.id||null,
+        clientId: null,
         attachments: [{ name: file.name, size: file.size, type: file.type, openAiFileId: metadata.openAiFileId || null }],
         technicalContext: { parserError: metadata.parserError, openAiFileId: metadata.openAiFileId || null },
       });
@@ -134,7 +128,7 @@ export async function POST(request: Request, context: Context) {
       role: "USER",
       content: prompt || `Analisar ${[...files,...localFiles].map((file) => file.name).join(", ")}`,
       attachments: asJson(attachmentData),
-      metadata: asJson({ contextClientId: resolvedClient?.id||null }),
+      metadata: asJson({ contextClientId: null }),
     },
     select: { id: true, role: true, content: true, attachments: true, metadata: true, createdAt: true },
   });
@@ -147,13 +141,11 @@ export async function POST(request: Request, context: Context) {
   let consultedClientIds: string[] = [];
   let internalResult: InternalAssistantResult | undefined;
   try {
-    if(clarification&&!formatSource){
-      internalResult={text:clarification,handled:true,toolEvents:[],consultedClientIds:[],links:[]};
-    }else if(!formatSource){
-      internalResult=assistantExecution((apiKey?mode:"INTERNAL") as AssistantMode,intentPrompt,history,resolvedClient?.id,inspected.length>0)==="AI"?{text:"Você pode reformular a pergunta ou usar a base interna enquanto a IA estiver indisponível.",handled:false,toolEvents:[],consultedClientIds:[],links:[]}:await runInternalAssistant({context:{member,conversationId:conversation.id},prompt:intentPrompt,client:resolvedClient,clientResolved:true,files:inspected,ticketCodes,history});
+    if(!formatSource){
+      internalResult=assistantExecution((apiKey?mode:"INTERNAL") as AssistantMode,intentPrompt,history,undefined,inspected.length>0)==="AI"?{text:"Você pode reformular a pergunta ou usar a base interna enquanto a IA estiver indisponível.",handled:false,toolEvents:[],consultedClientIds:[],links:[]}:await runInternalAssistant({context:{member,conversationId:conversation.id},prompt:intentPrompt,client:resolvedClient,clientResolved:false,files:inspected,ticketCodes,history});
     }
     if(formatSource&&apiKey){
-      await reserveAssistantAI(member,userMessage.id,resolvedClient?.id||null);
+      await reserveAssistantAI(member,userMessage.id,null);
       const result=await formatFortunoAnswer(formatSource.content,{member,conversationId:conversation.id});
       reply=result.text;responseId=result.responseId;openAiUsage=result.usage;
       const metadata=formatSource.metadata as Record<string,unknown>|null;
@@ -164,7 +156,7 @@ export async function POST(request: Request, context: Context) {
       toolEvents=internalResult?.toolEvents||[];consultedClientIds=internalResult?.consultedClientIds||[];
     }else{
       if(aiPolicy.complimentaryEnabled&&files.length)throw new Error("Use o leitor interno para documentos nesta configuração de compartilhamento; os anexos não foram enviados à OpenAI.");
-      await reserveAssistantAI(member,userMessage.id,resolvedClient?.id||null);
+      await reserveAssistantAI(member,userMessage.id,null);
       for(let index=0;index<files.length;index++){
         if(!inspected[index].readerIntent&&inspected[index].analysis?.supported!==true)inspected[index].openAiFileId=await uploadAssistantFileToOpenAI(files[index],apiKey,{organizationId:member.organizationId,userId:member.userId,feature:"ASSISTANT_FILES"});
       }
@@ -189,10 +181,9 @@ export async function POST(request: Request, context: Context) {
         role: "ASSISTANT",
         content: reply,
         metadata: asJson({ responseId, ticketCodes, toolEvents, accessScope:assistantAccessScope(member),
-          ...(toolEvents.some(event=>event.name==="query_hub"&&!event.arguments.client_id)?{scopeClientIds:clients.map(c=>c.id)}:{}), contextClientId: resolvedClient?.id||null,
+          ...(toolEvents.some(event=>event.name==="query_hub"&&!event.arguments.client_id)?{scopeClientIds:clients.map(c=>c.id)}:{}), contextClientId: null,
           consultedClientIds, executionMode: responseId ? "AI" : "INTERNAL",
           ...(internalResult?.conversational?{conversational:true}:{}),
-          ...(resolution.kind==="ambiguous"?{clientClarification:{prompt:intentPrompt,candidateIds:resolution.candidates.map(c=>c.id)}}:{}),
           ...(internalResult ? { internalLinks: internalResult.links, ...(internalResult.reportTitle ? { reportTitle: internalResult.reportTitle } : {}) } : {}),
           fileRoutes:toolEvents.filter(event=>event.name==="prepare_file_reader"&&event.ok).map(event=>event.arguments),
           ...(openAiUsage ? { openAiUsage, centralUsageTracked:true } : {}), ...(openAiError ? { openAiError } : {}) }),
@@ -204,11 +195,11 @@ export async function POST(request: Request, context: Context) {
       data: {
         ...(conversation.title === "Nova conversa" ? { title: titleFrom(prompt, [...files,...localFiles]) } : {}),
         lastOpenAiResponseId: responseId,
-        ...(resolvedClient?{clientId:resolvedClient.id}:clearClient?{clientId:null}:{}),
+        clientId:null,
       },
     });
     return message;
   });
 
-  return NextResponse.json({ userMessage, assistantMessage, ticketCodes, resolvedClient, clientContextId:clearClient?null:resolvedClient?.id||conversation.clientId });
+  return NextResponse.json({ userMessage, assistantMessage, ticketCodes, resolvedClient, clientContextId:null });
 }

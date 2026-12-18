@@ -36,3 +36,5 @@ export function prepareReview(segments:ReviewSegment[]){
   })};
  }};
 }
+
+export function writingCompletion(value:unknown){if(typeof value!=="string")return "";const text=value.trim().slice(0,140);return !text||/[\d<>]|https?:|@|\[\[FORTUNO_/i.test(text)||/\b(?:paguei|pago|pagamento efetuado|confirmado|aprovado|amanha|hoje|prazo|garant|senha|conta|agencia)\b/i.test(text.normalize("NFD").replace(/[\u0300-\u036f]/g,""))?"":text;}

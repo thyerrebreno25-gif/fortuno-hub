@@ -4,14 +4,14 @@ import {findAssistantArea} from "./capabilities";
 import {socialReply} from "./conversation";
 type Message={role:string;metadata?:unknown};
 const record=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
-const fields=["area","client_id","query","period_start","period_end","search_term","record_id","status","offset","responsible_name"] as const;
+const fields=["area","client_id","query","period_start","period_end","search_term","record_id","status","offset","responsible_name","email_view","email_box","unidentified"] as const;
 /** Only filters and aggregate metadata, never raw rows, attachments or private readings. */
 export function queryMemory(result:unknown){
  const r=record(result);
  if(typeof r.area!=="string")return undefined;
  const filters=record(r.filters),period=record(r.period);
  return {area:r.area,...(typeof r.total==="number"?{total:r.total}:{}),queriedAt:typeof r.queriedAt==="string"?r.queriedAt:undefined,
-  filters:Object.fromEntries(fields.filter(k=>["string","number"].includes(typeof filters[k])).map(k=>[k,filters[k]])),
+  filters:Object.fromEntries(fields.filter(k=>["string","number","boolean"].includes(typeof filters[k])).map(k=>[k,filters[k]])),
   period:typeof period.start==="string"&&typeof period.end==="string"?{start:period.start,end:period.end}:null};
 }
 export function lastHubQuery(history:Message[]){
@@ -28,7 +28,7 @@ export function lastHubQuery(history:Message[]){
    if(typeof args.area!=="string")continue;
    const filters=record(memory.filters),period=record(memory.period);
    const merged:Record<string,unknown>={...args,...filters,...(typeof period.start==="string"?{period_start:period.start,period_end:period.end}:{})};
-   return {args:Object.fromEntries(fields.filter(k=>["string","number"].includes(typeof merged[k])).map(k=>[k,merged[k]])),memory:queryMemory({...memory,filters})||{}};
+   return {args:Object.fromEntries(fields.filter(k=>["string","number","boolean"].includes(typeof merged[k])).map(k=>[k,merged[k]])),memory:queryMemory({...memory,filters})||{}};
   }
  }
  return null;
@@ -56,7 +56,7 @@ export function normalizeHubQuery(args:Record<string,unknown>,prompt:string,hist
  const allPeople=/\b(?:todos os (?:operadores|colaboradores|responsaveis)|toda a equipe|geral|independente do operador)\b/.test(current);
  const personal=/\b(?:minhas?|meus?)\b/.test(current);
  if(follow){
-  for(const key of ["client_id","search_term","record_id","status","period_start","period_end","responsible_name"]){
+  for(const key of ["client_id","search_term","record_id","status","period_start","period_end","responsible_name","email_view","email_box","unidentified"]){
    if(source[key]!==undefined)result[key]=source[key];
   }
   result.offset=/\b(?:continue|proxima|mais resultados)\b/.test(current)&&typeof args.offset==="number"?args.offset:0;
@@ -67,6 +67,8 @@ export function normalizeHubQuery(args:Record<string,unknown>,prompt:string,hist
   if(newSearch&&current.includes(newSearch))result.search_term=args.search_term;
   if(args.record_id&&args.record_id!==source.record_id)result.record_id=args.record_id;
  }
+ if(args.area==="email"&&/\b(?:caixa geral|todos os e ?mails|toda a caixa)\b/.test(current)){result.unidentified=false;result.email_view="GENERAL";result.email_box="";result.client_id="";}
+ if(args.area==="email"&&/\bnao identificad[oa]s?\b/.test(current)){result.unidentified=true;result.client_id="";result.search_term="";result.record_id="";}
  if(changedPerson&&(!resolvedClient||args.client_id!==resolvedClient.id)){result.responsible_name=changedPerson;result.search_term="";result.record_id="";}
  if(allPeople||personal)result.responsible_name="";
  if(clearsClientContext(prompt))result.client_id="";

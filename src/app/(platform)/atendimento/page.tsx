@@ -89,6 +89,8 @@ export default function AtendimentoPage() {
   const [triageOpen,setTriageOpen]=useState(false);
   const [composeOpen,setComposeOpen]=useState(false);
   const [checkedIds,setCheckedIds]=useState<string[]>([]);
+  const [sectorAssignment,setSectorAssignment]=useState<string[]|null>(null);
+  const [assignmentArea,setAssignmentArea]=useState<string|null>("ACCOUNTS_PAYABLE");
   const [clientAssignment,setClientAssignment]=useState<string[]|null>(null);
   const [assignmentClient,setAssignmentClient]=useState<string|null>(null);
   const [dropClientId,setDropClientId]=useState<string|null>(null);
@@ -403,15 +405,15 @@ export default function AtendimentoPage() {
     event.dataTransfer.setData(EMAIL_DRAG_TYPE,JSON.stringify(draggedEmailIds(id,checkedIds)));
     event.dataTransfer.effectAllowed="move";
   },[checkedIds]);
-  const runMailboxAction=useCallback(async (action:MailboxAction,ids:string[],targetClientId?:string)=>{
+  const runMailboxAction=useCallback(async (action:MailboxAction,ids:string[],targetClientId?:string,targetArea?:string)=>{
     if(batchBusy.current||!ids.length)return false;
     batchBusy.current=true;setSaving(true);setError("");setArchiveNotice("");
     const sequence=detailSequence.current;
     try{
-      const response=await fetch("/api/atendimento/batch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,ids,clientId:targetClientId})});
+      const response=await fetch("/api/atendimento/batch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,ids,clientId:targetClientId,area:targetArea})});
       const result=await readMailboxResponse<Any>(response,"Não foi possível atualizar os e-mails.");
       if(!response.ok)throw Error(result.error||"Não foi possível atualizar os e-mails.");
-      const labels:Record<MailboxAction,string>={archive:"arquivado(s)",restore:"restaurado(s) na pasta anterior",trash:"movido(s) para a Lixeira",spam:"marcado(s) como Spam",client:"vinculado(s) ao cliente"};
+      const labels:Record<MailboxAction,string>={archive:"arquivado(s)",restore:"restaurado(s) na pasta anterior",trash:"movido(s) para a Lixeira",spam:"marcado(s) como Spam",client:"vinculado(s) ao cliente",sector:"transferido(s) ao setor e marcado(s) como não lido(s)"};
       setArchiveNotice(result.count+" e-mail(s) "+labels[action]+"."+(result.relatedSpam?" Outros "+result.relatedSpam+" e-mail(s) do remetente foram para Spam.":""));
       if(result.warning)setError(result.warning);
       if(sequence===detailSequence.current&&selectedId&&ids.includes(selectedId)){detailSequence.current++;pendingNavigation.current=null;setNavigationBusy(false);setDetailLoading(false);setSelected(null);setSelectedId(null);setNote("");}
@@ -507,7 +509,7 @@ export default function AtendimentoPage() {
         {checkedIds.length>0&&<Group className={styles.bulkActions} gap={5}>
           <Text size="sm" fw={650}>{checkedIds.length} selecionado(s)</Text>
           {view==="TRASH"||view==="ARCHIVED"?<Button size="compact-sm" variant="subtle" leftSection={<IconRestore size={16}/>} disabled={saving||!bootstrap.permission?.canEdit} onClick={()=>void runMailboxAction("restore",checkedIds)}>Restaurar</Button>:<Button size="compact-sm" variant="subtle" leftSection={<IconArchive size={16}/>} disabled={saving||!bootstrap.permission?.canEdit} onClick={()=>void runMailboxAction("archive",checkedIds)}>Arquivar selecionados</Button>}
-          {view!=="TRASH"&&<><Button size="compact-sm" variant="subtle" color="gray" leftSection={<IconTrash size={16}/>} disabled={saving||!bootstrap.permission?.canDelete} onClick={()=>void runMailboxAction("trash",checkedIds)}>Excluir</Button><Button size="compact-sm" variant="subtle" leftSection={<IconBan size={16}/>} disabled={saving||!bootstrap.permission?.canEdit} onClick={()=>void runMailboxAction("spam",checkedIds)}>Spam</Button>{canManageMail&&<Button size="compact-sm" variant="subtle" leftSection={<IconBuilding size={16}/>} disabled={saving||!bootstrap.permission?.canEdit} onClick={()=>{setAssignmentClient(clientId&&clientId!=="UNIDENTIFIED"?clientId:null);setClientAssignment([...checkedIds]);}}>Vincular a cliente</Button>}</>}
+          {view!=="TRASH"&&<><Button size="compact-sm" variant="subtle" color="gray" leftSection={<IconTrash size={16}/>} disabled={saving||!bootstrap.permission?.canDelete} onClick={()=>void runMailboxAction("trash",checkedIds)}>Excluir</Button><Button size="compact-sm" variant="subtle" leftSection={<IconBan size={16}/>} disabled={saving||!bootstrap.permission?.canEdit} onClick={()=>void runMailboxAction("spam",checkedIds)}>Spam</Button><Button size="compact-sm" variant="subtle" disabled={saving||!bootstrap.permission?.canEdit} onClick={()=>setSectorAssignment([...checkedIds])}>Transferir para setor</Button>{canManageMail&&<Button size="compact-sm" variant="subtle" leftSection={<IconBuilding size={16}/>} disabled={saving||!bootstrap.permission?.canEdit} onClick={()=>{setAssignmentClient(clientId&&clientId!=="UNIDENTIFIED"?clientId:null);setClientAssignment([...checkedIds]);}}>Vincular a cliente</Button>}</>}
           <Button size="compact-sm" variant="subtle" color="gray" disabled={saving} onClick={()=>setCheckedIds([])}>Limpar seleção</Button>
         </Group>}
         {selectedId&&!checkedIds.length&&<Group className={styles.readingTools} gap={5} wrap="wrap">
@@ -542,6 +544,9 @@ export default function AtendimentoPage() {
         </div>
       </div></>}
 
+      <Modal opened={sectorAssignment!==null} onClose={()=>{if(!saving)setSectorAssignment(null);}} title="Transferir e-mails em lote" centered>
+        <Stack><Text size="sm">{sectorAssignment?.length||0} e-mail(s). Cada ticket mantém seu cliente e segue para o responsável cadastrado do setor, como não lido. E-mails sem cliente precisam ser identificados primeiro.</Text><Select label="Setor de destino" value={assignmentArea} onChange={setAssignmentArea} data={[{value:"ACCOUNTS_PAYABLE",label:"A pagar"},{value:"ACCOUNTS_RECEIVABLE",label:"A receber"}]}/><Group justify="flex-end"><Button variant="default" disabled={saving} onClick={()=>setSectorAssignment(null)}>Cancelar</Button><Button loading={saving} disabled={!assignmentArea} onClick={()=>{if(sectorAssignment&&assignmentArea)void runMailboxAction("sector",sectorAssignment,undefined,assignmentArea).then(ok=>{if(ok)setSectorAssignment(null);});}}>Transferir</Button></Group></Stack>
+      </Modal>
       <Modal opened={clientAssignment!==null} onClose={()=>{if(!saving)setClientAssignment(null);}} title="Vincular e-mails a um cliente" centered>
         <Stack><Text size="sm">{clientAssignment?.length||0} e-mail(s) selecionado(s). O ticket será direcionado à caixa financeira e ao responsável cadastrado do cliente.</Text><Select label="Cliente" placeholder="Escolha o cliente" searchable data={clientOptions} value={assignmentClient} onChange={setAssignmentClient}/><Group justify="flex-end"><Button variant="default" disabled={saving} onClick={()=>setClientAssignment(null)}>Cancelar</Button><Button loading={saving} disabled={!assignmentClient} onClick={()=>{if(assignmentClient&&clientAssignment)void runMailboxAction("client",clientAssignment,assignmentClient).then(ok=>{if(ok)setClientAssignment(null);});}}>Vincular ao cliente</Button></Group></Stack>
       </Modal>

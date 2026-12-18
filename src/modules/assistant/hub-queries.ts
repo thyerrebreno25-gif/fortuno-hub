@@ -1,3 +1,4 @@
+import {HUB_QUERY_FILTERS} from "./filter-catalog";
 import {overdueActivityDates,operationToday} from "@/modules/operations/activity-deadline";
 import {dailyMeetingTypes} from "@/modules/meetings/daily-model";
 import {currentWhatsAppAccount,accountMessageWhere} from "@/modules/whatsapp/account-scope";
@@ -7,7 +8,7 @@ import { getRolePermissions, type ModuleCode } from "@/modules/permissions/permi
 import { assistantClientAccessWhere, hasOrganizationClientScope, findAssistantClient, type AssistantMember } from "./auth";
 import { ASSISTANT_AREAS, HUB_AREA_MODULE, type HubArea } from "./capabilities";
 import { internalText } from "./internal-plan";
-import { mailboxScope } from "@/modules/atendimento/mailbox-scope";
+import { mailboxScope,mailboxViews } from "@/modules/atendimento/mailbox-scope";
 import { obligationTrackingMonth } from "@/modules/obligations/model";
 const LIMIT=20;
 export {HUB_AREA_MODULE} from "./capabilities";
@@ -22,7 +23,7 @@ function range(start?:string,end?:string){
  if(!Number.isFinite(+from)||!Number.isFinite(+to)||from>to||+to-+from>367*86400000)throw new Error("Use um período válido de até 366 dias.");
  return {gte:from,lte:to};
 }
-export async function queryHub(member:AssistantMember,input:{area:HubArea;clientId?:string;query?:string;start?:string;end?:string;searchTerm?:string;recordId?:string;status?:string;offset?:number;responsibleName?:string}){
+export async function queryHub(member:AssistantMember,input:{area:HubArea;clientId?:string;query?:string;start?:string;end?:string;searchTerm?:string;recordId?:string;status?:string;offset?:number;responsibleName?:string;emailView?:string;emailBox?:string;unidentified?:boolean}){
  const moduleCode=Object.hasOwn(HUB_AREA_MODULE,input.area)?HUB_AREA_MODULE[input.area]:undefined;
  if(!moduleCode)throw new Error("Área não reconhecida.");
  await requireAssistantModule(member,moduleCode);
@@ -39,6 +40,11 @@ export async function queryHub(member:AssistantMember,input:{area:HubArea;client
  const date=range(start,end);
  const scheduleDate=date?{gte:new Date(start+"T00:00:00.000Z"),lte:new Date(end+"T23:59:59.999Z")}:undefined;
  const clientScope:Prisma.ClientWhereInput={organizationId:org,active:true,...assistantClientAccessWhere(member)};
+ const emailUnidentified=input.area==="email"&&(input.unidentified===true||/\bnao identificad[oa]s?\b/.test(text));
+ if(emailUnidentified&&input.clientId)throw new Error("Não identificados significa sem cliente; retire client_id desta consulta.");
+ if(input.area==="email"&&input.emailView==="UNASSIGNED"&&!hasOrganizationClientScope(member))throw new Error("A fila sem responsável é restrita à gestão.");
+ if(input.emailView&&!mailboxViews.includes(input.emailView))throw new Error("Pasta de e-mail inválida.");
+ if(input.emailBox&&!["ACCOUNTS_PAYABLE","ACCOUNTS_RECEIVABLE","SUPERVISION"].includes(input.emailBox))throw new Error("Caixa de e-mail inválida.");
  const clientFilter=input.clientId?{clientId:input.clientId}:{client:clientScope};
  let ownUsers=hasOrganizationClientScope(member)?undefined:[member.userId,...(member.isTeamLeader?member.teamMemberUserIds:[])];
     const personal=/\b(?:minhas?|meus?)\b/.test(text);
@@ -124,8 +130,8 @@ export async function queryHub(member:AssistantMember,input:{area:HubArea;client
  }else if(input.area==="email"||input.area==="whatsapp"){
   const email=input.area==="email";
   const wa=email?null:await currentWhatsAppAccount(org);
-  const where:Prisma.ServiceTicketWhereInput=email?mailboxScope({organizationId:org,userId:member.userId,canManage:hasOrganizationClientScope(member),view:/\b(?:resolvidos|concluidos|finalizados)\b/.test(text)?"RESOLVED":"GENERAL",...(input.clientId?{clientId:input.clientId}:{})}):{...wa!.where,mergedIntoId:null,isSpam:false};
-  where.AND=[...(Array.isArray(where.AND)?where.AND:where.AND?[where.AND]:[]),clientFilter,...(ownUsers?[{OR:[{assignedToId:{in:ownUsers}},{client:clientScope}]}]:[])];
+  const where:Prisma.ServiceTicketWhereInput=email?mailboxScope({organizationId:org,userId:member.userId,canManage:hasOrganizationClientScope(member),view:input.emailView||(/\b(?:resolvidos|concluidos|finalizados)\b/.test(text)?"RESOLVED":"GENERAL"),...(emailUnidentified?{clientId:"UNIDENTIFIED"}:input.clientId?{clientId:input.clientId}:{}),...(input.emailBox?{box:input.emailBox}:{})}):{...wa!.where,mergedIntoId:null,isSpam:false};
+  where.AND=[...(Array.isArray(where.AND)?where.AND:where.AND?[where.AND]:[]),...(emailUnidentified?[]:[clientFilter]),...(ownUsers&&!emailUnidentified?[{OR:[{assignedToId:{in:ownUsers}},{client:clientScope}]}]:[])];
   if(input.recordId)where.id=input.recordId;
   if(match)where.AND=[...(where.AND as Prisma.ServiceTicketWhereInput[]),{OR:[{subject:match},{messages:{some:{textBody:match,direction:{in:["INBOUND","OUTBOUND"]},...(!email?accountMessageWhere(wa!.connection):{})}}}]}];
   if(date)where.OR=[{receivedAt:date},{resolvedAt:date}];
@@ -207,5 +213,5 @@ export async function queryHub(member:AssistantMember,input:{area:HubArea;client
    prisma.whatsAppConnection.findMany({where:{organizationId:org},...page,select:{status:true,lastWebhookAt:true,lastCheckedAt:true,updatedAt:true}})
   ]);items=[...gmail.map(row=>({service:"Gmail",...row})),...ca.map(row=>({service:"Conta Azul",...row})),...whats.map(row=>({service:"WhatsApp",...row}))];notice="Estado cadastrado das conexões, limitado por serviço; não executa testes nem prova entrega. Consulte o monitor em Configurações para incidentes e relatórios.";
  }
- return {filters:{area:input.area,client_id:input.clientId||"",query:input.query||"",period_start:start||"",period_end:end||"",status:effectiveStatus,responsible_name:responsibleName,search_term:term,record_id:input.recordId||"",offset},offset,pageSize:LIMIT,nextOffset:total!==undefined&&total>offset+items.length&&offset+LIMIT<=3000?offset+LIMIT:null,area:input.area,title:ASSISTANT_AREAS.find(a=>a.live===input.area)?.title,queriedAt:new Date().toISOString(),period:date?{start,end}:null,total,summary,items,limited:total===undefined||total>items.length||offset>0,notice,href:ASSISTANT_AREAS.find(a=>a.live===input.area)?.path};
+ return {filters:{area:input.area,client_id:input.clientId||"",query:input.query||"",period_start:start||"",period_end:end||"",status:effectiveStatus,...(input.area==="email"?{email_view:input.emailView||"",email_box:input.emailBox||"",unidentified:emailUnidentified}:{}),responsible_name:responsibleName,search_term:term,record_id:input.recordId||"",offset},offset,pageSize:LIMIT,nextOffset:total!==undefined&&total>offset+items.length&&offset+LIMIT<=3000?offset+LIMIT:null,area:input.area,supportedFilters:HUB_QUERY_FILTERS[input.area],title:ASSISTANT_AREAS.find(a=>a.live===input.area)?.title,queriedAt:new Date().toISOString(),period:date?{start,end}:null,total,summary,items,limited:total===undefined||total>items.length||offset>0,notice,href:ASSISTANT_AREAS.find(a=>a.live===input.area)?.path};
 }

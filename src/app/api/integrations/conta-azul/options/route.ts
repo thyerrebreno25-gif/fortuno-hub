@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { findAuthorizedClient, getPurchaseInvoiceMember, getPurchaseInvoicePermission } from "@/modules/purchase-invoices/server/auth";
 import { contaAzulRequest } from "@/modules/purchase-invoices/server/conta-azul";
+import {contaAzulCostCenters} from "@/modules/conta-azul/cost-centers";
 
 type ApiItem = Record<string, unknown>;
 
@@ -44,6 +45,9 @@ export async function GET(request: Request) {
 
   try {
     const normalize = (body: unknown) => itemsFrom(body).map(optionFrom).filter((item): item is NonNullable<typeof item> => Boolean(item));
+    if(scope==="cost-centers"){
+      return NextResponse.json({costCenters:await contaAzulCostCenters(clientId)},{headers:{"Cache-Control":"private, no-store"}});
+    }
     if (scope === "financial-accounts") {
       const accountsBody = await contaAzulRequest<unknown>(clientId, "/v1/conta-financeira?pagina=1&tamanho_pagina=1000&apenas_ativo=true");
       return NextResponse.json({ financialAccounts: normalize(itemsFrom(accountsBody).filter((item) => item.ativo !== false)) });

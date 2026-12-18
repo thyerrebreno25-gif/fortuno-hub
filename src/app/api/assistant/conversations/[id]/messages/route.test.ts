@@ -101,14 +101,11 @@ describe("contexto e diagnóstico persistidos da assistente", () => {
     expect(mocks.upload).not.toHaveBeenCalled(); expect(mocks.run).not.toHaveBeenCalled();
     expect(body.assistantMessage.metadata.openAiUsage).toBeUndefined();
   });
-  it("faz consulta por ferramenta autorizada e salva relatório interno sem consumo", async () => {
-    conversation.clientId = "client1"; conversation.client = { id: "client1", name: "Cliente" };
-    mocks.execute.mockResolvedValue({ source: { queriedAt: "2026-09-17T12:00:00Z" }, payables: { count: 2, amount: 50 }, receivables: { count: 1, amount: 100 } });
-    const body = await (await send([], "INTERNAL", "Relatório financeiro deste cliente em agosto de 2026")).json();
-    expect(mocks.execute).toHaveBeenCalledWith({ member, conversationId: "c1" }, "audit_client_financials", JSON.stringify({ client_id: "client1", period_start: "2026-08-01", period_end: "2026-08-31" }));
-    expect(body.assistantMessage.metadata.reportTitle).toContain("Relatório financeiro");
-    expect(body.assistantMessage.metadata.consultedClientIds).toEqual(["client1"]);
-    expect(body.assistantMessage.metadata.executionMode).toBe("INTERNAL"); expect(mocks.run).not.toHaveBeenCalled();
+  it("não reutiliza cliente antigo como contexto automático em consultas internas",async()=>{
+    conversation.clientId="client1";conversation.client={id:"client1",name:"Cliente"};
+    const body=await(await send([],"INTERNAL","Relatório financeiro deste cliente em agosto de 2026")).json();
+    expect(mocks.execute).not.toHaveBeenCalled();expect(mocks.run).not.toHaveBeenCalled();
+    expect(body.assistantMessage.content).toContain("nome ou CNPJ");expect(body.clientContextId).toBeNull();
   });
   it("não cai automaticamente na IA quando não reconhece uma pergunta", async () => {
     const body = await (await send([], null, "Explique um assunto genérico fora do Hub")).json();
@@ -127,20 +124,17 @@ describe("modo automático econômico",()=>{
   expect(body.assistantMessage.metadata.executionMode).toBe("INTERNAL");
   expect(mocks.run).not.toHaveBeenCalled();expect(mocks.reserve).not.toHaveBeenCalled();expect(mocks.upload).not.toHaveBeenCalled();
  });
- it("identifica cliente no texto sem seletor e mantém contexto para seguimento",async()=>{
+ it("deixa a IA localizar cliente por ferramenta sem vincular toda a conversa",async()=>{
   mocks.clients.mockResolvedValue([{id:"hb",name:"HB RODRIGUES LTDA"}]);
-  mocks.execute.mockResolvedValue({metric:"BALANCE",accountBalances:[{name:"Banco",balance:500}],queriedAt:"2026-12-14",notice:"Saldo atual"});
-  const body=await (await send([],"AUTO","Qual o saldo da HB Rodrigues?")).json();
-  expect(body.resolvedClient.id).toBe("hb");expect(mocks.execute).toHaveBeenCalledWith(expect.anything(),"get_client_financial_position",expect.stringContaining('"client_id":"hb"'));
-  expect(mocks.run).not.toHaveBeenCalled();
-  expect(mocks.db.assistantConversation.update.mock.calls[0][0].data.clientId).toBe("hb");
+  const body=await(await send([],"AUTO","Qual o saldo da HB Rodrigues?")).json();
+  expect(mocks.run).toHaveBeenCalledTimes(1);expect(mocks.run.mock.calls[0][0].client).toBeNull();
+  expect(body.resolvedClient).toBeNull();expect(body.clientContextId).toBeNull();
  });
- it("cliente ambíguo não consulta o anterior nem chama IA",async()=>{
+ it("não bloqueia a interpretação da IA por um nome possivelmente ambíguo",async()=>{
   conversation.clientId="old";conversation.client={id:"old",name:"Anterior"};
   mocks.clients.mockResolvedValue([{id:"p1",name:"PL SERVICOS - 22"},{id:"p2",name:"PL SERVICOS - 03"}]);
-  const body=await (await send([],"AUTO","Qual saldo PL Servicos?")).json();
-  expect(body.assistantMessage.content).toContain("mais de um cliente");
-  expect(mocks.execute).not.toHaveBeenCalled();expect(mocks.run).not.toHaveBeenCalled();
+  await send([],"AUTO","Qual saldo PL Servicos?");
+  expect(mocks.run).toHaveBeenCalledTimes(1);expect(mocks.run.mock.calls[0][0].client).toBeNull();
  });
  it("não envia fatura reconhecida para OpenAI",async()=>{
   mocks.inspect.mockResolvedValue({name:"fatura.pdf",type:"application/pdf",size:1,readerIntent:{reader:"INVOICE",href:"/faturas",label:"Faturas"}});
@@ -180,4 +174,9 @@ it("voltar à visão geral limpa o cliente da conversa sem exigir nova conversa"
  expect(body.clientContextId).toBeNull();
  expect(mocks.run.mock.calls[0][0].client).toBeNull();
  expect(mocks.db.assistantConversation.update.mock.calls[0][0].data.clientId).toBeNull();
+});
+
+it("cumprimento e pergunta geral não fazem resolução automática de cliente",async()=>{
+ mocks.clients.mockResolvedValue([{id:"oi",name:"OI SERVICOS"}]);
+ const body=await(await send([],"AI","Oi, tudo bem?")).json();expect(mocks.run).toHaveBeenCalledTimes(1);expect(body.resolvedClient).toBeNull();expect(mocks.execute).not.toHaveBeenCalled();
 });

@@ -1,3 +1,5 @@
+const ai=vi.hoisted(()=>({refine:vi.fn()}));
+vi.mock("./ai",()=>({refineEmailRouting:ai.refine}));
 vi.mock("../spam",()=>({emailSenderIsSpam:async()=>false}));
 const triageStore=vi.hoisted(()=>({read:vi.fn()}));
 vi.mock("./triage-store",()=>({readEmailTriagePolicy:triageStore.read}));
@@ -169,3 +171,12 @@ describe("identificação automática do cliente do e-mail", () => {
 it("automatic triage does not assign inactive collaborators",async()=>{vi.clearAllMocks();triageStore.read.mockResolvedValue({policy:{version:1,mode:"AUTOMATIC",assignAutomatically:true,rules:[]}});database.findClients.mockResolvedValue([abismoClient]);database.findIdentities.mockResolvedValue([]);database.findMember.mockResolvedValue(null);const result=await classifyAndRouteEmail({organizationId:"org-1",senderEmail:"x@test.com",subject:"Abismo Anhumas: boleto",textBody:"Segue fatura"});expect(result.clientId).toBe(abismoClient.id);expect(result.assignedToId).toBeNull();expect(database.findMember.mock.calls[0][0].where).toMatchObject({organizationId:"org-1",active:true,role:{not:"CLIENT"}});});
 
 it('derives owners for new identified tickets even when the old policy only identified clients',async()=>{triageStore.read.mockResolvedValue({policy:{version:1,mode:'AUTOMATIC',assignAutomatically:false,rules:[]}});database.findClients.mockResolvedValue([abismoClient]);database.findIdentities.mockResolvedValue([]);database.findMember.mockResolvedValue({userId:'user-ap'});const result=await classifyAndRouteEmail({organizationId:'org-1',senderEmail:'x@test.com',subject:'Abismo Anhumas: boleto',textBody:'Segue fatura'});expect(result).toMatchObject({clientId:abismoClient.id,assignedToId:'user-ap',area:'ACCOUNTS_PAYABLE',identificationOnly:false});});
+
+it("usa refinamento validado da IA só no fluxo de e-mail e preserva fallback",async()=>{
+ triageStore.read.mockResolvedValue({policy:{version:1,mode:"AUTOMATIC",rules:[]}});database.findClients.mockResolvedValue([abismoClient]);database.findIdentities.mockResolvedValue([]);database.findMember.mockResolvedValue({userId:"user-ar"});
+ ai.refine.mockResolvedValue({clientId:abismoClient.id,area:"ACCOUNTS_RECEIVABLE",confidence:95});
+ const input={organizationId:"org-1",senderEmail:"x@test.com",subject:"Comunicado",textBody:"Abismo Anhumas"};
+ expect((await classifyAndRouteEmail({...input,aiRouting:true})).area).toBe("ACCOUNTS_RECEIVABLE");expect(ai.refine).toHaveBeenCalledTimes(1);
+ ai.refine.mockClear();await classifyAndRouteEmail(input);expect(ai.refine).not.toHaveBeenCalled();
+ ai.refine.mockRejectedValue(new Error("sem crédito"));await expect(classifyAndRouteEmail({...input,aiRouting:true})).resolves.toMatchObject({isSpam:false});
+});

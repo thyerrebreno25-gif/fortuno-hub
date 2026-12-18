@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { createClient as createSupabaseClient } from "@/lib/supabase/server";
 import { getRolePermissions } from "@/modules/permissions/permissions";
 import { normalizeInvoiceMerchant } from "@/modules/card-invoices/category-learning";
+import {contaAzulCostCenters} from "@/modules/conta-azul/cost-centers";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -66,10 +67,10 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     if (costCenter) {
-      const validCostCenter = await prisma.costCenter.findFirst({
-        where: { clientId, name: costCenter, active: true },
-        select: { id: true },
-      });
+      const connection=await prisma.contaAzulConnection.findFirst({where:{clientId,organizationId:member.organizationId,active:true,status:"CONNECTED"},select:{id:true}});
+      const validCostCenter=connection
+        ?(await contaAzulCostCenters(clientId)).some(option=>option.label===costCenter)
+        :await prisma.costCenter.findFirst({where:{clientId,name:costCenter,active:true},select:{id:true}});
       if (!validCostCenter) {
         return NextResponse.json(
           { error: "Centro de custo inválido para este cliente." },

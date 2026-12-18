@@ -14,8 +14,9 @@ import { isRelaySender } from "@/modules/atendimento/email-routing-context";
 
 export const maxDuration = 120;
 const schema = z.object({
-  action: z.enum(["archive", "restore", "trash", "spam", "client"]),
+  action: z.enum(["archive", "restore", "trash", "spam", "client", "sector"]),
   ids: z.array(z.string().min(1).max(200)).min(1).max(100).refine(ids => new Set(ids).size === ids.length),
+  area:z.enum(["ACCOUNTS_PAYABLE","ACCOUNTS_RECEIVABLE"]).optional(),
   clientId: z.string().min(1).max(200).optional(),
 });
 class BatchError extends Error {
@@ -28,12 +29,13 @@ export async function POST(request: Request) {
   const permission = await getServiceCenterPermission(member.organizationId, member.role);
   const input = schema.safeParse(await request.json().catch(() => null));
   if (!input.success) return NextResponse.json({ error: "Selecione de 1 a 100 e-mails diferentes e uma ação válida." }, { status: 400 });
-  const { action, ids, clientId } = input.data;
+  const { action, ids, clientId, area } = input.data;
   const canManage = permission.canManage || SERVICE_CENTER_MANAGER_ROLES.has(member.role);
   if (!permission.canView || (action === "trash" ? !permission.canDelete : !permission.canEdit) || (action === "client" && !canManage)) {
     return NextResponse.json({ error: "Seu perfil não pode realizar esta ação nos e-mails." }, { status: 403 });
   }
   if (action === "client" && !clientId) return NextResponse.json({ error: "Selecione o cliente de destino." }, { status: 400 });
+  if(action==="sector"&&!area)return NextResponse.json({error:"Escolha A pagar ou A receber."},{status:400});
   try {
     const tickets = await prisma.$transaction(async tx => {
       const client = action === "client" ? await tx.client.findFirst({
@@ -75,6 +77,20 @@ export async function POST(request: Request) {
         await tx.serviceTicket.updateMany({ where, data: { status: "SPAM", isSpam: true, resolvedAt: null } });
         const changed = rows.filter(row => row.status !== "SPAM");
         if (changed.length) await tx.serviceTicketHistory.createMany({ data: changed.map(row => ({ ticketId: row.id, userId: member.userId, type: "STATUS_CHANGED", message: "E-mail marcado como Spam.", metadata: { previousStatus: row.status, status: "SPAM" } })) });
+      } else if(action==="sector"&&area){
+        if(rows.some(row=>!row.clientId))throw new BatchError("Identifique o cliente dos e-mails sem cliente antes de transferir para A pagar ou A receber.",400);
+        if(rows.some(row=>row.status==="RESOLVED"||row.status==="SPAM"))throw new BatchError("Selecione apenas tickets abertos. Reabra ou retire do Spam antes de transferir.",400);
+        const clients=await tx.client.findMany({where:{id:{in:[...new Set(rows.map(row=>row.clientId!))]},organizationId:member.organizationId,active:true},select:emailRoutingClientSelect});
+        if(clients.length!==new Set(rows.map(row=>row.clientId)).size)throw new BatchError("Algum cliente está inativo ou indisponível.",409);
+        const ownerIds=[...new Set(clients.map(c=>emailBoxOwner(c,area)).filter((id):id is string=>Boolean(id)))];
+        const staff=await tx.organizationMember.findMany({where:{organizationId:member.organizationId,userId:{in:ownerIds},active:true,role:{not:"CLIENT"}},select:{userId:true}});
+        const active=new Set(staff.map(m=>m.userId));
+        for(const target of clients){
+          const group=rows.filter(row=>row.clientId===target.id),groupIds=group.map(row=>row.id),owner=emailBoxOwner(target,area),assignedToId=owner&&active.has(owner)?owner:null;
+          await tx.serviceTicket.updateMany({where:{...where,id:{in:groupIds}},data:{routingArea:area,routingSquad:target.serviceSquad,assignedToId,assignedAt:assignedToId?new Date():null}});
+          await tx.$executeRaw(redirectUnreadQuery(member.organizationId,groupIds,assignedToId));
+          await tx.serviceTicketHistory.createMany({data:group.map(row=>({ticketId:row.id,userId:member.userId,type:"ROUTING_CHANGED",message:"Ticket transferido em lote para "+(area==="ACCOUNTS_PAYABLE"?"A pagar":"A receber")+" e marcado como não lido.",metadata:{clientId:target.id,previousArea:row.routingArea,area,assignedToId}}))});
+        }
       } else if (client) {
         const owners=[client.payableResponsibleId,client.receivableResponsibleId,client.operationLeaderId,client.generalResponsibleId].filter((id):id is string=>Boolean(id));
         const members=await tx.organizationMember.findMany({where:{organizationId:member.organizationId,userId:{in:owners},active:true,role:{not:"CLIENT"}},select:{userId:true}});

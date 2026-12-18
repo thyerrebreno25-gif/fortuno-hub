@@ -1,5 +1,5 @@
 export const EMAIL_DRAG_TYPE = "application/x-fortuno-email-ids";
-export type MailboxAction = "archive" | "restore" | "trash" | "spam" | "client";
+export type MailboxAction = "archive" | "restore" | "trash" | "spam" | "client" | "sector";
 export function draggedEmailIds(id: string, selected: readonly string[]) {
   return selected.includes(id) ? [...selected] : [id];
 }

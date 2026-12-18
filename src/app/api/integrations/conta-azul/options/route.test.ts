@@ -25,3 +25,5 @@ describe("contas para rateio da fatura", () => {
     expect(mocks.request.mock.calls[0][1]).toContain("/v1/categorias?");
   });
 });
+
+it("loads cost centers independently of failing categories, suppliers or accounts",async()=>{mocks.request.mockImplementation(async(_client:string,path:string)=>{if(!path.startsWith("/v1/centro-de-custo?"))throw Error("other catalog unavailable");return {itens:[{id:"cc",nome:"Comercial"}]};});const response=await get("cost-centers");expect(response.status).toBe(200);expect((await response.json()).costCenters).toEqual([{value:"cc",label:"Comercial"}]);expect(mocks.request).toHaveBeenCalledTimes(1);expect(response.headers.get("Cache-Control")).toContain("no-store");});

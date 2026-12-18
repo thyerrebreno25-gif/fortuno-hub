@@ -1,0 +1,30 @@
+import type {HubArea} from "./capabilities";
+/** Describes implemented server filters, not visual controls or browser state. */
+export const HUB_QUERY_FILTERS:Record<HubArea,string>={
+ tasks:"client_id; responsible_name; status OPEN/IN_PROGRESS/PAUSED/BLOCKED/COMPLETED/DISREGARDED/PENDING/PENDING_UNBLOCKED; período pela programação; query=atrasadas usa o prazo; search_term no título, impedimento ou cliente; record_id; offset. PENDING inclui impedidas. Daily é outra fonte.",
+ email:"client_id ou unidentified=true (cliente nulo, Não identificados); email_view GENERAL/SENT/MINE/TEAM/UNASSIGNED/WAITING/RESOLVED/SPAM/ARCHIVED/TRASH; email_box ACCOUNTS_PAYABLE/ACCOUNTS_RECEIVABLE/SUPERVISION; responsible_name; status; período por recebimento ou resolução; search_term no assunto/mensagens; record_id; offset. UNASSIGNED=sem operador, restrito à gestão. Resolvidos estão em RESOLVED, fora das caixas financeiras.",
+ whatsapp:"client_id; responsible_name; status; período por recebimento ou resolução; search_term no assunto e histórico público; record_id; offset. Usa apenas a conexão atual autorizada, sem notas internas.",
+ obligations:"client_id; mês em period_start; status; query pendentes, recebidas, concluídas ou tipo de guia; search_term em cliente/título/justificativa; record_id; offset. Apenas documentos registrados no módulo comprovam recebimento.",
+ onboarding:"client_id; query pendentes; search_term na empresa; record_id; offset. Retorna etapas, responsáveis e impedimentos; período não filtra estes processos.",
+ audit:"client_id; período por criação; search_term na referência; record_id; offset. Consulta auditorias salvas, sem iniciar uma nova.",
+ people:"client_id; responsible_name; período pela programação das atividades e início dos apontamentos; query minhas/minha equipe. Funcionários de um cliente exigem client_id. Tempo observado não equivale a capacidade disponível.",
+ calendar:"Agenda pessoal autenticada; período pelo início (sem período: futuros); search_term no título; record_id; offset. Sem vínculo de cliente.",
+ imports:"client_id; período por criação; search_term no arquivo; record_id detalha transações salvas; offset. Prévias não salvas não são consultáveis.",
+ notices:"Somente avisos ativos destinados ao usuário; query pendentes; search_term em título/corpo; record_id; offset.",
+ mapping:"client_id; search_term no título; record_id; offset. Período não filtra o mapeamento.",
+ history:"Ações do próprio usuário; client_id restringe ao cadastro daquele cliente; período por criação; search_term na ação; record_id; offset.",
+ connections:"Somente administração; client_id filtra Conta Azul; offset por provedor. Estado cadastrado não comprova entrega nem dispara teste.",
+ reports:"Somente administração e com acesso à Gestão; período pelo dia dos disparos. Histórico de tentativas, não relatório de esforço. Para esforço use get_client_demand.",
+ daily:"Ações das reuniões Daily; query pendentes/minhas; período pelo prazo; search_term no título; record_id; offset. Não são rotinas da Gestão de tarefas.",
+ campaigns:"Campanhas personalizadas salvas; search_term no título; record_id; offset. Calendário mensal padrão é separado.",
+ support:"Chamados técnicos autorizados; período por criação; query abertos; search_term no assunto; record_id; offset. Não são tickets financeiros.",
+ clients:"client_id; search_term em nome/CNPJ/apelidos; record_id; offset. Sempre respeita a carteira permitida.",
+ meetings:"período pelo início; status SCHEDULED/COMPLETED/CANCELLED; query minhas; search_term em título/pauta/notas; record_id inclui notas/transcrição organizada e encaminhamentos; offset. Não é agenda pessoal.",
+ purchase:"client_id; período por emissão; status PENDING_REVIEW/READY_TO_SEND/SENT/FAILED/IGNORED; search_term em número/fornecedor; record_id inclui itens e parcelas; offset.",
+ investments:"client_id; período por criação da revisão; status REVIEW/PARTIAL/COMPLETED/FAILED/SENT; search_term no arquivo; record_id; offset. Somente revisões salvas.",
+ contracts:"client_id; período por criação da revisão; status REVIEW/PARTIAL/COMPLETED/FAILED/SENT; search_term no arquivo; record_id detalha condições salvas; offset.",
+ exchange:"client_id; período por criação; search_term no arquivo; record_id; offset. Cotações salvas possuem data e fonte, não são tempo real.",
+ sales:"client_id e período obrigatórios; search_term nos recebíveis retornados do Conta Azul; record_id; offset. Sem planilha salva não comprova conciliação.",
+ management:"Consulta fontes autorizadas tasks/email/whatsapp com seus filtros; para esforço por cliente use get_client_demand. Não altera o painel.",
+ dashboard:"Consulta fontes autorizadas tasks/email/whatsapp com seus filtros; para esforço por cliente use get_client_demand. Não altera o painel."
+};

@@ -14,7 +14,7 @@ describe("modos e contexto da assistente",()=>{
  });
  it("deixa a IA escolher a consulta do Notion sem forçar respostas da base",()=>{
   expect(assistantExecution("AI","Busque no Notion a conta do Bradesco do cliente Jadlog",[])).toBe("AI");
-  expect(assistantExecution("AUTO","Busque no Notion a conta do Bradesco do cliente Jadlog",[])).toBe("INTERNAL");
+  expect(assistantExecution("AUTO","Busque no Notion a conta do Bradesco do cliente Jadlog",[])).toBe("AI");
  });
  it("não confunde diárias com ações de Daily",()=>{
   expect(planAssistantRequest("Quais atividades diárias estão abertas hoje?")).toMatchObject({kind:"HUB",area:"tasks"});

@@ -196,8 +196,21 @@ async function ingestGmailMessage(
     ? new Date(Number(message.internalDate))
     : new Date();
 
+  const existingTicket =
+    await prisma.serviceTicket.findUnique({
+      where: {
+        organizationId_externalThreadId: {
+          organizationId:
+            connection.organizationId,
+          externalThreadId:
+            gmailThreadId,
+        },
+      },
+    });
+
   const context=routingFromHeaders(payload.headers||[],from.email,[...to,...cc]);
   const routing = await classifyAndRouteEmail({
+    aiRouting:!existingTicket,
     organizationId: connection.organizationId,
     senderEmail: context.senderEmail,
     senderName:from.name,
@@ -210,18 +223,6 @@ async function ingestGmailMessage(
     ),
     recipientEmails: context.recipientEmails,
   });
-
-  const existingTicket =
-    await prisma.serviceTicket.findUnique({
-      where: {
-        organizationId_externalThreadId: {
-          organizationId:
-            connection.organizationId,
-          externalThreadId:
-            gmailThreadId,
-        },
-      },
-    });
 
   await prisma.$transaction(async (tx) => {
     let ticket = existingTicket;

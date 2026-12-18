@@ -159,3 +159,16 @@ it("atrasadas hoje significa a pendência anterior existente hoje, sem zerar por
   expect(result.filters.period_start).toBe("");
  }finally{vi.useRealTimers();}
 });
+
+it("consulta Não identificados pelo cliente nulo, sem confundir com responsável ou busca textual",async()=>{
+ const result=await queryHub(member,{area:"email",query:"Quantos e-mails não identificados temos?",unidentified:true});
+ const where=mock.find.mock.calls[0][0].where;
+ expect(where).toMatchObject({organizationId:"o1",clientId:null});
+ expect(JSON.stringify(where)).not.toContain('"client":');expect(where.assignedToId).toBeUndefined();
+ expect(mock.group.mock.calls[0][0].where).toEqual(where);expect(result.filters.unidentified).toBe(true);
+});
+it("usa as mesmas pastas e caixas financeiras da central e rejeita filtros inexistentes",async()=>{
+ await queryHub({...member,role:"MASTER"},{area:"email",emailView:"RESOLVED"});expect(mock.find.mock.calls[0][0].where.status).toBe("RESOLVED");
+ await expect(queryHub(member,{area:"email",emailView:"INVENTED"})).rejects.toThrow("Pasta");
+ await expect(queryHub(member,{area:"email",clientId:"c1",unidentified:true})).rejects.toThrow("retire");
+});

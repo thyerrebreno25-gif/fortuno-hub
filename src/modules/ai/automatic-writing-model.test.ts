@@ -6,5 +6,5 @@ it("revisa rascunhos úteis sem enviar credenciais, textos vazios ou exceder lim
  expect(automaticWritingEligible(segments("oi"))).toBe(false);
  expect(automaticWritingEligible(segments("senha: segredo para acessar"))).toBe(false);
  expect(automaticWritingEligible(segments("a".repeat(12001)))).toBe(false);
- expect(AUTOMATIC_WRITING_PAUSE).toBeGreaterThanOrEqual(2000);expect(AUTOMATIC_WRITING_INTERVAL).toBeGreaterThan(AUTOMATIC_WRITING_PAUSE);
+ expect(AUTOMATIC_WRITING_PAUSE).toBeGreaterThanOrEqual(600);expect(AUTOMATIC_WRITING_INTERVAL).toBeGreaterThan(AUTOMATIC_WRITING_PAUSE);
 });

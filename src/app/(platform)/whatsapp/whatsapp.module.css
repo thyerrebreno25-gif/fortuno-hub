@@ -186,3 +186,9 @@ button.quotedMessage:focus-visible { outline: 2px solid var(--mantine-color-teal
 :global(html[data-appearance="christmas"]) .internal .bubble{--bubble-color:#3d3829;color:#f5e7c5}
 :global(html[data-appearance="christmas"]) .viewActive{background:#d9bd851c!important;color:#e2c58c}
 :global(html[data-appearance="christmas"]) .sectionTabs .sectionTabActive{color:#e4c893;background:#d9bd8517}
+
+/* Internal comments stay visually distinct from customer messages and system events. */
+.internal .internalNote {background:#fff5d9;color:#5b430d;border:1px solid #e9cf86;border-left:4px solid #be8a22;box-shadow:none;}
+.internal .internalNote .internalNoteHeader,.internal .internalNote .internalNoteHeader strong {color:#775818;}
+:global([data-mantine-color-scheme="dark"]) .internal .internalNote {background:#342c1b;color:#f4e8c9;border-color:#766039;border-left-color:#d8ad50;}
+:global([data-mantine-color-scheme="dark"]) .internal .internalNote .internalNoteHeader,:global([data-mantine-color-scheme="dark"]) .internal .internalNote .internalNoteHeader strong {color:#dbc58d;}

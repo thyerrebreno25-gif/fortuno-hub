@@ -1,4 +1,5 @@
 "use client";
+import {useInvoiceCostCenters} from "@/modules/card-invoices/use-cost-centers";
 import {useAssistantHandoff} from "@/modules/assistant/file-handoff";
 import { FilterPanel } from "@/components/filter-panel";
 import { useUsageClient } from "@/modules/usage/client-context";
@@ -188,17 +189,20 @@ export default function FaturasPage() {
   const [learnForClient, setLearnForClient] = useState(true);
   const [categoryOptions, setCategoryOptions] = useState<string[]>([]);
   const [contaAzulCategoryOptions, setContaAzulCategoryOptions] = useState<ContaAzulOption[]>([]);
+  const [categoryClientId,setCategoryClientId]=useState("");
   const [categoryLoading, setCategoryLoading] = useState(false);
   const [categorySource, setCategorySource] = useState<CategorySource>("LOADING");
   const [categoryModalOpened, setCategoryModalOpened] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategoryCode, setNewCategoryCode] = useState("");
   const [creatingCategory, setCreatingCategory] = useState(false);
-  const [costCenterOptions, setCostCenterOptions] = useState<string[]>([]);
+  const [localCostCenterOptions, setCostCenterOptions] = useState<string[]>([]);
   const [costCenterModalOpened, setCostCenterModalOpened] = useState(false);
   const [newCostCenterName, setNewCostCenterName] = useState("");
   const [newCostCenterCode, setNewCostCenterCode] = useState("");
   const [creatingCostCenter, setCreatingCostCenter] = useState(false);
+  const costCenters=useInvoiceCostCenters({clientId:clientId||"",sourceClientId:categoryClientId||"",enabled:useCostCenters,source:categorySource,categoryLoading,localOptions:localCostCenterOptions});
+  const costCenterOptions=costCenters.options;
   const [savingItem, setSavingItem] = useState(false);
   const [learningBusy, setLearningBusy] = useState(false);
 
@@ -380,7 +384,9 @@ export default function FaturasPage() {
     const controller = new AbortController();
 
     async function loadCategories() {
+      setCategoryClientId(selectedClientId);
       setCategoryLoading(true);
+      setCostCenterOptions([]);
       setContaAzulCategoryOptions([]);
       setCategorySource("LOADING");
       setCategoryModalOpened(false);
@@ -408,6 +414,7 @@ export default function FaturasPage() {
           ),
         ]);
 
+        if(controller.signal.aborted)return;
         setCategoryOptions(
           Array.from(new Set(names)).sort((a, b) =>
             a.localeCompare(b, "pt-BR"),
@@ -956,6 +963,7 @@ export default function FaturasPage() {
   }
 
   const canExport =
+    (!useCostCenters||(!costCenters.loading&&!costCenters.error)) &&
     diagnostics.validated &&
     diagnostics.uncategorized === 0 &&
     diagnostics.missingCostCenters === 0 &&
@@ -1941,10 +1949,9 @@ export default function FaturasPage() {
                   <Stack gap={6}>
                     <Select
                       label="Centro de custo"
-                      description={`A opção ficará vinculada a ${
-                        selectedClient?.label ?? "este cliente"
-                      }.`}
-                      placeholder="Buscar ou selecionar centro de custo"
+                      description={costCenters.remote?`Centros de custo do Conta Azul de ${selectedClient?.label ?? "este cliente"}.`:`Centros de custo do Hub de ${selectedClient?.label ?? "este cliente"}.`}
+                      placeholder={costCenters.loading?"Carregando centros de custo...":"Buscar ou selecionar centro de custo"}
+                      disabled={costCenters.loading||Boolean(costCenters.error)}
                       data={costCenterOptions}
                       searchable
                       clearable
@@ -1955,12 +1962,13 @@ export default function FaturasPage() {
                         )
                       }
                       leftSection={<IconBuildingBank size={17} />}
-                      nothingFoundMessage="Nenhum centro de custo encontrado"
+                      nothingFoundMessage={costCenters.remote?"Nenhum centro de custo ativo encontrado no Conta Azul deste cliente":"Nenhum centro de custo encontrado"}
                       required
                       comboboxProps={{ withinPortal: true }}
                     />
 
-                    <Button
+                    {costCenters.error&&<Alert color="red" title="Centros de custo">{costCenters.error}</Alert>}
+                    {costCenters.remote?<Button variant="subtle" size="compact-sm" leftSection={<IconRefresh size={15}/>} loading={costCenters.loading} onClick={costCenters.reload}>Atualizar centros de custo do Conta Azul</Button>:categorySource==="FORTUNO"&&<Button
                       variant="subtle"
                       size="compact-sm"
                       leftSection={<IconPlus size={15} />}
@@ -1968,7 +1976,7 @@ export default function FaturasPage() {
                       style={{ alignSelf: "flex-start" }}
                     >
                       Criar novo centro de custo
-                    </Button>
+                    </Button>}
                   </Stack>
                 )}
 

@@ -1,0 +1,11 @@
+.page {min-width:0;--mantine-spacing-md:1rem;}
+.page :global(.mantine-Tabs-list){gap:6px;border-color:var(--fortuno-line);padding-bottom:8px;}
+.page :global(.mantine-Tabs-tab){border:0;border-radius:8px;padding:11px 16px;font-weight:600;color:var(--fortuno-muted);}
+.page :global(.mantine-Tabs-tab[data-active]){background:color-mix(in srgb,var(--mantine-primary-color-filled) 10%,var(--fortuno-surface));color:var(--mantine-primary-color-filled);}
+.page :global(.mantine-Paper-root){box-shadow:none;border-color:var(--fortuno-line);border-radius:14px;}
+.page :global(.mantine-Table-th){font-size:11px;letter-spacing:.025em;color:var(--fortuno-muted);font-weight:650;background:var(--fortuno-surface-soft);padding-block:12px;}
+.page :global(.mantine-Table-td){border-color:var(--fortuno-line);padding-block:12px;}
+.page :global(.mantine-Title-root){letter-spacing:-.015em;}
+.page :global(.mantine-Badge-root){font-variant-numeric:tabular-nums;}
+.page :global(.mantine-Input-input){border-color:var(--fortuno-line);}
+@media(prefers-reduced-motion:no-preference){.page :global(.mantine-Tabs-tab){transition:background .15s,color .15s;}}

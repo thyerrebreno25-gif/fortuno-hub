@@ -1,12 +1,11 @@
 "use client";
 import {AssistantMessageContent} from "./message-content";
 import {assistantSuggestions,ASSISTANT_AREAS} from "./capabilities";
-import {resolveClientMention} from "./client-resolution";
 import {assistantFileIntent,explicitReaderIntent,type ReaderIntent} from "./file-intent";
 import {saveAssistantHandoff} from "./file-handoff";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActionIcon,
   Menu,
@@ -33,7 +32,6 @@ import {
   IconBrain,
   IconSettings,
   IconHistory,
-  IconBuilding,
   IconFileAnalytics,
   IconMessageCirclePlus,
   IconPaperclip,
@@ -103,7 +101,7 @@ async function readPayload(response: Response) {
   return payload;
 }
 
-export default function AssistantChat({ embedded = false }: { embedded?: boolean }) {
+export default function AssistantChat({ embedded = false,freshStart=false,onFinished }: { embedded?: boolean;freshStart?:boolean;onFinished?:()=>void }) {
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [conversation, setConversation] = useState<Conversation | null>(null);
@@ -114,11 +112,12 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
   const [aiMode,setAiMode]=useState<"AUTO"|"AI"|"INTERNAL">("AUTO");
   const useExternalAI=aiMode!=="INTERNAL";
   const [conversationView,setConversationView]=useState("ACTIVE");
-  const [contextOpened,setContextOpened]=useState(false);
   const [historyOpened,setHistoryOpened]=useState(false);
   const [readerHints,setReaderHints]=useState<Record<string,Record<string,ReaderIntent>> >({});
   const [sentFiles,setSentFiles]=useState<Record<string,File[]>>({});
   const viewport = useRef<HTMLDivElement>(null);
+  const pageRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{if(embedded||loading)return;const el=pageRef.current;if(!el)return;const resize=()=>{const top=el.getBoundingClientRect().top,height=Math.max(160,(window.visualViewport?.height||window.innerHeight)-top-16);el.style.setProperty("--assistant-height",height+"px");};resize();window.addEventListener("resize",resize);window.visualViewport?.addEventListener("resize",resize);const observer=new ResizeObserver(resize);if(el.parentElement)observer.observe(el.parentElement);return()=>{window.removeEventListener("resize",resize);window.visualViewport?.removeEventListener("resize",resize);observer.disconnect();};},[embedded,loading]);
 
   const loadConversation = useCallback(async (id: string) => {
     const payload = await readPayload(await fetch(`/api/assistant/conversations/${id}`, { cache: "no-store" }));
@@ -153,7 +152,7 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
         let saved="AUTO";try{saved=localStorage.getItem("fortuno.assistant.mode."+data.currentUser.id)||"AUTO";}catch{}
         setAiMode(data.configured&&["AUTO","AI","INTERNAL"].includes(saved)?saved as "AUTO"|"AI"|"INTERNAL":"INTERNAL");
         setConversations(data.conversations);
-        if (data.conversations[0]) {
+        if (!freshStart&&data.conversations[0]) {
           await loadConversation(data.conversations[0].id);
         } else {
           const created = await readPayload(await fetch("/api/assistant/conversations", {
@@ -172,16 +171,12 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
       }
     })();
     return () => { active = false; };
-  }, [loadConversation]);
+  }, [loadConversation,freshStart]);
 
   useEffect(() => {
     viewport.current?.scrollTo({ top: viewport.current.scrollHeight, behavior: "smooth" });
   }, [conversation?.messages, sending]);
 
-  const selectedClient = useMemo(
-    () => bootstrap?.clients.find((client) => client.id === conversation?.clientId) || null,
-    [bootstrap?.clients, conversation?.clientId],
-  );
 
   const closed=conversation?.status==="ARCHIVED"||conversation?.status==="TRASH";
   const master=bootstrap?.currentUser.role==="MASTER";
@@ -190,23 +185,6 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
   async function loadView(status:string){setConversationView(status);try{const payload=await readPayload(await fetch("/api/assistant/conversations?status="+status,{cache:"no-store"}));setConversations(payload.conversations);}catch(error){notifications.show({color:"red",message:error instanceof Error?error.message:"Não foi possível carregar o histórico."});}}
   async function reopenConversation(restore=false){if(!conversation)return;try{await readPayload(await fetch("/api/assistant/conversations/"+conversation.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(restore?{restore:true}:{status:"ACTIVE"})}));await loadConversation(conversation.id);await loadView(restore?"ARCHIVED":"ACTIVE");}catch(error){notifications.show({color:"red",message:error instanceof Error?error.message:"Não foi possível reabrir."});}}
   async function deleteHistory(){if(!conversation||!master||!window.confirm("Excluir este histórico? Ele ficará em Excluídas e poderá ser restaurado pelo Master."))return;try{await readPayload(await fetch("/api/assistant/conversations/"+conversation.id,{method:"DELETE"}));setConversation(null);await loadView(conversationView);}catch(error){notifications.show({color:"red",message:error instanceof Error?error.message:"Não foi possível excluir."});}}
-
-  async function changeClient(clientId: string | null) {
-    if (!conversation || sending||closed) return;
-    try {
-      await readPayload(await fetch(`/api/assistant/conversations/${conversation.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clientId }),
-      }));
-      setConversation((current) => current ? { ...current, clientId } : current);
-      setConversations((current) => current.map((item) => item.id === conversation.id
-        ? { ...item, clientId, client: clientId ? { name: bootstrap?.clients.find((client) => client.id === clientId)?.name || "Cliente" } : null }
-        : item));
-    } catch (error) {
-      notifications.show({ color: "red", title: "Cliente não alterado", message: error instanceof Error ? error.message : "Tente novamente." });
-    }
-  }
 
   async function archiveConversation() {
     if (!conversation || sending) return;
@@ -219,6 +197,8 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
       }));
       await loadConversation(conversation.id);
       await loadView("ACTIVE");
+      setMessage("");setFiles([]);
+      if(onFinished)onFinished();else await createConversation(null);
       notifications.show({color:"green",message:"Conversa finalizada. O histórico está em Finalizadas."});
     } catch (error) {
       notifications.show({ color: "red", title: "Conversa não arquivada", message: error instanceof Error ? error.message : "Tente novamente." });
@@ -271,7 +251,7 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
   if (loading) return <FortunoLoading withinPanel={embedded} variant="panel" label="Carregando"/>;
 
   return (
-    <div className={`${styles.page} ${embedded ? styles.embedded : ""}`}>
+    <div ref={pageRef} className={`${styles.page} ${embedded ? styles.embedded : ""}`}>
       <aside className={styles.history}>
         <Group justify="space-between" mb="md">
           <div>
@@ -300,7 +280,7 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
       <section className={styles.chat}>
         <header className={styles.chatHeader}>
           <Group justify="space-between" wrap="nowrap">
-            <Tooltip label="O cliente é identificado pela mensagem. Clique para ajustar o contexto."><Button size="compact-xs" variant="subtle" color="gray" leftSection={<IconBuilding size={15}/>} onClick={()=>setContextOpened(v=>!v)} className={styles.contextButton}>{selectedClient?.name||"Cliente automático"}</Button></Tooltip>
+            <Text size="sm" fw={600}>Conversa livre</Text>
             <Group gap={4} wrap="nowrap">
               {conversation&&<Button variant="subtle" size="compact-xs" disabled={sending} onClick={()=>closed?void reopenConversation(conversation.status==="TRASH"):void archiveConversation()}>{closed?conversation.status==="TRASH"?"Restaurar":"Reabrir":"Finalizar conversa"}</Button>}
               {<ActionIcon className={styles.compactHistoryToggle} variant="subtle" color="gray" aria-label="Histórico de conversas" onClick={()=>setHistoryOpened(v=>!v)}><IconHistory size={18}/></ActionIcon>}
@@ -315,7 +295,6 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
               </Menu.Dropdown></Menu>
             </Group>
           </Group>
-          <Collapse expanded={contextOpened}><Select mt="xs" searchable clearable aria-label="Ajustar cliente da conversa" placeholder="Opcional: escolher outro cliente" value={conversation?.clientId||null} onChange={value=>void changeClient(value)} data={(bootstrap?.clients||[]).map(c=>({value:c.id,label:c.name}))} disabled={sending||closed}/></Collapse>
           {<Collapse expanded={historyOpened}><SegmentedControl size="xs" fullWidth mt="xs" value={conversationView} data={historyOptions} disabled={sending} onChange={value=>void loadView(value)}/><Select mt="xs" aria-label="Histórico da assistente" placeholder="Escolha uma conversa" value={conversation?.id||null} onChange={id=>{if(id){void loadConversation(id);setHistoryOpened(false);}}} data={conversations.map(c=>({value:c.id,label:c.title}))} disabled={sending}/></Collapse>}
         </header>
 
@@ -365,7 +344,7 @@ export default function AssistantChat({ embedded = false }: { embedded?: boolean
         </ScrollArea>
 
         <footer className={styles.composerArea}>
-          {!sending&&!closed&&<div className={styles.suggestions} aria-label="Sugestões de perguntas">{assistantSuggestions(message).map(question=><button key={question} type="button" onClick={()=>{const resolution=resolveClientMention(message,bootstrap?.clients||[],selectedClient);setMessage(question+(resolution.kind==="resolved"?" Cliente: "+resolution.client.name+".":""));}}>{question}</button>)}</div>}
+          {!sending&&!closed&&<div className={styles.suggestions} aria-label="Sugestões de perguntas">{assistantSuggestions(message).map(question=><button key={question} type="button" onClick={()=>setMessage(question)}>{question}</button>)}</div>}
           {files.length > 0 && (
             <Group gap={8} mb="xs">
               {files.map((file, index) => (

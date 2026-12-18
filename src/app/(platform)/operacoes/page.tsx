@@ -1,4 +1,5 @@
 "use client";
+import clean from "@/modules/operations/clean.module.css";
 import {clientFilterOptions,clientViewIdentity} from "@/modules/clients/groups";
 import {activityEventReason} from "@/modules/operations/event-history";
 import {AdHocActivityCard,AdHocConsolidatedPanel} from "@/modules/operations/ad-hoc-activity";
@@ -142,7 +143,7 @@ export default function OperationsPage(){
  const selectActivity=useCallback((id:string,checked:boolean)=>setActivitySelectionIds(current=>checked?[...current.filter(value=>value!==id),id]:current.filter(value=>value!==id)),[]);
  const activityRows=<OperationActivityRows activities={activities} canEdit={data.canEdit!==false} selectableIds={selectableIds} visibleSelection={visibleSelection} openActivity={openActivity} canTransfer={canTransfer} showTransfer={showTransfer} totalSeconds={totalSeconds} onSelect={selectActivity}/>;
  if(loading&&!data.currentUserId)return <FortunoLoading variant="page" label="Carregando gestão de tarefas"/>;
- return <Stack gap="md">
+ return <Stack gap="lg" className={clean.page}>
   <Group justify="space-between"><div><Title order={2}>Gestão de tarefas</Title></div><Group>{data.canManage&&data.canEdit!==false&&<OperationsResetControl onChanged={()=>window.location.reload()}/>} {data.canManage&&data.canEdit!==false&&<Button variant="default" loading={seeding} onClick={seedProcesses}>Atualizar processos padrões</Button>}{data.canManage&&data.canEdit!==false&&<><Button variant="light" leftSection={<IconRefresh size={16}/>} loading={generating} onClick={generate}>Gerar próximos 90 dias</Button></>}</Group></Group>
   {error&&<Alert color="red" withCloseButton onClose={()=>setError("")}>{error}</Alert>}
   <Tabs value={data.canManage?tab:"activities"} onChange={setTab} keepMounted={false}><Tabs.List>{data.canManage&&<Tabs.Tab value="analytics" leftSection={<IconChartBar size={16}/>}>Painel de tempo</Tabs.Tab>}<Tabs.Tab value="activities" leftSection={<IconListCheck size={16}/>}>Atividades</Tabs.Tab>{data.canManage&&<Tabs.Tab value="routines" leftSection={<IconClock size={16}/>}>Rotinas configuradas</Tabs.Tab>}</Tabs.List>

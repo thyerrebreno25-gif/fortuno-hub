@@ -1,0 +1,5 @@
+.card{min-width:0;}
+.row{padding:14px 2px;border-bottom:1px solid var(--fortuno-line);}
+.row:first-child{padding-top:2px;}
+.row:last-child{border-bottom:0;}
+.position{min-width:20px;padding-top:2px;font-variant-numeric:tabular-nums;}

@@ -22,3 +22,9 @@
 .nameButton:focus-visible { outline: 2px solid var(--mantine-color-blue-5); outline-offset: 4px; }
 .numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (max-width: 48em) { .hero { flex-direction: column; padding: 18px; } .metric { padding: 14px; min-height: 125px; } .metricValue { font-size: 23px; } }
+
+.hero {background:var(--fortuno-surface);border-radius:14px;padding:20px 24px;}
+.metric {min-height:125px;padding:18px 20px;}
+.metric::before {width:2px;opacity:.65;}
+.track,.statusTrack {background:var(--fortuno-line);}
+.bar {background:var(--mantine-primary-color-filled);}

@@ -8,6 +8,7 @@ export function assistantExecution(mode:AssistantMode,prompt:string,history:Arra
  const notion=notionFollowUp(prompt,history,clientId),plan=planAssistantRequest(notion);
  // Credential-bearing sources stay in the private reader in every mode.
  if(mode==="AI")return "AI";
+ if(!clientId&&["POSITION","OVERVIEW","CATALOG","REPORT","NOTION"].includes(plan.kind))return "AI";
  if(plan.kind==="NOTION")return "INTERNAL";
  if(plan.kind==="GREETING"||isQueryContinuation(prompt,history))return "AI";
  if(plan.kind==="HELP")return /^(?:como (?:importar|anexar|cadastrar)|onde (?:fica|esta))\b/.test(internalText(prompt))?"INTERNAL":"AI";

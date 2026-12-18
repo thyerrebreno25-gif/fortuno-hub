@@ -82,7 +82,7 @@ export async function runInternalAssistant(input: {
       return result;
     }
     let client = input.client;
-    const target = input.clientResolved ? "" : requestedInternalClient(input.prompt);
+    const target = input.clientResolved || (plan.kind==="HUB"&&plan.area==="email"&&/\bnao identificad/.test(internalText(input.prompt))) ? "" : requestedInternalClient(input.prompt);
     if (target && (!client || internalText(client.name) !== target)) {
       const found = array(await run("search_clients", { query: target }));
       if (found.length !== 1 || typeof found[0].id !== "string" || typeof found[0].name !== "string") {

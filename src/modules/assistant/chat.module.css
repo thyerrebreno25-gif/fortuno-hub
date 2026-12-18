@@ -190,3 +190,17 @@
 .compactHistoryToggle{display:none;}
 .embedded .compactHistoryToggle{display:inline-flex;}
 @media(max-width:48em){.compactHistoryToggle{display:inline-flex;}}
+
+/* Keep the composer inside the available app space, including short viewports. */
+.page{height:calc(100dvh - 144px);max-height:calc(100dvh - 144px);min-height:0;grid-template-rows:minmax(0,1fr);}
+.chat{height:100%;min-height:0;overflow:hidden;}
+.history{min-height:0;overflow:hidden;}
+.historyScroll{min-height:0;}
+.messages{min-height:0;overflow:hidden;}
+.chatHeader{flex-wrap:wrap;}
+.composerArea{flex:0 0 auto;}
+.embedded.page{height:100%;max-height:100%;min-height:0;}
+@media(max-width:48em){.page{height:calc(100dvh - 120px);max-height:calc(100dvh - 120px);min-height:0;}.embedded.page{height:100%;max-height:100%;}}
+
+.page{height:var(--assistant-height,calc(100dvh - 144px));max-height:var(--assistant-height,calc(100dvh - 144px));}
+.embedded.page{height:100%;max-height:100%;}

@@ -89,7 +89,7 @@ export function buildAssistantHistory(messages: AssistantHistoryMessage[]) {
     });
     const previousQuery=[...(Array.isArray(metadata.toolEvents)?metadata.toolEvents:[])].reverse().map(record).find(event=>["query_hub","get_client_demand"].includes(String(event.name))&&event.ok!==false);
     const args=record(previousQuery?.arguments);
-    const queryContext=previousQuery?serializeAssistantData(Object.fromEntries(["area","client_id","query","period_start","period_end","search_term","record_id","status","offset","responsible_name"].filter(key=>typeof args[key]==="string"||typeof args[key]==="number").map(key=>[key,args[key]])),1400):"";
+    const queryContext=previousQuery?serializeAssistantData(Object.fromEntries(["area","client_id","query","period_start","period_end","search_term","record_id","status","offset","responsible_name","email_view","email_box","unidentified"].filter(key=>typeof args[key]==="string"||typeof args[key]==="number"||typeof args[key]==="boolean").map(key=>[key,args[key]])),1400):"";
     const preview = record(metadata.categoryLearningPreview);
     const previewContext = metadata.categoryLearningPreview ? serializeAssistantData({
       client: preview.client, account: preview.account, period: preview.period,

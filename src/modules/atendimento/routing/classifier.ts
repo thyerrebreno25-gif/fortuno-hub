@@ -1,3 +1,4 @@
+import {refineEmailRouting} from "./ai";
 import {emailBoxAssignee} from "../email-box-routing";
 import {emailSenderIsSpam} from "../spam";
 import { readEmailTriagePolicy } from "./triage-store";
@@ -20,9 +21,11 @@ export type RoutingDecision = {
   isSpam: boolean;
   spamScore: number;
   identificationOnly?:boolean;
+  reviewRequired?:boolean;
 };
 
 type Input = {
+  aiRouting?:boolean;
   organizationId: string;
   senderEmail: string;
   senderName?:string|null;
@@ -213,11 +216,19 @@ export async function classifyAndRouteEmail(
     },
   }), readEmailTriagePolicy(input.organizationId),emailSenderIsSpam(input.organizationId,input)]);
   if(spamBlocked)return {clientId:null,assignedToId:null,area:"UNKNOWN",squad:null,confidence:100,reason:"Remetente marcado como spam pela gestão.",isSpam:true,spamScore:100,identificationOnly:true};
+  const refine=async(decision:RoutingDecision):Promise<RoutingDecision>=>{
+    if(!input.aiRouting)return decision;
+    try{
+      const result=await refineEmailRouting(input,decision,clients);
+      if(result){const target=clients.find(c=>c.id===result.clientId);if(target){const owner=await emailBoxAssignee(input.organizationId,target,result.area);return {...decision,clientId:target.id,area:result.area,confidence:result.confidence,squad:target.serviceSquad,assignedToId:owner,identificationOnly:false,reviewRequired:!owner,reason:decision.reason+" · Identificação refinada pela IA com evidência validada."};}}
+    }catch{ /* Receipt must continue with the deterministic decision when AI is unavailable. */ }
+    return decision;
+  };
   if(triage.policy.mode==="AUTOMATIC"){
     const decision=evaluateEmailTriage(input,clients,identities,triage.policy);
     const identified=clients.find(client=>client.id===decision.clientId);
     if(identified&&!decision.isSpam){decision.assignedToId=await emailBoxAssignee(input.organizationId,identified,decision.area);decision.identificationOnly=false;decision.reviewRequired=!decision.assignedToId;}
-    return decision;
+    return refine(decision);
   }
 
   const identityMap = new Map<string, Set<string>>();
@@ -370,7 +381,7 @@ export async function classifyAndRouteEmail(
       };
     }
 
-    return {
+    return refine({
       clientId: null,
       assignedToId: null,
       area,
@@ -381,7 +392,7 @@ export async function classifyAndRouteEmail(
         : `Cliente não identificado. ${areaReason}`,
       isSpam: false,
       spamScore,
-    };
+    });
   }
 
   const assignedToId=await emailBoxAssignee(input.organizationId,client,area);
@@ -399,7 +410,7 @@ export async function classifyAndRouteEmail(
       areaConfidence * 0.35,
   );
 
-  return {
+  return refine({
     clientId: client.id,
     assignedToId,
     area,
@@ -408,5 +419,5 @@ export async function classifyAndRouteEmail(
     reason: `${best.reasons.join("; ") || "cliente identificado"} · ${areaReason}`,
     isSpam: false,
     spamScore: Math.min(69, spam.score * 3),
-  };
+  });
 }
