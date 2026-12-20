@@ -1,5 +1,6 @@
 import {beforeEach,expect,it,vi} from "vitest";
 const m=vi.hoisted(()=>({read:vi.fn()}));vi.mock("./conta-azul-financial-source",()=>({fetchContaAzulAuditPeriod:m.read}));vi.mock("@/modules/ai/artifacts",()=>({aiFingerprint:(v:unknown)=>JSON.stringify(v)}));
+vi.mock("./pilot-settlements",()=>({enrichPilotSettlements:vi.fn().mockResolvedValue({queried:1,available:1,unavailable:0,notApplicable:0,datedRows:0,withComposition:0})}));
 import {readAuditPilot} from "./pilot-reading";
 const row={id:"a",flow:"PAYABLE",description:"Fornecedor",counterparty:null,categories:[],costCenters:[],dueDate:"2026-11-01",competenceDate:null,status:"PAGO",total:20,paid:20,outstanding:0};
 const base={payable:[row],receivable:[],all:[row]},empty={payable:[],receivable:[],all:[]};

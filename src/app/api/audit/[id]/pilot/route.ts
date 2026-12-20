@@ -2,7 +2,7 @@ import {NextResponse} from "next/server";
 import type {Prisma} from "@/generated/prisma/client";
 import {prisma} from "@/lib/prisma";
 import {getAuditMember} from "@/modules/audit/auth";
-import {canUseAuditPilot} from "@/modules/audit/pilot-policy";
+import {canUseAuditPilot,AUDIT_PILOT_READING_VERSION} from "@/modules/audit/pilot-policy";
 import {getRolePermissions} from "@/modules/permissions/permissions";
 import {aiFingerprint,withAIArtifact} from "@/modules/ai/artifacts";
 import {readAuditPilot,type PilotReading} from "@/modules/audit/server/pilot-reading";
@@ -29,7 +29,7 @@ async function snapshot(organizationId:string,key:unknown){
 export async function GET(_request:Request,context:Context){
  const allowed=await access((await context.params).id,false);if(allowed.error)return allowed.error;
  const pilot=record(record(allowed.audit!.summary).pilot),reading=await snapshot(allowed.member!.organizationId,pilot.snapshotKey);
- return NextResponse.json({reading,review:pilot.review||null},{headers});
+ return NextResponse.json({reading:reading?.version===AUDIT_PILOT_READING_VERSION?reading:null,review:reading?.version===AUDIT_PILOT_READING_VERSION?pilot.review||null:null},{headers});
 }
 export async function POST(request:Request,context:Context){
  const allowed=await access((await context.params).id,true);if(allowed.error)return allowed.error;
@@ -42,15 +42,15 @@ export async function POST(request:Request,context:Context){
   let reading:PilotReading|null=null,review:PilotAIReview|null=null,key=pilot.snapshotKey,cached=false;
   if(body.action==="READ"){
    const months=Number(record(summary.history).months||3);if(!Number.isInteger(months)||months<3||months>12)throw Error("Histórico da auditoria inválido.");
-   key=aiFingerprint({v:1,auditId:audit.id,clientId:audit.clientId,start,end,months,day:new Date().toISOString().slice(0,10)});
+   key=aiFingerprint({v:AUDIT_PILOT_READING_VERSION,auditId:audit.id,clientId:audit.clientId,start,end,months,day:new Date().toISOString().slice(0,10)});
    const result=await withAIArtifact(member.organizationId,"AUDIT_PILOT_READING",key as string,()=>readAuditPilot(audit.clientId,start,end,months));reading=result.result;cached=result.cached;
    if(pilot.snapshotKey===key)review=(pilot.review||null) as PilotAIReview|null;
   }else{
-   reading=await snapshot(member.organizationId,key);if(!reading||reading.clientId!==audit.clientId||reading.start!==start||reading.end!==end||!reading.verified)throw Error("Confira a leitura completa deste cliente antes de utilizar a IA.");
-   const fingerprint=aiFingerprint({v:1,clientId:audit.clientId,hash:reading.hash,rules:audit.findings});
+   reading=await snapshot(member.organizationId,key);if(!reading||reading.version!==AUDIT_PILOT_READING_VERSION||reading.clientId!==audit.clientId||reading.start!==start||reading.end!==end||!reading.verified)throw Error("Confira a leitura completa deste cliente antes de utilizar a IA.");
+   const fingerprint=aiFingerprint({v:AUDIT_PILOT_READING_VERSION,clientId:audit.clientId,hash:reading.hash,rules:audit.findings});
    const result=await withAIArtifact(member.organizationId,"AUDIT_PILOT_ANALYSIS",fingerprint,()=>analyzeAuditPilot({organizationId:member.organizationId,userId:member.userId},reading!,audit.findings));review=result.result;cached=result.cached;
   }
-  const result=await prisma.audit.updateMany({where:{id:audit.id,organizationId:member.organizationId,status:{not:"COMPLETED"}},data:{summary:{...summary,pilot:{version:1,snapshotKey:key,readAt:reading.readAt,hash:reading.hash,verified:reading.verified,review}} as Prisma.InputJsonValue}});
+  const result=await prisma.audit.updateMany({where:{id:audit.id,organizationId:member.organizationId,status:{not:"COMPLETED"}},data:{summary:{...summary,pilot:{version:AUDIT_PILOT_READING_VERSION,snapshotKey:key,readAt:reading.readAt,hash:reading.hash,verified:reading.verified,review}} as Prisma.InputJsonValue}});
   if(result.count!==1)return NextResponse.json({error:"A auditoria mudou durante a análise. Atualize a tela; os dados do piloto foram preservados."},{status:409});
   return NextResponse.json({reading,review,cached},{headers});
  }catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Não foi possível concluir o piloto."},{status:502,headers});}
