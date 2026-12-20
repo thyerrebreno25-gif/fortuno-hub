@@ -3,6 +3,8 @@ import { contaAzulRequest } from "@/modules/purchase-invoices/server/conta-azul"
 import type { ContaAzulAuditEntry } from "../financial-history-engine";
 
 type ApiRecord = Record<string, unknown>;
+export type AuditPageTrace={flow:ContaAzulAuditEntry["flow"];start:string;end:string;page:number;pageSize:number;received:number;expected:number;totalCents:number;paidCents:number;outstandingCents:number};
+export type AuditReadOptions={pageSize?:number;onPage?:(page:AuditPageTrace)=>void;strict?:boolean};
 
 function apiItems(body: unknown): ApiRecord[] {
   if (Array.isArray(body)) {if(!body.every(isRecord))throw new Error("O CA retornou um lançamento inválido.");return body;}
@@ -85,10 +87,12 @@ async function fetchFlow(
   end: string,
   statuses:string[]=[],
   deadline=Date.now()+240000,
+  options:AuditReadOptions={},
 ) {
   const entries: ContaAzulAuditEntry[] = [];
   const kind = flow === "PAYABLE" ? "contas-a-pagar" : "contas-a-receber";
-  const pageSize = 1000;
+  const pageSize = options.pageSize??1000;
+  if(!Number.isInteger(pageSize)||pageSize<1||pageSize>1000)throw Error("Tamanho de página inválido.");
 
   const seenPages=new Set<string>();let expectedTotal:number|null=null;
   for (let page = 1; page <= 25; page += 1) {
@@ -107,14 +111,24 @@ async function fetchFlow(
     );
     const items = apiItems(body);
     const signature=JSON.stringify(items);if(seenPages.has(signature))throw new Error("O CA repetiu uma página de lançamentos; a auditoria não foi concluída.");seenPages.add(signature);
+    const pageEntries:ContaAzulAuditEntry[]=[];
     items.forEach((item, index) => {
+      if(options.strict){
+       for(const value of [item.total??item.valor??item.valor_bruto,item.pago??item.valor_pago??item.recebido,item.nao_pago??item.valor_em_aberto??item.saldo]){
+        if(value===undefined||value===null)continue;
+        if(typeof value!=="number"||!Number.isFinite(value))throw Error("O CA informou um valor financeiro ausente ou não numérico; a conferência do piloto foi interrompida.");
+       }
+      }
       const entry = financialEntry(item, flow, `${flow}-${page}-${index}`);
       if (!entry) throw new Error("Um lançamento do CA não informou vencimento válido. A auditoria não foi concluída.");
+      if(options.strict&&(entry.dueDate<start||entry.dueDate>end))throw Error("O CA retornou um lançamento fora do período solicitado.");
       entries.push(entry);
+      pageEntries.push(entry);
     });
     const total=isRecord(body)?body.itens_totais:null;
     if(typeof total!=="number"||!Number.isInteger(total)||total<0||expectedTotal!==null&&expectedTotal!==total)throw new Error("O CA não confirmou uma paginação financeira estável.");
     expectedTotal=total;
+    options.onPage?.({flow,start,end,page,pageSize,received:items.length,expected:total,totalCents:pageEntries.reduce((n,e)=>n+Math.round(e.total*100),0),paidCents:pageEntries.reduce((n,e)=>n+Math.round(e.paid*100),0),outstandingCents:pageEntries.reduce((n,e)=>n+Math.round(e.outstanding*100),0)});
     if(entries.length>=total){const unique=[...new Map(entries.map(entry=>[entry.id,entry])).values()];if(unique.length!==total)throw new Error("A consulta retornou parcelas duplicadas ou incompletas.");return unique;}
     if(!items.length)throw new Error("O CA retornou uma página incompleta.");
   }
@@ -127,12 +141,13 @@ export async function fetchContaAzulAuditPeriod(
   start: string,
   end: string,
   deadline=Date.now()+240000,
+  options:AuditReadOptions={},
 ) {
   // CA accepts date windows up to 365 days; keep refresh-token requests sequential.
   const payable:ContaAzulAuditEntry[]=[],receivable:ContaAzulAuditEntry[]=[];
   for(const [from,to] of dateWindows(start,end)){
-    payable.push(...await fetchFlow(clientId,"PAYABLE",from,to,[],deadline));
-    receivable.push(...await fetchFlow(clientId,"RECEIVABLE",from,to,[],deadline));
+    payable.push(...await fetchFlow(clientId,"PAYABLE",from,to,[],deadline,options));
+    receivable.push(...await fetchFlow(clientId,"RECEIVABLE",from,to,[],deadline,options));
   }
   return {payable,receivable,all:[...payable,...receivable]};
 }

@@ -1,0 +1,9 @@
+import {expect,it} from "vitest";
+import {AUDIT_PILOT_CLIENT_ID,AUDIT_PILOT_DOCUMENT,AUDIT_PILOT_ORGANIZATION,canUseAuditPilot} from "./pilot-policy";
+import {assertPilotReadingsMatch,pilotTotals} from "./pilot-model";
+import type {ContaAzulAuditEntry} from "./financial-history-engine";
+const client={id:AUDIT_PILOT_CLIENT_ID,document:AUDIT_PILOT_DOCUMENT,organizationId:AUDIT_PILOT_ORGANIZATION};
+const entry=(id:string,total=10.25):ContaAzulAuditEntry=>({id,flow:"PAYABLE",description:"Título",counterparty:"Empresa",categories:[],costCenters:[],dueDate:"2026-11-03",competenceDate:null,paymentDate:null,status:"EM_ABERTO",total,paid:0,outstanding:total});
+it("pins the pilot to the verified company, document, organization and Master role",()=>{expect(canUseAuditPilot("MASTER",client)).toBe(true);for(const modified of [{...client,id:"other"},{...client,document:"00000000000000"},{...client,organizationId:"other"}])expect(canUseAuditPilot("MASTER",modified)).toBe(false);for(const role of ["ADMIN","OPERATOR","MANAGER","CLIENT"])expect(canUseAuditPilot(role,client)).toBe(false);});
+it("compares the entire dataset independently of order and rejects changing cents, status, missing and duplicate records",()=>{const rows=[entry("a"),entry("b")];expect(()=>assertPilotReadingsMatch(rows,[...rows].reverse())).not.toThrow();for(const changed of [[entry("a",10.26),entry("b")],[entry("a")],[entry("a"),entry("a")],[{...entry("a"),status:"PAGO"},entry("b")]])expect(()=>assertPilotReadingsMatch(rows,changed)).toThrow("divergiram");});
+it("calculates totals in cents and declares unavailable source fields",()=>{expect(pilotTotals([entry("a",10.25),{...entry("b",20.10),paid:5,outstanding:15.10}])).toMatchObject({count:2,totalCents:3035,paidCents:500,outstandingCents:2535,missingCategory:2,missingCompetence:2,missingPaymentDate:1});});

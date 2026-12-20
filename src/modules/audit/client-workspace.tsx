@@ -1,6 +1,7 @@
 "use client";
 import {AuditReadingSummary,AuditWorkflowAside,AuditHistoryPanel,AuditBasePanel} from "./workspace-panels";
 import styles from "./portfolio.module.css";
+import {AuditPilotPanel} from "./pilot-panel";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import { useEffect, useMemo, useState } from "react";
@@ -308,7 +309,8 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
   const [reportBusy,setReportBusy]=useState(false);
   const [completionReport,setCompletionReport]=useState<AuditCompletionReport|null>(null);
   const [findingTypeFilter, setFindingTypeFilter] = useState("ALL");
-  useEffect(()=>{onBusyChange?.(loading||automaticLoading||reportBusy);return()=>onBusyChange?.(false);},[loading,automaticLoading,reportBusy,onBusyChange]);
+  const [pilotBusy,setPilotBusy]=useState(false);
+  useEffect(()=>{onBusyChange?.(loading||automaticLoading||reportBusy||pilotBusy);return()=>onBusyChange?.(false);},[loading,automaticLoading,reportBusy,pilotBusy,onBusyChange]);
 
   const isSupervisor = Boolean(bootstrap?.currentUser.canSupervise);
 
@@ -878,6 +880,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
           <Button
           variant="light"
           leftSection={<IconRefresh size={16} />}
+          disabled={pilotBusy}
           onClick={startNewAudit}
         >
           Nova auditoria
@@ -936,7 +939,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
           <Button
             mt={25}
             loading={automaticLoading}
-            disabled={!clientId || !periodStart || !periodEnd || automaticLoading}
+            disabled={!clientId || !periodStart || !periodEnd || automaticLoading || pilotBusy}
             leftSection={<IconFileAnalytics size={18} />}
             onClick={runContaAzulAnalysis}
           >
@@ -1031,7 +1034,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
 
           <Button
             mt={25}
-            disabled={!clientId || !file}
+            disabled={!clientId || !file || pilotBusy}
             loading={loading}
             onClick={runAnalysis}
             leftSection={<IconFileAnalytics size={18} />}
@@ -1196,7 +1199,8 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
       )}
 
       {currentAudit&&<AuditReadingSummary findings={currentAudit.findings}/>}
-      {currentAudit && <AuditReviewSummary client={currentAudit.client.name} from={currentAudit.periodStart} to={currentAudit.periodEnd} status={currentAudit.status} checklist={currentAudit.checklist||[]} findings={currentAudit.findings} busy={reportBusy} onFinish={()=>{if(currentAudit.status==="COMPLETED")void loadCompletionReport();else{setFinalNote("");setFinalizeOpened(true);}}}/>}
+      {currentAudit&&currentAudit.summary?.source==="CONTA_AZUL_API"&&<AuditPilotPanel auditId={currentAudit.id} clientId={currentAudit.client.id} role={bootstrap.currentUser.role} completed={currentAudit.status==="COMPLETED"} onBusyChange={setPilotBusy}/>}
+      {currentAudit && <AuditReviewSummary client={currentAudit.client.name} from={currentAudit.periodStart} to={currentAudit.periodEnd} status={currentAudit.status} checklist={currentAudit.checklist||[]} findings={currentAudit.findings} busy={reportBusy||pilotBusy} onFinish={()=>{if(currentAudit.status==="COMPLETED")void loadCompletionReport();else{setFinalNote("");setFinalizeOpened(true);}}}/>}
       <Modal opened={finalizeOpened} onClose={()=>setFinalizeOpened(false)} title="Finalizar auditoria" centered><Stack><Text size="sm">O relatório registrará as correções, validações, justificativas e o checklist. Após finalizar, esses registros ficam fechados para edição.</Text><Textarea label="Observações finais do gestor" value={finalNote} onChange={event=>setFinalNote(event.currentTarget.value)} autosize minRows={3} maxLength={10000}/><Button loading={reportBusy} onClick={()=>void finishAudit()}>Finalizar e gerar relatório</Button></Stack></Modal>
       <Modal opened={!!completionReport} onClose={()=>setCompletionReport(null)} title="Relatório final da auditoria" size="xl"><Stack>{completionReport&&<><Group justify="space-between"><div><Text fw={700}>{completionReport.client}</Text><Text size="sm">{completionReport.periodStart} a {completionReport.periodEnd}</Text></div><Button onClick={()=>void downloadReport()}>Baixar PDF</Button></Group><Text size="sm">Finalizado por {completionReport.completedBy} · {new Date(completionReport.completedAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</Text><Text style={{whiteSpace:"pre-wrap"}}>{completionReport.note||"Sem observações finais."}</Text><Text size="sm" c="dimmed">{completionReport.criteria}</Text>{completionReport.limitations.map((line,index)=><Text key={index} size="xs" c="dimmed">{line}</Text>)}{["VALIDATED","DISMISSED"].map(status=><Stack key={status} gap="xs"><Title order={4}>{status==="VALIDATED"?"Ajustes validados":"Pontos descartados / justificados"}</Title>{completionReport.findings.filter(finding=>finding.status===status).map((finding,index)=><Paper key={index} withBorder p="sm"><Text fw={700}>{finding.title}</Text><Text size="sm">Responsável: {finding.operator}</Text><Text size="sm">{finding.description}</Text>{finding.history.filter(item=>item.note).map((item,i)=><Text key={i} size="sm" style={{whiteSpace:"pre-wrap"}}>{item.actor}: {item.note}</Text>)}</Paper>)}</Stack>)}<Title order={4}>Checklist revisado</Title>{completionReport.checklist.map((item,index)=><Text key={index} size="sm">{item.title} · {checklistStatusLabel(item.status)} · {item.reviewedBy}{item.note?` — ${item.note}`:""}</Text>)}</>}</Stack></Modal>
       {currentAudit && (

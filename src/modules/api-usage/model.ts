@@ -1,5 +1,6 @@
 export const DEFAULT_AI_MODEL="gpt-6-luna";
 export const AI_FEATURES={
+ AUDIT_PILOT:"Auditoria · piloto de leitura e análise",
  WHATSAPP_WRITING:"WhatsApp · revisão de escrita",EMAIL_WRITING:"E-mail · revisão de escrita",EMAIL_ROUTING:"E-mail · distribuição",MEETING_ORGANIZATION:"Reuniões · organização de transcrição",
  ASSISTANT:"Assistente · interpretação",ASSISTANT_FORMAT:"Assistente · apresentação",
  ASSISTANT_FILES:"Assistente · anexos",MEETING_SUMMARY:"Reuniões · relatórios",

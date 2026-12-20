@@ -28,6 +28,17 @@ As permissões permanecem as da Auditoria: operadores acessam suas correções; 
 4. Validar a IA com evidências por apontamento, limitação de acesso ao cliente do piloto, consumo registrado e sem alterações financeiras automáticas.
 5. Conferir o resultado, checklist, ajustes dos operadores e PDF final com o gestor. Somente então ampliar a liberação.
 
+## Piloto restrito preparado em 20/12/2026
+
+- Guardas no servidor exigem Master, organização, ID e CNPJ exatos da HB Rodrigues. Outros clientes não podem chamar o piloto.
+- Período selecionado na sessão do usuário: 01 a 30/11/2026, com histórico de 01/08 a 31/10/2026.
+- A leitura inicial do motor atual registrou 13 títulos do mês, 39 do histórico e dois apontamentos. Essa leitura inicial não utilizou IA.
+- O piloto lê a base novamente com páginas de até 1.000 itens e uma conferência com páginas de 7 itens. Compara todos os IDs, datas, classificações e valores em centavos, recusando divergência, duplicação, amostragem implícita e resposta incompleta.
+- A cópia integral conferida fica no armazenamento privado de artefatos existente por 30 dias, vinculada à organização, auditoria e período. Isso não ativa sincronização mensal para a carteira.
+- A IA recebe todos os registros dessa cópia, avalia os apontamentos do motor e pode sinalizar falsos positivos. Referências fora da base ou apontamentos originais não revisados invalidam o parecer. Totais financeiros são calculados pelo Hub, não pelo modelo.
+- A interpretação fica separada, sem criar ajustes, alterar lançamentos, enviar avisos ou concluir a auditoria. O consumo usa a política de cotas e orçamento existente, identificado como Auditoria · piloto de leitura e análise.
+- Compete ao gestor validar contra documentos e extrato: coincidência entre duas leituras da mesma API não comprova conciliação bancária. Resultados reais do piloto serão registrados após sua execução.
+
 ## Verificação desta entrega
 
 - 90 testes da Auditoria e APIs passaram, incluindo regras financeiras, permissões, programação, fechamento e preservação do relatório.
