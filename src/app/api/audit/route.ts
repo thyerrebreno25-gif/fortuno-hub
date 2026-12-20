@@ -1,3 +1,4 @@
+import {auditProgramming} from "@/modules/audit/server/programming";
 import { NextResponse } from "next/server";
 import type { AuditFileType, AuditFindingSeverity, Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -103,6 +104,8 @@ export async function POST(request: Request) {
   const clientId = String(body.clientId || "");
   const client = await prisma.client.findFirst({ where: { id: clientId, organizationId: member.organizationId, active: true }, select: { id: true } });
   if (!client) return NextResponse.json({ error: "Cliente inválido." }, { status: 400 });
+  let programming;
+  try{programming=await auditProgramming(member.organizationId,clientId,body.activityId);}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Programação inválida."},{status:400});}
   const findings: AuditFindingInput[] = Array.isArray(body.findings) ? body.findings : [];
   const legacyFile = body.file ?? {};
   const receivedFiles: AuditFileInput[] = Array.isArray(body.files)
@@ -139,7 +142,7 @@ export async function POST(request: Request) {
       healthScore: Number(body.healthScore ?? 100),
       totalChecks: Number(body.totalChecks ?? 0),
       passedChecks: Number(body.passedChecks ?? 0),
-      summary: {source:"PDF_REPORTS",metrics:body.metrics??{},limitations:["Os relatórios PDF não confirmam o saldo de cada conta transitória nem a data de baixa de cada título. Essas conferências exigem a API ou revisão manual do gestor."]},
+      summary: {source:"PDF_REPORTS",...(programming?{programming}:{}),metrics:body.metrics??{},limitations:["Os relatórios PDF não confirmam o saldo de cada conta transitória nem a data de baixa de cada título. Essas conferências exigem a API ou revisão manual do gestor."]},
       files: { create: files.map((file) => ({
         type: file.type,
         name: file.name,

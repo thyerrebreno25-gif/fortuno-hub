@@ -1,3 +1,4 @@
+import {reportWordmark,reportIcon} from "@/modules/meetings/report-brand";
 import {jsPDF} from "jspdf";
 import type {AuditCompletionReport} from "./completion";
 const labels:Record<string,string>={VALIDATED:"Validado",DISMISSED:"Descartado / justificado",COMPLIANT:"Conforme",NON_COMPLIANT:"Não conforme - correção revisada",NOT_APPLICABLE:"Não se aplica",PENDING:"Pendente",ASSIGN:"Encaminhamento",START:"Início da correção",COMPLETE:"Correção devolvida",VALIDATE:"Validação do gestor",RETURN:"Devolução para ajuste",DISMISS:"Justificativa",CHECKLIST_REVIEW_UPDATED:"Checklist revisado",CHECKLIST_RECLASSIFIED:"Checklist reclassificado"};
@@ -5,7 +6,7 @@ const clean=(value:string)=>value.normalize("NFC").replace(/[\u2010-\u2015\u2212
 const date=(value:string)=>new Date(value).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"});
 export function createAuditReportPdf(report:AuditCompletionReport){
  const doc=new jsPDF({unit:"mm",format:"a4"});const width=210,height=297,margin=17,available=176;let y=30,ownerLabel="";
- const header=()=>{doc.setFillColor(13,35,64);doc.rect(0,0,width,19,"F");doc.setTextColor(255);doc.setFont("helvetica","bold");doc.setFontSize(12);doc.text("Fortuno Hub | Relatório de auditoria",margin,12);};
+ const header=()=>{doc.setFillColor(13,35,64);doc.rect(0,0,width,23,"F");doc.addImage(reportIcon,"PNG",margin,7,11,6.4,"fortuno-icon");doc.addImage(reportWordmark,"PNG",margin+16,7,45,8.8,"fortuno-wordmark");doc.setTextColor(255);doc.setFont("helvetica","bold");doc.setFontSize(12);doc.text("Relatório de auditoria",width-margin,13.5,{align:"right"});};
  const reserve=(space:number)=>{if(y+space>height-22){doc.addPage();header();y=30;if(ownerLabel){doc.setFont("helvetica","bold");doc.setFontSize(9);doc.setTextColor(45,70,95);doc.text(`Responsável: ${ownerLabel} (continuação)`,margin,y);y+=8;}}};
  const write=(value:string,size=9.5,bold=false)=>{doc.setFontSize(size);doc.setFont("helvetica",bold?"bold":"normal");const lines=doc.splitTextToSize(clean(value),available) as string[];for(const line of lines){reserve(size*.5);doc.setFontSize(size);doc.setFont("helvetica",bold?"bold":"normal");doc.setTextColor(22,39,59);doc.text(line,margin,y);y+=size*.5;}y+=2;};
  const section=(title:string)=>{ownerLabel="";reserve(28);y+=4;doc.setDrawColor(190,207,224);doc.line(margin,y,width-margin,y);y+=6;write(title,12,true);};

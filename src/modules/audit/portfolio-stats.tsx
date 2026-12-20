@@ -1,0 +1,2 @@
+import styles from "./portfolio.module.css";
+export function AuditStats({items}:{items:Array<{label:string;value:string|number;detail:string;color?:string}>}){return <div className={styles.stats}>{items.map(item=><div className={styles.stat} key={item.label}><div className={styles.statLabel}>{item.label}</div><div className={styles.statValue} style={item.color?{color:`var(--mantine-color-${item.color}-6)`}:undefined}>{item.value}</div><div className={styles.statDetail}>{item.detail}</div></div>)}</div>;}

@@ -1,3 +1,4 @@
+import {auditProgramming} from "@/modules/audit/server/programming";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -53,6 +54,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Este cliente ainda não possui conexão ativa com o Conta Azul." }, { status: 400 });
   }
 
+  let programming;
+  try{programming=await auditProgramming(member.organizationId,clientId,body.activityId);}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Programação inválida."},{status:400});}
   const historyMonths=body.historyMonths===undefined?3:Number(body.historyMonths),variationPercent=body.variationPercent===undefined?25:Number(body.variationPercent);
   if(!Number.isInteger(historyMonths)||historyMonths<3||historyMonths>12||!Number.isFinite(variationPercent)||variationPercent<1||variationPercent>100)return NextResponse.json({error:"Use de 3 a 12 meses anteriores e variação entre 1% e 100%."},{status:400});
   const {start:historyStart,end:historyEnd}=auditHistoryPeriod(periodStart,historyMonths);
@@ -81,6 +84,7 @@ export async function POST(request: Request) {
     const analysis={...financial,findings,totalChecks:financial.totalChecks+balances.length+(balanceError?1:0),passedChecks:financial.passedChecks+balances.filter(account=>account.balanceCents===0).length,healthScore:Math.max(0,financial.healthScore-balanceFindings.length*5),metrics:{...financial.metrics,transitoryAccounts:balances.length,nonzeroBalances:balances.filter(account=>account.balanceCents!==null&&account.balanceCents!==0).length,unavailableBalances:balances.filter(account=>account.balanceCents===null).length+(balanceError?1:0)}};
     const summary = {
       source: "CONTA_AZUL_API",
+      ...(programming?{programming}:{}),
       tenant: client.contaAzulConnection.externalTenantName,
       queriedAt: new Date().toISOString(),
       period: { start: periodStart, end: periodEnd, basis: "vencimento" },
