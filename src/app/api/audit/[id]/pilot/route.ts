@@ -6,7 +6,7 @@ import {canUseAuditPilot,AUDIT_PILOT_READING_VERSION} from "@/modules/audit/pilo
 import {getRolePermissions} from "@/modules/permissions/permissions";
 import {aiFingerprint,withAIArtifact} from "@/modules/ai/artifacts";
 import {readAuditPilot,type PilotReading} from "@/modules/audit/server/pilot-reading";
-import {analyzeAuditPilot} from "@/modules/audit/server/pilot-ai";
+import {analyzeAuditPilot,recheckAuditPilotReview} from "@/modules/audit/server/pilot-ai";
 import type {PilotAIReview} from "@/modules/audit/pilot-model";
 export const maxDuration=300;
 const headers={"Cache-Control":"private, no-store"};
@@ -29,7 +29,8 @@ async function snapshot(organizationId:string,key:unknown){
 export async function GET(_request:Request,context:Context){
  const allowed=await access((await context.params).id,false);if(allowed.error)return allowed.error;
  const pilot=record(record(allowed.audit!.summary).pilot),reading=await snapshot(allowed.member!.organizationId,pilot.snapshotKey);
- return NextResponse.json({reading:reading?.version===AUDIT_PILOT_READING_VERSION?reading:null,review:reading?.version===AUDIT_PILOT_READING_VERSION?pilot.review||null:null},{headers});
+ const review=reading?.version===AUDIT_PILOT_READING_VERSION&&pilot.review?recheckAuditPilotReview(pilot.review as PilotAIReview,reading,allowed.audit!.findings):null;
+ return NextResponse.json({reading:reading?.version===AUDIT_PILOT_READING_VERSION?reading:null,review},{headers});
 }
 export async function POST(request:Request,context:Context){
  const allowed=await access((await context.params).id,true);if(allowed.error)return allowed.error;
@@ -48,7 +49,7 @@ export async function POST(request:Request,context:Context){
   }else{
    reading=await snapshot(member.organizationId,key);if(!reading||reading.version!==AUDIT_PILOT_READING_VERSION||reading.clientId!==audit.clientId||reading.start!==start||reading.end!==end||!reading.verified)throw Error("Confira a leitura completa deste cliente antes de utilizar a IA.");
    const fingerprint=aiFingerprint({v:AUDIT_PILOT_READING_VERSION,clientId:audit.clientId,hash:reading.hash,rules:audit.findings});
-   const result=await withAIArtifact(member.organizationId,"AUDIT_PILOT_ANALYSIS",fingerprint,()=>analyzeAuditPilot({organizationId:member.organizationId,userId:member.userId},reading!,audit.findings));review=result.result;cached=result.cached;
+   const result=await withAIArtifact(member.organizationId,"AUDIT_PILOT_ANALYSIS",fingerprint,()=>analyzeAuditPilot({organizationId:member.organizationId,userId:member.userId},reading!,audit.findings));review=recheckAuditPilotReview(result.result,reading,audit.findings);cached=result.cached;
   }
   const result=await prisma.audit.updateMany({where:{id:audit.id,organizationId:member.organizationId,status:{not:"COMPLETED"}},data:{summary:{...summary,pilot:{version:AUDIT_PILOT_READING_VERSION,snapshotKey:key,readAt:reading.readAt,hash:reading.hash,verified:reading.verified,review}} as Prisma.InputJsonValue}});
   if(result.count!==1)return NextResponse.json({error:"A auditoria mudou durante a análise. Atualize a tela; os dados do piloto foram preservados."},{status:409});

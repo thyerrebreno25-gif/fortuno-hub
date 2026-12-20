@@ -4,6 +4,7 @@ import {DEFAULT_AI_MODEL} from "@/modules/api-usage/model";
 import {openAIRequestError} from "@/modules/assistant/openai-errors";
 import type {PilotReading} from "./pilot-reading";
 import type {PilotAIReview} from "../pilot-model";
+import {pilotLateSettlements} from "../pilot-model";
 const refList=z.array(z.string()).min(1).max(20);
 const output=z.object({summary:z.string().min(1).max(1800),points:z.array(z.object({title:z.string().min(1).max(200),severity:z.enum(["CRITICAL","WARNING","INFO"]),reason:z.string().min(1).max(1600),entryRefs:refList,nextCheck:z.string().min(1).max(800)}).strict()).max(12),ruleReviews:z.array(z.object({ruleId:z.string(),assessment:z.enum(["SUPPORTED","NEEDS_DOCUMENT","LIKELY_FALSE_POSITIVE"]),reason:z.string().min(1).max(1800),entryRefs:refList}).strict()).max(60),limitations:z.array(z.string().max(600)).min(1).max(10)}).strict();
 export type PilotRule={id:string;title:string;description:string;ruleCode:string|null};
@@ -11,7 +12,28 @@ export function validatePilotAIOutput(value:unknown,reading:PilotReading,rules:P
  const result=output.parse(value),refs=new Set(reading.rows.map(r=>r.ref)),ids=new Set(rules.map(r=>r.id));
  for(const point of [...result.points,...result.ruleReviews])for(const ref of point.entryRefs)if(!refs.has(ref))throw Error("A IA citou um registro que não pertence à base conferida. A interpretação não foi aceita.");
  if(result.ruleReviews.length!==ids.size||new Set(result.ruleReviews.map(r=>r.ruleId)).size!==ids.size||result.ruleReviews.some(r=>!ids.has(r.ruleId)))throw Error("A IA não conferiu todos os apontamentos originais corretamente.");
- return result;
+ const validationNotes:string[]=[];
+ for(const point of result.points){
+  const title=point.title.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  const claimsLate=/(?:liquidacao|pagamento|recebimento|baixa).*(?:posterior|atras|fora do prazo)|(?:atraso|posterior).*(?:liquidacao|pagamento|recebimento|baixa)/.test(title);
+  const cited=reading.rows.filter(r=>point.entryRefs.includes(r.ref));
+  if(claimsLate&&!pilotLateSettlements(cited).length){
+   point.title="Composição das baixas para conferência";
+   point.reason=cited.map(r=>`${r.description}: vencimento em ${r.dueDate}; baixa(s) informada(s) em ${[...new Set([r.paymentDate,...(r.settlements?.records.map(s=>s.date)||[])].filter(Boolean))].join(", ")||"data indisponível"}. ${r.settlements?.records.map(s=>Object.entries(s.composition).map(([key,value])=>key.replace(/_/g," ")+": "+value.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})).join("; ")).join(". ")||"Composição não informada."}`).join("\n");
+   point.nextCheck="Conferir a origem dos encargos e os documentos. As datas citadas não comprovam baixa posterior ao vencimento.";
+   validationNotes.push("Uma sugestão de atraso da IA não foi sustentada pelas datas citadas e foi apresentada como conferência da composição da baixa.");
+  }
+  if(cited.some(r=>r.paid===0&&r.settlements?.state==="NOT_APPLICABLE"))point.reason=point.reason.replace(/sem baixa registrada/gi,"sem valor liquidado informado na listagem consultada");
+ }
+ for(const review of result.ruleReviews){
+  const rule=rules.find(r=>r.id===review.ruleId),cited=reading.rows.filter(r=>review.entryRefs.includes(r.ref)&&r.period==="CURRENT");
+  if(rule?.ruleCode==="CA_OVERDUE"&&review.assessment==="SUPPORTED"&&cited.some(r=>r.paid===0&&r.settlements?.state==="NOT_APPLICABLE"))review.reason=cited.map(r=>`${r.description}: vencimento ${r.dueDate}, situação ${r.status}, saldo em aberto de ${r.outstanding.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})} e valor liquidado de ${r.paid.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})} na listagem atual. A consulta detalhada de baixas não foi realizada para títulos sem valor liquidado.`).join("\n");
+ }
+ return {...result,validationNotes};
+}
+export function recheckAuditPilotReview(review:PilotAIReview,reading:PilotReading,rules:PilotRule[]):PilotAIReview{
+ const checked=validatePilotAIOutput({summary:review.summary,points:review.points,ruleReviews:review.ruleReviews,limitations:review.limitations},reading,rules);
+ return {...review,...checked,validationNotes:[...new Set([...(review.validationNotes||[]),...checked.validationNotes])]};
 }
 export async function analyzeAuditPilot(scope:{organizationId:string;userId:string},reading:PilotReading,rules:PilotRule[]):Promise<PilotAIReview>{
  const key=process.env.OPENAI_API_KEY?.trim();if(!key)throw Error("A OpenAI ainda não está configurada neste ambiente.");

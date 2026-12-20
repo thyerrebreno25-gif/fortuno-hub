@@ -10,6 +10,9 @@ export function assertPilotReadingsMatch(primary:ContaAzulAuditEntry[],control:C
  const a=comparablePilotRows(primary),b=comparablePilotRows(control);
  if(new Set(a.map(r=>r.id)).size!==a.length||new Set(b.map(r=>r.id)).size!==b.length||JSON.stringify(a)!==JSON.stringify(b))throw Error("As duas leituras do Conta Azul divergiram em registros ou valores. A base não foi liberada para a IA; repita a conferência.");
 }
+export function pilotLateSettlements(rows:PilotSourceRow[]){
+ return rows.flatMap(row=>{const dates=[...new Set([row.paymentDate,...(row.settlements?.records.map(s=>s.date)||[])].filter((date):date is string=>Boolean(date&&date>row.dueDate)))].sort();return dates.length?[{ref:row.ref,description:row.description,dueDate:row.dueDate,dates,daysAfterDue:Math.round((+new Date(dates.at(-1)!+"T12:00:00Z")-+new Date(row.dueDate+"T12:00:00Z"))/86400000)}]:[];});
+}
 export type PilotPoint={title:string;severity:"CRITICAL"|"WARNING"|"INFO";reason:string;entryRefs:string[];nextCheck:string};
 export type PilotRuleReview={ruleId:string;assessment:"SUPPORTED"|"NEEDS_DOCUMENT"|"LIKELY_FALSE_POSITIVE";reason:string;entryRefs:string[]};
-export type PilotAIReview={summary:string;points:PilotPoint[];ruleReviews:PilotRuleReview[];limitations:string[];model:string;inputTokens:number|null;outputTokens:number|null;analyzedRows:number;reviewedAt:string};
+export type PilotAIReview={summary:string;points:PilotPoint[];ruleReviews:PilotRuleReview[];limitations:string[];model:string;inputTokens:number|null;outputTokens:number|null;analyzedRows:number;reviewedAt:string;validationNotes?:string[]};

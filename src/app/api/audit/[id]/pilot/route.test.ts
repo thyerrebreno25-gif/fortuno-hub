@@ -1,6 +1,6 @@
 import {beforeEach,expect,it,vi} from "vitest";
 const m=vi.hoisted(()=>({member:vi.fn(),permissions:vi.fn(),find:vi.fn(),update:vi.fn(),query:vi.fn(),read:vi.fn(),ai:vi.fn(),artifact:vi.fn()}));
-vi.mock("@/lib/prisma",()=>({prisma:{audit:{findFirst:m.find,updateMany:m.update},$queryRaw:m.query}}));vi.mock("@/modules/audit/auth",()=>({getAuditMember:m.member}));vi.mock("@/modules/permissions/permissions",()=>({getRolePermissions:m.permissions}));vi.mock("@/modules/ai/artifacts",()=>({aiFingerprint:()=>"a".repeat(64),withAIArtifact:m.artifact}));vi.mock("@/modules/audit/server/pilot-reading",()=>({readAuditPilot:m.read}));vi.mock("@/modules/audit/server/pilot-ai",()=>({analyzeAuditPilot:m.ai}));
+vi.mock("@/lib/prisma",()=>({prisma:{audit:{findFirst:m.find,updateMany:m.update},$queryRaw:m.query}}));vi.mock("@/modules/audit/auth",()=>({getAuditMember:m.member}));vi.mock("@/modules/permissions/permissions",()=>({getRolePermissions:m.permissions}));vi.mock("@/modules/ai/artifacts",()=>({aiFingerprint:()=>"a".repeat(64),withAIArtifact:m.artifact}));vi.mock("@/modules/audit/server/pilot-reading",()=>({readAuditPilot:m.read}));vi.mock("@/modules/audit/server/pilot-ai",()=>({analyzeAuditPilot:m.ai,recheckAuditPilotReview:(review:unknown)=>review}));
 import {GET,POST} from "./route";
 import {AUDIT_PILOT_CLIENT_ID as clientId,AUDIT_PILOT_DOCUMENT as document,AUDIT_PILOT_ORGANIZATION as organizationId} from "@/modules/audit/pilot-policy";
 const context={params:Promise.resolve({id:"audit"})};
