@@ -59,6 +59,22 @@ it("transfers all existing tasks of the edited routine, including old, closed an
 it("leaves task ownership and running timers alone when only editing the schedule",async()=>{
  await editRoutine(member,"routine",input);expect(m.assignments).not.toHaveBeenCalled();expect(m.running).not.toHaveBeenCalled();expect(m.events).not.toHaveBeenCalled();
 });
+it("edits a yield owner without changing receipt reconciliation or related routines",async()=>{
+ const cfg=await m.config();m.config.mockResolvedValue({...cfg,responsibleId:"receipt-owner",process:{...cfg.process,name:"Lançar Rendimentos de Aplicação"}});m.others.mockImplementation(async args=>args.where.id?[]:[{clientId:"client",responsibleId:"receipt-owner",process:{name:"Conciliação de Recebimentos"}}]);m.assignments.mockResolvedValue([{id:"yield-task",responsibleId:"receipt-owner"}]);m.bulkUpdate.mockResolvedValueOnce({count:1});
+ expect(await editRoutine(member,"routine",{...input,responsibleId:"yield-owner"})).toMatchObject({transferred:1});expect(m.updateConfig).toHaveBeenCalledOnce();expect(m.updateConfig.mock.calls[0][0]).toMatchObject({where:{id:"routine"},data:{responsibleId:"yield-owner"}});expect(m.assignments.mock.calls[0][0].where.clientProcessId).toBe("routine");expect(m.others).toHaveBeenCalledOnce();expect(m.create.mock.calls[0][0].data.responsibleId).toBe("yield-owner");
+});
+it("clearing a yield override restores its default without transferring reconciliation",async()=>{
+ const cfg=await m.config();m.config.mockResolvedValue({...cfg,responsibleId:"yield-owner",process:{...cfg.process,name:"Lançar Rendimentos de Aplicação"}});m.others.mockImplementation(async args=>args.where.id?[]:[{clientId:"client",responsibleId:"receipt-owner",process:{name:"Conciliação de Recebimentos"}}]);m.assignments.mockResolvedValue([]);
+ await editRoutine(member,"routine",input);expect(m.updateConfig).toHaveBeenCalledOnce();expect(m.updateConfig.mock.calls[0][0].data.responsibleId).toBe("receipt-owner");expect(m.create.mock.calls[0][0].data.responsibleId).toBe("receipt-owner");
+});
+it("preserves a separately transferred activity when changing only routine dates or settings",async()=>{
+ const cfg=await m.config();m.config.mockResolvedValue({...cfg,responsibleId:"routine-owner"});m.activities.mockResolvedValue([{...row("manual","2026-11-24"),responsibleId:"manual-activity-owner"}]);
+ await editRoutine(member,"routine",{...input,responsibleId:"routine-owner"});expect(m.update.mock.calls[0][0].data).not.toHaveProperty("responsibleId");expect(m.assignments).not.toHaveBeenCalled();expect(m.bulkUpdate).not.toHaveBeenCalled();
+});
+it("does not reset a manual occurrence when the automatic calendar fills a missing routine default",async()=>{
+ const cfg=await m.config();m.config.mockResolvedValue({...cfg,responsibleId:null,process:{...cfg.process,name:"Importar Meios de Recebimento"},recurrenceData:{startDate:"2026-11-01"}});m.others.mockImplementation(async args=>args.where.id?[]:[{clientId:"client",responsibleId:"receipt-owner",process:{name:"Conciliação de Recebimentos"}}]);m.activities.mockResolvedValue([{...row("manual","2026-12-01"),responsibleId:"manual-activity-owner"}]);
+ await editRoutine(member,"routine",{...input,recurrenceType:"MONTHLY",recurrenceData:{...input.recurrenceData,monthDays:[1,16]}},{futureOnly:true});expect(m.update.mock.calls.find(([arg])=>arg.where.id==="manual")?.[0].data).not.toHaveProperty("responsibleId");expect(m.assignments).not.toHaveBeenCalled();expect(m.create.mock.calls[0][0].data.responsibleId).toBe("receipt-owner");
+});
 it("applies the inherited client responsible to every task when the explicit routine responsible is cleared",async()=>{
  const configuration=await m.config();m.config.mockResolvedValue({...configuration,responsibleId:"old",client:{cluster:"A",generalResponsibleId:"default"}});
  m.assignments.mockResolvedValue([{id:"past",responsibleId:"old"}]);m.bulkUpdate.mockResolvedValueOnce({count:1});

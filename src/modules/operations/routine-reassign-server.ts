@@ -5,8 +5,8 @@ import {OperationTimerError} from "./timer-server";
 type Member=NonNullable<Awaited<ReturnType<typeof getOperationMember>>>;
 // Caller holds the organization edit lock and all activity rows for this routine.
 // Ownership changes are independent of date, status or evidence of execution.
-export async function reassignRoutine(tx: Prisma.TransactionClient, member: Member, routineId: string, responsibleId: string | null) {
-  const scope = { organizationId: member.organizationId, clientProcessId: routineId, deletedAt: null };
+export async function reassignRoutine(tx: Prisma.TransactionClient, member: Member, routineId: string, responsibleId: string | null, options: {onlyUnassigned?:boolean} = {}) {
+  const scope = { organizationId: member.organizationId, clientProcessId: routineId, deletedAt: null, ...(options.onlyUnassigned?{responsibleId:null}:{}) };
   const activities = await tx.operationActivity.findMany({ where: scope, select: { id: true, responsibleId: true } });
   const changed = activities.filter(activity => activity.responsibleId !== responsibleId);
   if (!changed.length) return { transferred: 0, pausedTimers: 0 };
@@ -19,9 +19,9 @@ export async function reassignRoutine(tx: Prisma.TransactionClient, member: Memb
   }
   const result = await tx.operationActivity.updateMany({ where: { ...scope, id: { in: ids } }, data: { responsibleId } });
   if (result.count !== ids.length) throw new OperationTimerError("As tarefas mudaram durante a transferência. Atualize a rotina e tente novamente.", 409);
-  await tx.operationActivity.updateMany({ where: { ...scope, id: { in: ids }, status: "IN_PROGRESS", timeEntries: { none: { endedAt: null } } }, data: { status: "PAUSED" } });
+  await tx.operationActivity.updateMany({ where: { ...scope, ...(options.onlyUnassigned?{responsibleId}:{}), id: { in: ids }, status: "IN_PROGRESS", timeEntries: { none: { endedAt: null } } }, data: { status: "PAUSED" } });
   for (let index = 0; index < changed.length; index += 500) {
-    await tx.operationEvent.createMany({ data: changed.slice(index, index + 500).map(activity => ({ activityId: activity.id, userId: member.userId, type: "ASSIGNED" as const, message: "Responsável atualizado pela edição da rotina configurada.", metadata: { routineId, fromResponsibleId: activity.responsibleId, toResponsibleId: responsibleId, action: "EDIT_ROUTINE_RESPONSIBLE" } })) });
+    await tx.operationEvent.createMany({ data: changed.slice(index, index + 500).map(activity => ({ activityId: activity.id, userId: member.userId, type: "ASSIGNED" as const, message: options.onlyUnassigned?"Responsável padrão preenchido para atividade sem colaborador.":"Responsável atualizado pela edição da rotina configurada.", metadata: { routineId, fromResponsibleId: activity.responsibleId, toResponsibleId: responsibleId, action: options.onlyUnassigned?"FILL_ROUTINE_DEFAULT":"EDIT_ROUTINE_RESPONSIBLE" } })) });
   }
   return { transferred: changed.length, pausedTimers };
 }

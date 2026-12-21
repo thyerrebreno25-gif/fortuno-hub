@@ -4,8 +4,7 @@ import {Prisma} from "@/generated/prisma/client";
 import {prisma} from "@/lib/prisma";
 import {getOperationMember,canManageOperations} from "@/modules/operations/auth";
 import {OperationTimerError} from "@/modules/operations/timer-server";
-import {inheritedRoutineFamily,reconciliationFamily,reconciliationOwner} from "@/modules/operations/routine-ownership";
-import {propagateRoutineOwner} from "@/modules/operations/routine-ownership-server";
+import {inheritedRoutineFamily,reconciliationOwner} from "@/modules/operations/routine-ownership";
 import {reassignRoutine} from "@/modules/operations/routine-reassign-server";
 import {untouchedRoutineActivity} from "@/modules/operations/routine-edit-plan";
 import {operationToday} from "@/modules/operations/activity-deadline";
@@ -27,10 +26,10 @@ export async function POST(request:Request){
     for(const clientId of new Set(routines.map(r=>r.clientId)))for(const family of ["payments","receipts"] as const){
      let owner:string|null;try{owner=reconciliationOwner(routines,clientId,family);}catch{continue;}
      if(!owner)continue;
-     for(const routine of routines.filter(r=>r.clientId===clientId&&inheritedRoutineFamily(r.process.name)===family&&r.responsibleId!==owner)){
+     for(const routine of routines.filter(r=>r.clientId===clientId&&inheritedRoutineFamily(r.process.name)===family&&!r.responsibleId)){
       await tx.operationClientProcess.update({where:{id:routine.id},data:{responsibleId:owner}});
       await tx.$queryRaw`SELECT id FROM "OperationActivity" WHERE "clientProcessId"=${routine.id} AND "organizationId"=${member.organizationId} ORDER BY id FOR UPDATE`;
-      transferred+=(await reassignRoutine(tx,member,routine.id,owner)).transferred;
+      transferred+=(await reassignRoutine(tx,member,routine.id,owner,{onlyUnassigned:true})).transferred;
      }
     }
     return {transferred};
@@ -43,8 +42,6 @@ export async function POST(request:Request){
     const routine=await tx.operationClientProcess.findFirst({where:{id:String(body.routineId||""),clientId,active:true},include:{process:{select:{name:true}}}});
     if(!routine)throw new OperationTimerError("Rotina não encontrada.",404);
     if(routine.updatedAt.toISOString()!==body.expectedUpdatedAt)throw new OperationTimerError("A rotina mudou. Reabra a transferência.",409);
-    const family=reconciliationFamily(routine.process.name)||inheritedRoutineFamily(routine.process.name);
-    if(family){const name=family==="payments"?"Conciliação de Pagamentos":"Conciliação de Recebimentos";return propagateRoutineOwner(tx,member,clientId,name,responsibleId);}
     await tx.operationClientProcess.update({where:{id:routine.id},data:{responsibleId}});
     await tx.$queryRaw`SELECT id FROM "OperationActivity" WHERE "clientProcessId"=${routine.id} AND "organizationId"=${member.organizationId} ORDER BY id FOR UPDATE`;
     return reassignRoutine(tx,member,routine.id,responsibleId);

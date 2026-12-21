@@ -6,7 +6,7 @@ import {reportRoutine,reportRoutineSchedule,validReportCluster} from "@/modules/
 import {defaultReportOwner} from "@/modules/operations/report-routine-server";
 import {managerRoutine} from "@/modules/operations/manager-owner";
 import {defaultClientManager} from "@/modules/operations/manager-owner-server";
-import {inheritedOwner,propagateRoutineOwner} from "@/modules/operations/routine-ownership-server";
+import {inheritedOwner,fillMissingRoutineOwners} from "@/modules/operations/routine-ownership-server";
 import {routineClientSuspended} from "@/modules/operations/routine-client-state";
 import {OperationTimerError} from "@/modules/operations/timer-server";
 import {reconciliation,routinePriority} from "@/modules/operations/routine-policy";
@@ -82,7 +82,7 @@ export async function POST(request: Request) {
       const chosen=typeof body.responsibleId === "string" && body.responsibleId ? body.responsibleId : null;
       const auto=standard?await automaticRoutineSchedule(tx,member.organizationId,clientId,process.name,brazilDay(),"18:00",body.confirmWithoutPaymentWindow===true):null;
       if(auto)Object.assign(body,{recurrenceType:auto.recurrenceType,recurrenceData:auto.recurrenceData});
-      const responsibleId=auto?chosen||auto.defaultOwner:report?chosen||await defaultReportOwner(tx,member.organizationId,clientId):managerRoutine(process.name)?chosen||await defaultClientManager(tx,member.organizationId,client):await inheritedOwner(tx,clientId,process.name,true)||chosen;
+      const responsibleId=auto?chosen||auto.defaultOwner:report?chosen||await defaultReportOwner(tx,member.organizationId,clientId):managerRoutine(process.name)?chosen||await defaultClientManager(tx,member.organizationId,client):chosen||await inheritedOwner(tx,clientId,process.name,true);
       if(automaticRoutine(process.name)&&!responsibleId)throw new OperationTimerError(automaticRoutine(process.name)==="accountingInfo"?"Configure primeiro o responsável do envio de relatório deste cliente.":"Configure primeiro o responsável da conciliação de recebimentos deste cliente.",409);
       const existing = await tx.operationClientProcess.findMany({where:{clientId,processId,active:true,client:{organizationId:member.organizationId}},orderBy:{createdAt:"asc"}});
       if (resume) {
@@ -103,7 +103,7 @@ export async function POST(request: Request) {
         notifyClient:!reconciliation(process.name)&&body.notifyClient !== false,priority:routinePriority(process.name,typeof body.priority === "string" ? body.priority : process.defaultPriority) as never,
         auditEnabled:body.auditEnabled === true,auditRecurrenceData:(body.auditRecurrenceData || null) as never,active:true,
       },include:{client:true,process:true,responsible:true}});
-      await propagateRoutineOwner(tx,member,clientId,process.name,responsibleId);
+      await fillMissingRoutineOwners(tx,member,clientId,process.name,responsibleId);
       return {configuration,skipped:false};
     },{maxWait:5000,timeout:50000});
     if (!saved) return NextResponse.json({error:"A rotina para retomar não corresponde a este cliente e processo."},{status:409});

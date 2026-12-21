@@ -6,7 +6,7 @@ import {defaultReportOwner} from "./report-routine-server";
 import {managerRoutine} from "./manager-owner";
 import {defaultClientManager} from "./manager-owner-server";
 import {reassignRoutine} from "./routine-reassign-server";
-import {inheritedOwner,propagateRoutineOwner} from "./routine-ownership-server";
+import {inheritedOwner,fillMissingRoutineOwners} from "./routine-ownership-server";
 import {routineClientSuspended} from "./routine-client-state";
 import {reconciliation,routinePriority} from "./routine-policy";
 import "server-only";
@@ -48,7 +48,7 @@ export async function editRoutine(member: Member, id: string, input: RoutineEdit
       if(!validReportCluster(cluster))throw new OperationTimerError("Selecione o cluster do envio.",400);
       input={...input,...reportRoutineSchedule(cluster,saved.startDate||operationToday(),input.recurrenceData.dueTime)};
     }
-    const responsibleId = auto?input.responsibleId||auto.defaultOwner:report?input.responsibleId||await defaultReportOwner(tx,member.organizationId,configuration.clientId):managerRoutine(configuration.process.name)?input.responsibleId||await defaultClientManager(tx,member.organizationId,configuration.client):await inheritedOwner(tx,configuration.clientId,configuration.process.name,true) || input.responsibleId || responsibleForProcess(configuration.client, configuration.process);
+    const responsibleId = auto?input.responsibleId||auto.defaultOwner:report?input.responsibleId||await defaultReportOwner(tx,member.organizationId,configuration.clientId):managerRoutine(configuration.process.name)?input.responsibleId||await defaultClientManager(tx,member.organizationId,configuration.client):input.responsibleId || await inheritedOwner(tx,configuration.clientId,configuration.process.name,true) || responsibleForProcess(configuration.client, configuration.process);
     if(automaticRoutine(configuration.process.name)&&!responsibleId)throw new OperationTimerError("Defina o responsável da rotina de origem ou escolha um colaborador.",409);
     const responsibleChanged = (configuration.responsibleId ?? null) !== responsibleId;
     if (responsibleChanged && responsibleId) {
@@ -74,7 +74,7 @@ export async function editRoutine(member: Member, id: string, input: RoutineEdit
       const day = (activity.occurrenceDate||activity.scheduledDate)!.toISOString().slice(0, 10), dueAt = dates.get(day);
       if (!untouchedRoutineActivity(activity) || activity.deletedAt && activity.deletionReason !== ROUTINE_EDIT_REMOVAL) { preserved++; continue; }
       if (dueAt) {
-        await tx.operationActivity.update({ where: { id: activity.id }, data: { ...(!responsibleChanged || options.futureOnly ? { responsibleId } : {}), team:operationClientTeam(configuration.client)||team, priority: routinePriority(configuration.process.name,input.priority) as typeof input.priority, ...(report&&input.recurrenceData.reportCluster?{clientCluster:input.recurrenceData.reportCluster}:{}), dueAt, deletedAt: null, deletedById: null, deletionReason: null } }); updated++;
+        await tx.operationActivity.update({ where: { id: activity.id }, data: { ...((!responsibleChanged || options.futureOnly) && (activity.responsibleId??null)===(configuration.responsibleId??null) ? { responsibleId } : {}), team:operationClientTeam(configuration.client)||team, priority: routinePriority(configuration.process.name,input.priority) as typeof input.priority, ...(report&&input.recurrenceData.reportCluster?{clientCluster:input.recurrenceData.reportCluster}:{}), dueAt, deletedAt: null, deletedById: null, deletionReason: null } }); updated++;
         await tx.operationEvent.create({ data: { activityId: activity.id, userId: member.userId, type: "STATUS_CHANGED", message: "Programação atualizada pela edição da rotina.", metadata: { routineId: id, action: "EDIT_ROUTINE" } } });
       } else if (!activity.deletedAt) {
         await tx.operationActivity.update({ where: { id: activity.id }, data: { deletedAt: new Date(), deletedById: member.userId, deletionReason: ROUTINE_EDIT_REMOVAL } }); removed++;
@@ -88,7 +88,7 @@ export async function editRoutine(member: Member, id: string, input: RoutineEdit
       await tx.operationActivity.create({ data }); created++;
     }
     const transfer = responsibleChanged && !options.futureOnly ? await reassignRoutine(tx, member, id, responsibleId) : { transferred: 0, pausedTimers: 0 };
-    const dependentTransfer=await propagateRoutineOwner(tx,member,configuration.clientId,configuration.process.name,responsibleId);
+    const dependentTransfer=await fillMissingRoutineOwners(tx,member,configuration.clientId,configuration.process.name,responsibleId);
     return { updated, removed, created, preserved, transferred:transfer.transferred+dependentTransfer.transferred,pausedTimers:transfer.pausedTimers+dependentTransfer.pausedTimers };
   }, { maxWait: 10000, timeout: 50000 });
   if(changedWindowClient){const {refreshReceiptWindowsSafely}=await import("./automatic-routines-refresh");return {...result,warning:await refreshReceiptWindowsSafely(member,changedWindowClient)};}

@@ -22,11 +22,24 @@ it("reactivates only suspension removals and resumes the active schedules",async
  expect(m.activities.mock.calls[0][0].where).toMatchObject({deletionReason:"Cliente com rotinas suspensas",deletedAt:{not:null}});
  expect(m.update.mock.calls[0][0].data).toEqual({deletedAt:null,deletedById:null,deletionReason:null});expect(m.generate).toHaveBeenCalledWith("routine",new Date("2026-11-27T12:00Z"),expect.any(Date),"manager");
 });
-it("transfers the primary reconciliation, calendars and card routines while leaving receipt ownership intact",async()=>{
+it("transfers only the selected payment calendar, leaving reconciliation and card routines intact",async()=>{
  const routines=[config("payment","Conciliação de Pagamentos"),config("agenda","Agenda de Pagamentos"),config("card","Conciliar Faturas de Cartão de Crédito"),config("receipt","Conciliação de Recebimentos")];m.routine.mockResolvedValue(routines[1]);m.routines.mockResolvedValue(routines);m.activities.mockResolvedValue([{id:"task",responsibleId:"old"}]);
  const response=await POST(request({action:"transfer",clientId:"client",routineId:"agenda",expectedUpdatedAt:routines[1].updatedAt.toISOString(),responsibleId:"new"}));expect(response.status).toBe(200);
- expect(m.configUpdate.mock.calls.map(c=>c[0].where.id)).toEqual(["payment","agenda","card"]);
- expect(m.update.mock.calls.filter(c=>c[0].data.responsibleId==="new")).toHaveLength(3);
+ expect(m.configUpdate.mock.calls.map(c=>c[0].where.id)).toEqual(["agenda"]);
+ expect(m.update.mock.calls.filter(c=>c[0].data.responsibleId==="new")).toHaveLength(1);
+ expect(m.activities.mock.calls[0][0].where).toEqual({organizationId:"org",clientProcessId:"agenda",deletedAt:null});
+});
+it.each(["yield","receipt"])("keeps a manual transfer of %s independent of the other receipt routines",async selected=>{
+ const routines=[config("receipt","Conciliação de Recebimentos"),config("yield","Lançar Rendimentos de Aplicação"),config("invoice","Emissão de Nota Fiscal")];const routine=routines.find(r=>r.id===selected)!;m.routine.mockResolvedValue(routine);m.routines.mockResolvedValue(routines);m.activities.mockResolvedValue([{id:"task",responsibleId:"old"}]);
+ const response=await POST(request({action:"transfer",clientId:"client",routineId:selected,expectedUpdatedAt:routine.updatedAt.toISOString(),responsibleId:"new"}));expect(response.status).toBe(200);expect(m.configUpdate.mock.calls.map(c=>c[0].where.id)).toEqual([selected]);expect(m.activities.mock.calls[0][0].where.clientProcessId).toBe(selected);expect(m.routines).not.toHaveBeenCalled();
+});
+it("never replaces a manual routine owner during background synchronization",async()=>{
+ m.routines.mockResolvedValue([config("receipt","Conciliação de Recebimentos"),{...config("yield","Lançar Rendimentos de Aplicação"),responsibleId:"manual-yield-owner"}]);
+ const response=await POST(request({action:"synchronize"}));expect(response.status).toBe(200);expect(await response.json()).toEqual({transferred:0});expect(m.configUpdate).not.toHaveBeenCalled();expect(m.update).not.toHaveBeenCalled();expect(m.timers).not.toHaveBeenCalled();
+});
+it("fills only unassigned defaults, preserving explicitly assigned tasks within the same routine",async()=>{
+ m.routines.mockResolvedValue([config("receipt","Conciliação de Recebimentos"),{...config("yield","Lançar Rendimentos de Aplicação"),responsibleId:null}]);m.activities.mockResolvedValue([{id:"unassigned",responsibleId:null}]);
+ expect((await POST(request({action:"synchronize"}))).status).toBe(200);expect(m.configUpdate.mock.calls.map(c=>c[0].where.id)).toEqual(["yield"]);expect(m.activities.mock.calls[0][0].where).toMatchObject({clientProcessId:"yield",organizationId:"org",responsibleId:null});expect(m.update.mock.calls[0][0].where.responsibleId).toBeNull();
 });
 it("checks organization, edit permission and concurrent routine changes",async()=>{
  m.member.mockResolvedValueOnce({role:"OPERATOR",organizationId:"org",canEdit:true});expect((await POST(request({action:"suspend",clientId:"client"}))).status).toBe(403);expect(m.client).not.toHaveBeenCalled();
