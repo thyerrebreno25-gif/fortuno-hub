@@ -1,0 +1,8 @@
+.layout{display:grid;grid-template-columns:280px minmax(0,1fr);gap:18px;align-items:start;margin-top:22px;}
+.batchButton{width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--fortuno-line);padding:16px;color:inherit;cursor:pointer;font:inherit;}
+.batchButton[aria-pressed=true]{background:var(--mantine-primary-color-light);box-shadow:inset 3px 0 var(--mantine-primary-color-filled);}
+.batchButton:focus-visible{outline:2px solid var(--mantine-primary-color-filled);outline-offset:-3px;}
+.review{border:1px solid var(--fortuno-line);border-radius:12px;padding:18px;min-width:0;}
+.evidence{font-size:11px;line-height:1.7;color:var(--mantine-color-dimmed);overflow-wrap:anywhere;white-space:pre-wrap;}
+.note{font-size:12px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;}
+@media(max-width:900px){.layout{grid-template-columns:minmax(0,1fr);}}

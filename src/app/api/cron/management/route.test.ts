@@ -1,3 +1,4 @@
+vi.mock("@/modules/audit/server/batch-worker",()=>({runAuditBatchWorker:mocks.batch}));
 vi.mock("@/modules/management/background-cadence",()=>({runBackgroundMaintenance:async(work:()=>Promise<void>)=>work()}));
 vi.mock("@/modules/integrations/health-monitor",()=>({integrationNotifications:vi.fn().mockResolvedValue([])}));
 vi.mock("server-only",()=>({}));
@@ -13,7 +14,7 @@ vi.mock("@/modules/meetings/fathom",()=>({syncConnectedFathom:vi.fn().mockResolv
 vi.mock("@/modules/meetings/reports",()=>({processQueuedMeetingReports:vi.fn().mockResolvedValue(undefined)}));
 vi.mock("@/modules/whatsapp/directory",()=>({scheduleConnectedDirectories:vi.fn().mockResolvedValue(undefined),processDirectorySync:vi.fn().mockResolvedValue(undefined)}));
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ after: vi.fn(), sync: vi.fn(), calendar: vi.fn(), recovery: vi.fn() }));
+const mocks = vi.hoisted(() => ({ after: vi.fn(), sync: vi.fn(), calendar: vi.fn(), recovery: vi.fn(),batch:vi.fn().mockResolvedValue({processed:0}) }));
 vi.mock("next/server", async (original) => ({ ...await original<typeof import("next/server")>(), after: mocks.after }));
 vi.mock("@/modules/management/sync", () => ({ runScheduledManagementSync: mocks.sync }));
 vi.mock("@/modules/atendimento/gmail/sync", () => ({ pollGmailConnections: vi.fn() }));
@@ -28,11 +29,13 @@ it("requires the server secret before scheduling reads for all clients", async (
     expect((await POST(new Request("https://hub.test/api/cron/management", { method: "POST", headers: { authorization } }))).status).toBe(401);
   }
   expect(mocks.after).not.toHaveBeenCalled(); expect(mocks.sync).not.toHaveBeenCalled();
+  expect(mocks.batch).not.toHaveBeenCalled();
 });
 it("accepts the valid cloud trigger and defers the batch until after the response", async () => {
   expect((await POST(new Request("https://hub.test/api/cron/management", { method: "POST", headers: { authorization: "Bearer test-secret" } }))).status).toBe(202);
   expect(mocks.sync).not.toHaveBeenCalled(); expect(mocks.calendar).not.toHaveBeenCalled();
   await mocks.after.mock.calls[0][0](); expect(mocks.sync).toHaveBeenCalledOnce(); expect(mocks.calendar).toHaveBeenCalledOnce(); expect(mocks.recovery).toHaveBeenCalledOnce();
+  expect(mocks.batch).toHaveBeenCalledOnce();
 });
 it("fails closed if the secret is missing from the environment", async () => {
   vi.stubEnv("CRON_SECRET", "");

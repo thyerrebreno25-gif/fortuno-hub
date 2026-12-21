@@ -1,0 +1,89 @@
+import {randomUUID} from "node:crypto";
+import {prisma} from "@/lib/prisma";
+import type {Prisma} from "@/generated/prisma/client";
+import {aiFingerprint,withAIArtifact} from "@/modules/ai/artifacts";
+import {analyzeFinancialHistory} from "../financial-history-engine";
+import {CONTA_AZUL_AUDIT_CHECKLIST} from "../checklist";
+import {auditReadingSegments,batchState,budgetFailure,type BatchRow,type BatchItemRow} from "../batch-model";
+import {readAuditPilot,type PilotReading} from "./pilot-reading";
+import {analyzeAuditPilot,recheckAuditPilotReview} from "./pilot-ai";
+import {auditTransitoryBalances} from "./transitory-balances";
+import {transitoryBalanceFindings} from "../transitory-accounts";
+import {lockAuditOrganization} from "./epoch";
+import {canSuperviseAudit} from "../auth";
+import {isAuditAdministrator} from "../auth";
+import {auditBatchClients} from "./batch-access";
+import {getRolePermissions} from "@/modules/permissions/permissions";
+import type {AuditFindingDraft} from "../types";
+import {aiDay,aiDayRange} from "@/modules/api-usage/model";
+export class BatchLeaseLost extends Error{}
+async function leasedTransaction<T>(batch:BatchRow,work:(tx:Prisma.TransactionClient)=>Promise<T>){
+ return prisma.$transaction(async tx=>{await lockAuditOrganization(tx,batch.organizationId);const [row]=await tx.$queryRaw<Array<{id:string}>>`SELECT id FROM "AuditBatch" WHERE id=${batch.id} AND "organizationId"=${batch.organizationId} AND "leaseId"=${batch.leaseId} AND "leaseUntil">NOW() AND status='RUNNING' FOR UPDATE`;if(!row)throw new BatchLeaseLost("Lote interrompido ou reiniciado.");return work(tx);},{timeout:20000});
+}
+export async function refreshBatchState(batch:BatchRow){
+ const items=await prisma.$queryRaw<Array<{status:string}>>`SELECT status FROM "AuditBatchItem" WHERE "batchId"=${batch.id}`;
+ const status=batchState(items);await prisma.$executeRaw`UPDATE "AuditBatch" SET status=${status},"updatedAt"=NOW(),"leaseId"=NULL,"leaseUntil"=NULL WHERE id=${batch.id} AND "leaseId"=${batch.leaseId} AND status='RUNNING'`;return status;
+}
+async function readItem(batch:BatchRow,item:BatchItemRow,deadline:number){
+ const client=await prisma.client.findFirst({where:{id:item.clientId,organizationId:batch.organizationId,active:true},select:{id:true,name:true,contaAzulConnection:{select:{active:true,status:true,externalTenantName:true}}}});
+ if(!client?.contaAzulConnection?.active||client.contaAzulConnection.status!=="CONNECTED")throw Error("Cliente sem conexão ativa com o Conta Azul. Conecte e tente novamente.");
+ const reading=await readAuditPilot(client.id,batch.periodStart,batch.periodEnd,batch.historyMonths,{maxRows:25000,maxBytes:32000000,controlPageSize:500,deadline});
+ const history=reading.rows.filter(r=>r.period==="HISTORY"),current=reading.rows.filter(r=>r.period==="CURRENT");
+ const financial=analyzeFinancialHistory({history,current,historyStart:reading.history.start,historyEnd:reading.history.end,periodStart:reading.start,periodEnd:reading.end,overdueEntries:history.filter(r=>r.outstanding>0)});
+ let balances:Awaited<ReturnType<typeof auditTransitoryBalances>>=[],balanceUnavailable=false;
+ try{if(deadline-Date.now()<12000)throw Error("Sem tempo para saldos.");balances=await auditTransitoryBalances(client.id,reading.end,Math.min(deadline,Date.now()+45000));}catch{balanceUnavailable=true;}
+ const findings:AuditFindingDraft[]=[...financial.findings,...transitoryBalanceFindings(balances)];
+ if(balanceUnavailable)findings.push({localId:"BATCH_BALANCES_UNAVAILABLE",ruleCode:"CA_TRANSITORY_BALANCE_UNAVAILABLE",flow:"GENERAL",severity:"WARNING",title:"Conferir contas transitórias e saldos",description:"A leitura dos títulos foi concluída, mas o saldo das contas transitórias não pôde ser confirmado neste ciclo. O gestor deve conferir os saldos antes de finalizar.",evidence:[{label:"Fechamento",value:reading.end}]});
+ const stored:PilotReading={...reading,analysisContext:{metrics:financial.metrics,transitoryBalances:balances,balanceUnavailable,criteria:"Competência, recorrência, categoria, duplicidade, abertos, valores e evidências. Nenhum resultado representa aprovação automática."}};
+ await leasedTransaction(batch,async tx=>{
+  const currentItem=await tx.$queryRaw<Array<{auditId:string|null;phase:string}>>`SELECT "auditId",phase FROM "AuditBatchItem" WHERE id=${item.id} AND "batchId"=${batch.id} FOR UPDATE`;if(!currentItem[0]||currentItem[0].phase!=="READ")throw new BatchLeaseLost("Etapa já processada.");
+  const auditId=currentItem[0].auditId||randomUUID();
+  if(!currentItem[0].auditId)await tx.audit.create({data:{id:auditId,organizationId:batch.organizationId,clientId:client.id,supervisorId:batch.reviewerId,status:"DRAFT",referenceLabel:`${batch.periodStart} → ${batch.periodEnd} · Lote`,periodStart:new Date(batch.periodStart+"T12:00:00Z"),periodEnd:new Date(batch.periodEnd+"T12:00:00Z"),healthScore:financial.healthScore,totalChecks:financial.totalChecks,passedChecks:financial.passedChecks,summary:{source:"CONTA_AZUL_API",batch:{id:batch.id,itemId:item.id,testMode:batch.testMode,aiComplete:false},tenant:client.contaAzulConnection!.externalTenantName,period:{start:reading.start,end:reading.end,basis:reading.basis},history:{...reading.history,months:batch.historyMonths},sourceReading:{readAt:reading.readAt,verified:reading.verified,rows:reading.rows.length,totals:reading.totals,settlementCoverage:reading.settlementCoverage},metrics:financial.metrics,transitoryBalances:balances,limitations:reading.limitations} as unknown as Prisma.InputJsonValue,findings:{create:findings.map(f=>({source:"AUTOMATIC",flow:f.flow||"GENERAL",ruleCode:f.ruleCode,title:f.title,description:f.description,severity:f.severity,subject:f.subject,category:f.category,competence:f.competence,amount:f.amount,evidence:f.evidence as unknown as Prisma.InputJsonValue}))},checklist:{create:CONTA_AZUL_AUDIT_CHECKLIST.map((c,index)=>({...c,position:index+1,mandatory:true}))}}});
+  await tx.$executeRaw`UPDATE "AuditBatchItem" SET "auditId"=${auditId},reading=${JSON.stringify(stored)}::jsonb,"recordCount"=${reading.rows.length},"segmentCount"=${auditReadingSegments(reading.rows).length},"segmentsDone"=0,reviews='[]',phase='AI',status='ANALYZING',"lastError"=NULL,"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;
+ });
+}
+async function analyzeItem(batch:BatchRow,item:BatchItemRow){
+ const reading=item.reading;if(!reading||!item.auditId)throw Error("A base conferida deste cliente está indisponível. Refaça a leitura.");
+ const chunks=auditReadingSegments(reading.rows),index=item.reviews.length;if(index>=chunks.length)throw Error("Estado de cobertura inconsistente. Confira os segmentos antes de tentar novamente.");
+ const segment:PilotReading={...reading,rows:chunks[index],segment:{index:index+1,count:chunks.length,totalRows:reading.rows.length},limitations:[...reading.limitations,`Esta etapa examinou o segmento ${index+1} de ${chunks.length}; a análise do cliente só será concluída após todos os segmentos.`]};
+ const fingerprint=aiFingerprint({v:1,itemId:item.id,hash:reading.hash,context:reading.analysisContext,index});
+ const result=await withAIArtifact(batch.organizationId,"AUDIT_BATCH_SEGMENT",fingerprint,()=>analyzeAuditPilot({organizationId:batch.organizationId,userId:batch.reviewerId},segment,[],"AUDIT_BATCH"));
+ const review=recheckAuditPilotReview(result.result,segment,[]);
+ await leasedTransaction(batch,async tx=>{
+  const [latest]=await tx.$queryRaw<BatchItemRow[]>`SELECT * FROM "AuditBatchItem" WHERE id=${item.id} AND "batchId"=${batch.id} FOR UPDATE`;if(!latest||latest.reviews.length!==index||latest.phase!=="AI")throw new BatchLeaseLost("Segmento já processado.");
+  const reviews=[...latest.reviews,review],complete=reviews.length===chunks.length;
+  if(complete){
+   const covered=reviews.reduce((sum,r)=>sum+r.analyzedRows,0);if(covered!==reading.rows.length)throw Error("A IA não confirmou a cobertura de todos os títulos. O cliente continua sem conclusão.");
+   const unique=new Map(reviews.flatMap(r=>r.points).map(p=>[aiFingerprint({title:p.title,refs:[...p.entryRefs].sort()}),p]));
+   for(const [key,point] of unique){const sources=reading.rows.filter(r=>point.entryRefs.includes(r.ref)),flows=[...new Set(sources.map(r=>r.flow))];await tx.auditFinding.create({data:{auditId:item.auditId!,source:"AUTOMATIC",flow:flows.length===1?flows[0]:"GENERAL",ruleCode:"AI_BATCH:"+key.slice(0,20),title:point.title,description:point.reason+"\nConferir: "+point.nextCheck,severity:point.severity,evidence:sources.map(r=>({label:r.ref,value:`${r.description} · vencimento ${r.dueDate} · ${r.total.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})}`})) as unknown as Prisma.InputJsonValue}});}
+   const audit=await tx.audit.findUnique({where:{id:item.auditId!},select:{summary:true}});if(!audit)throw new BatchLeaseLost("Auditoria removida.");
+   const summary=audit.summary&&typeof audit.summary==="object"&&!Array.isArray(audit.summary)?audit.summary:{};
+   await tx.audit.update({where:{id:item.auditId!},data:{status:"ANALYZED",summary:{...summary,batch:{id:batch.id,itemId:item.id,testMode:batch.testMode,aiComplete:true,segments:reviews.length,analyzedRows:covered,models:[...new Set(reviews.map(r=>r.model))]},batchAI:{summaries:reviews.map(r=>r.summary),inputTokens:reviews.reduce((s,r)=>s+(r.inputTokens||0),0),outputTokens:reviews.reduce((s,r)=>s+(r.outputTokens||0),0),completedAt:new Date().toISOString()}} as Prisma.InputJsonValue}});
+  }
+  await tx.$executeRaw`UPDATE "AuditBatchItem" SET reviews=${JSON.stringify(reviews)}::jsonb,"segmentsDone"=${reviews.length},status=${complete?"READY_REVIEW":"ANALYZING"},"lastError"=NULL,"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;
+ });
+}
+export async function runAuditBatchWorker(options:{batchId?:string;organizationId?:string;maxMs?:number}={}){
+ const until=Date.now()+Math.min(options.maxMs??235000,235000),leaseId=randomUUID();
+ await prisma.$executeRaw`UPDATE "AuditBatchItem" i SET status='ANALYZING',"nextAttemptAt"=NULL,"updatedAt"=NOW() FROM "AuditBatch" b WHERE b.id=i."batchId" AND b.status='PAUSED_BUDGET' AND i.status='BUDGET_WAIT' AND i."nextAttemptAt"<=NOW()`;
+ await prisma.$executeRaw`UPDATE "AuditBatch" b SET status='QUEUED',"updatedAt"=NOW() WHERE b.id IN (SELECT DISTINCT ON(p."organizationId") p.id FROM "AuditBatch" p WHERE p.status='PAUSED_BUDGET' AND NOT EXISTS(SELECT 1 FROM "AuditBatchItem" i WHERE i."batchId"=p.id AND i.status='BUDGET_WAIT') AND NOT EXISTS(SELECT 1 FROM "AuditBatch" active WHERE active."organizationId"=p."organizationId" AND active.status IN ('QUEUED','RUNNING')) ORDER BY p."organizationId",p."createdAt")`;
+ const [batch]=await prisma.$queryRaw<BatchRow[]>`UPDATE "AuditBatch" SET "leaseId"=${leaseId},"leaseUntil"=NOW()+INTERVAL '5 minutes',status='RUNNING',"updatedAt"=NOW() WHERE id=(SELECT id FROM "AuditBatch" WHERE status IN ('QUEUED','RUNNING') AND ("leaseUntil" IS NULL OR "leaseUntil"<NOW()) AND (${options.batchId||null}::text IS NULL OR id=${options.batchId||null}) AND (${options.organizationId||null}::text IS NULL OR "organizationId"=${options.organizationId||null}) ORDER BY "createdAt" FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`;
+ if(!batch)return {processed:0};
+ let processed=0;
+ try{
+  const member=await prisma.organizationMember.findFirst({where:{organizationId:batch.organizationId,userId:batch.reviewerId},select:{id:true,role:true,isTeamLeader:true,teamMembers:{select:{userId:true}}}}),permissions=member?await getRolePermissions(batch.organizationId,member.role):null;
+  if(!member||!canSuperviseAudit(member.role,member.isTeamLeader)||!permissions?.AUDIT.canView||!permissions.AUDIT.canEdit)throw Error("O gestor responsável não possui mais acesso à Auditoria.");
+  if(!isAuditAdministrator(member.role)){const permitted=new Set((await auditBatchClients({...member,userId:batch.reviewerId,organizationId:batch.organizationId})).map(c=>c.id)),items=await prisma.$queryRaw<Array<{clientId:string}>>`SELECT "clientId" FROM "AuditBatchItem" WHERE "batchId"=${batch.id}`;if(items.some(i=>!permitted.has(i.clientId)))throw Error("A carteira do gestor mudou. O administrador deve revisar o acesso antes da retomada.");}
+  while(until-Date.now()>95000){
+   const [item]=await prisma.$queryRaw<BatchItemRow[]>`SELECT * FROM "AuditBatchItem" WHERE "batchId"=${batch.id} AND status IN ('QUEUED','READING','ANALYZING') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt"<=NOW()) ORDER BY CASE WHEN phase='AI' THEN 0 ELSE 1 END,"createdAt" LIMIT 1`;
+   if(!item)break;if(item.phase==="READ"&&until-Date.now()<215000)break;
+   await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${item.phase==="READ"?"READING":"ANALYZING"},attempts=attempts+1,"updatedAt"=NOW() WHERE id=${item.id}`;});
+   try{if(item.phase==="READ")await readItem(batch,item,Math.min(until-5000,Date.now()+210000));else await analyzeItem(batch,item);processed++;}
+   catch(error){if(error instanceof BatchLeaseLost)throw error;const message=error instanceof Error?error.message:"Não foi possível concluir este cliente.",budget=item.phase==="AI"&&budgetFailure(message),retryAt=budget?aiDayRange(aiDay()).end:null;await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${budget?"BUDGET_WAIT":"FAILED"},"nextAttemptAt"=${retryAt},"lastError"=${message.slice(0,900)},"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;});if(budget)break;}
+  }
+  await refreshBatchState(batch);return {processed};
+ }catch(error){
+  if(!(error instanceof BatchLeaseLost))await prisma.$executeRaw`UPDATE "AuditBatch" SET status='PARTIAL',"lastError"=${error instanceof Error?error.message.slice(0,500):"Falha no processamento do lote."},"leaseId"=NULL,"leaseUntil"=NULL,"updatedAt"=NOW() WHERE id=${batch.id} AND "leaseId"=${leaseId} AND status='RUNNING'`;
+  return {processed,error:true};
+ }finally{await prisma.$executeRaw`UPDATE "AuditBatch" SET "leaseId"=NULL,"leaseUntil"=NULL WHERE id=${batch.id} AND "leaseId"=${leaseId}`;}
+}

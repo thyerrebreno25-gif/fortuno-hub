@@ -1,4 +1,5 @@
 import {auditProgramming} from "@/modules/audit/server/programming";
+import {auditGeneration,guardAuditGeneration} from "@/modules/audit/server/epoch";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -35,6 +36,7 @@ export async function POST(request: Request) {
   const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   if(periodEnd>today)return NextResponse.json({error:"Use um período já iniciado, sem datas futuras."},{status:400});
   const deadline=Date.now()+240000;
+  const generation=await auditGeneration(member.organizationId);
   if (daysBetween(periodStart, periodEnd) > 366) {
     return NextResponse.json({ error: "A validação pode abranger no máximo 12 meses por execução." }, { status: 400 });
   }
@@ -102,7 +104,7 @@ export async function POST(request: Request) {
       ],
     } satisfies Prisma.InputJsonValue;
 
-    const audit = await prisma.audit.create({
+    const audit = await prisma.$transaction(async tx=>{await guardAuditGeneration(tx,member.organizationId,generation);return tx.audit.create({
       data: {
         organizationId: member.organizationId,
         clientId: client.id,
@@ -158,6 +160,7 @@ export async function POST(request: Request) {
       },
     });
 
+    });
     return NextResponse.json({
       audit,
       analysis: {

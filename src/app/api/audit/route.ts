@@ -1,4 +1,5 @@
 import {auditProgramming} from "@/modules/audit/server/programming";
+import {auditGeneration,guardAuditGeneration} from "@/modules/audit/server/epoch";
 import { NextResponse } from "next/server";
 import type { AuditFileType, AuditFindingSeverity, Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -99,6 +100,7 @@ export async function POST(request: Request) {
   const member = await getAuditMember();
   if (!member) return NextResponse.json({ error: "Sessão inválida." }, { status: 401 });
   if (!canSuperviseAudit(member.role, member.isTeamLeader)) return NextResponse.json({ error: "Apenas líderes podem criar auditorias." }, { status: 403 });
+  const generation=await auditGeneration(member.organizationId);
 
   const body = await request.json();
   const clientId = String(body.clientId || "");
@@ -130,7 +132,7 @@ export async function POST(request: Request) {
   const compared=Array.isArray(months)?[...new Set(months.filter((month):month is string=>typeof month==="string"&&/^\d{4}-(0[1-9]|1[0-2])$/.test(month)))].sort():[];
   const consecutive=compared.length>=3&&compared.every((month,index)=>!index||Number(month.slice(0,4))*12+Number(month.slice(5,7))===Number(compared[index-1].slice(0,4))*12+Number(compared[index-1].slice(5,7))+1);
   if(!consecutive)return NextResponse.json({error:"A comparação por relatórios exige lançamentos de pelo menos três meses consecutivos. Amplie o extrato ou use a validação automática pelo Conta Azul."},{status:400});
-  const audit = await prisma.audit.create({
+  const audit = await prisma.$transaction(async tx=>{await guardAuditGeneration(tx,member.organizationId,generation);return tx.audit.create({
     data: {
       organizationId: member.organizationId,
       clientId,
@@ -198,6 +200,7 @@ export async function POST(request: Request) {
       checklist: { create: DEFAULT_AUDIT_CHECKLIST.map((item, index) => ({ category: item.category, title: item.title, description: item.description, mandatory: true, position: index + 1 })) },
     },
     include: { client: true, findings: true, files: true, checklist: true },
+  });
   });
   return NextResponse.json({ audit }, { status: 201 });
 }
