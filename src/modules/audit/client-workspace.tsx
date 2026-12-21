@@ -321,12 +321,15 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
    const controller=new AbortController();let timer:ReturnType<typeof setTimeout>;
    const poll=async()=>{try{
     const response=await fetch(`/api/audit/jobs?id=${encodeURIComponent(job.id)}`,{cache:"no-store",signal:controller.signal});const payload=await response.json();if(!response.ok)throw Error(payload.error||"Não foi possível acompanhar a análise.");
-    if(controller.signal.aborted)return;setJob(payload.job);setJobError("");
+    if(controller.signal.aborted)return;setJobError("");
     const item=payload.job?.items?.[0];
     if(item?.auditId&&item.status==="READY_REVIEW"){
      const result=await fetch(`/api/audit/${encodeURIComponent(item.auditId)}`,{cache:"no-store",signal:controller.signal}),body=await result.json();if(!result.ok)throw Error(body.error);if(controller.signal.aborted)return;
      setSavedAudit(body.audit);setOpenedAuditId(item.auditId);setAnalysis(null);setAutomaticAnalysis(null);setWorkspaceTab("result");onAuditChange?.(item.auditId);window.history.replaceState(null,"",`?audit=${encodeURIComponent(item.auditId)}`);
     }
+    // Changing a terminal job status cleans up this effect. Load its result first,
+    // otherwise cleanup aborts the detail request and leaves the previous audit visible.
+    setJob(payload.job);
     if(["QUEUED","RUNNING"].includes(payload.job?.status))timer=setTimeout(poll,5000);
    }catch(error){if(!controller.signal.aborted){setJobError(error instanceof Error?error.message:"Falha ao acompanhar a análise.");timer=setTimeout(poll,10000);}}};
    timer=setTimeout(poll,1500);return()=>{controller.abort();clearTimeout(timer);};
