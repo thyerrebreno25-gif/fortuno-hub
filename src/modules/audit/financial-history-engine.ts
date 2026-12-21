@@ -5,6 +5,7 @@ import type {
 } from "./types";
 
 export type ContaAzulAuditEntry = {
+  accountId?:string|null;accountName?:string|null;accountType?:string;accountProvided?:boolean;installment?:string|null;categoryAllocations?:Array<{name:string;amount:number}>;
   id: string;
   flow: Exclude<AuditFinancialFlow, "GENERAL">;
   description: string;

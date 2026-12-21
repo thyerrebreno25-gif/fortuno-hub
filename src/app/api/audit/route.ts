@@ -1,3 +1,9 @@
+import {analyzeDirectorStandard} from "@/modules/audit/director-engine";
+import {directorFacts} from "@/modules/audit/director-facts";
+import {documentAuditReading,queueDocumentAudit} from "@/modules/audit/server/document-reading";
+import {requireBatchPermission,auditBatchClients} from "@/modules/audit/server/batch-access";
+import {runAuditBatchWorker} from "@/modules/audit/server/batch-worker";
+import {after} from "next/server";
 import {auditProgramming} from "@/modules/audit/server/programming";
 import {auditGeneration,guardAuditGeneration} from "@/modules/audit/server/epoch";
 import { NextResponse } from "next/server";
@@ -100,12 +106,13 @@ export async function POST(request: Request) {
   const member = await getAuditMember();
   if (!member) return NextResponse.json({ error: "Sessão inválida." }, { status: 401 });
   if (!canSuperviseAudit(member.role, member.isTeamLeader)) return NextResponse.json({ error: "Apenas líderes podem criar auditorias." }, { status: 403 });
+  try{await requireBatchPermission(member,"create");}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Sem acesso."},{status:403});}
   const generation=await auditGeneration(member.organizationId);
 
   const body = await request.json();
   const clientId = String(body.clientId || "");
-  const client = await prisma.client.findFirst({ where: { id: clientId, organizationId: member.organizationId, active: true }, select: { id: true } });
-  if (!client) return NextResponse.json({ error: "Cliente inválido." }, { status: 400 });
+  const client = await prisma.client.findFirst({ where: { id: clientId, organizationId: member.organizationId, active: true }, select: { id: true,name:true } });
+  if (!client||!(await auditBatchClients(member)).some(c=>c.id===clientId)) return NextResponse.json({ error: "Cliente inválido." }, { status: 400 });
   let programming;
   try{programming=await auditProgramming(member.organizationId,clientId,body.activityId);}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Programação inválida."},{status:400});}
   const findings: AuditFindingInput[] = Array.isArray(body.findings) ? body.findings : [];
@@ -132,7 +139,10 @@ export async function POST(request: Request) {
   const compared=Array.isArray(months)?[...new Set(months.filter((month):month is string=>typeof month==="string"&&/^\d{4}-(0[1-9]|1[0-2])$/.test(month)))].sort():[];
   const consecutive=compared.length>=3&&compared.every((month,index)=>!index||Number(month.slice(0,4))*12+Number(month.slice(5,7))===Number(compared[index-1].slice(0,4))*12+Number(compared[index-1].slice(5,7))+1);
   if(!consecutive)return NextResponse.json({error:"A comparação por relatórios exige lançamentos de pelo menos três meses consecutivos. Amplie o extrato ou use a validação automática pelo Conta Azul."},{status:400});
-  const audit = await prisma.$transaction(async tx=>{await guardAuditGeneration(tx,member.organizationId,generation);return tx.audit.create({
+  let reading;try{reading=documentAuditReading(clientId,String(body.periodStart||""),String(body.periodEnd||""),{movements:body.movements,dre:body.dre});}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Base do PDF inválida."},{status:400});}
+  const director=analyzeDirectorStandard({rows:directorFacts(reading),start:reading.start,end:reading.end,historyStart:reading.start,clientName:client.name,source:"PDF_REPORTS"});
+  findings.push(...director.findings);reading.analysisContext={...reading.analysisContext as object,director:{version:director.version,coverage:director.coverage,context:director.context},directorCandidates:director.findings};
+  const audit = await prisma.$transaction(async tx=>{await guardAuditGeneration(tx,member.organizationId,generation);const created=await tx.audit.create({
     data: {
       organizationId: member.organizationId,
       clientId,
@@ -144,7 +154,7 @@ export async function POST(request: Request) {
       healthScore: Number(body.healthScore ?? 100),
       totalChecks: Number(body.totalChecks ?? 0),
       passedChecks: Number(body.passedChecks ?? 0),
-      summary: {source:"PDF_REPORTS",...(programming?{programming}:{}),metrics:body.metrics??{},limitations:["Os relatórios PDF não confirmam o saldo de cada conta transitória nem a data de baixa de cada título. Essas conferências exigem a API ou revisão manual do gestor."]},
+      summary: {directorAudit:{version:director.version,coverage:director.coverage,context:director.context} as unknown as Prisma.InputJsonValue,source:"PDF_REPORTS",...(programming?{programming}:{}),metrics:body.metrics??{},limitations:["Os relatórios PDF não confirmam o saldo de cada conta transitória nem a data de baixa de cada título. Essas conferências exigem a API ou revisão manual do gestor."]},
       files: { create: files.map((file) => ({
         type: file.type,
         name: file.name,
@@ -201,6 +211,9 @@ export async function POST(request: Request) {
     },
     include: { client: true, findings: true, files: true, checklist: true },
   });
+  const jobId=await queueDocumentAudit(tx,member,created,reading);
+  return {...created,status:"DRAFT",jobId};
   });
-  return NextResponse.json({ audit }, { status: 201 });
+  after(async()=>{await runAuditBatchWorker({batchId:audit.jobId,organizationId:member.organizationId});});
+  return NextResponse.json({ audit,job:{id:audit.jobId,status:"QUEUED",mode:"SINGLE"} }, { status: 201 });
 }

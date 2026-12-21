@@ -1,4 +1,5 @@
 "use client";
+import {AuditResultOverview,AuditDirectorCoverage,type AuditOverviewSummary} from "./result-overview";
 import {ImportFileDropzone} from "@/components/files/import-file-dropzone";
 import {AuditReadingSummary,AuditWorkflowAside,AuditHistoryPanel,AuditBasePanel} from "./workspace-panels";
 import styles from "./portfolio.module.css";
@@ -114,7 +115,7 @@ type SavedAudit = {
   periodStart?: string | null;
   periodEnd?: string | null;
   createdAt: string;
-  summary?: {source?:string;history?:{start:string;end:string};limitations?:string[];metrics?:AutomaticAnalysis["metrics"]};
+  summary?: AuditOverviewSummary & {source?:string;history?:{start:string;end:string};limitations?:string[];metrics?:AutomaticAnalysis["metrics"]};
   client: {
     id: string;
     name: string;
@@ -303,7 +304,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
   const [assignment, setAssignment] = useState<AssignmentState | null>(null);
   const [actionModal, setActionModal] = useState<ActionModalState | null>(null);
   const [checklistReview, setChecklistReview] = useState<ChecklistReviewState | null>(null);
-  const [historyMonths,setHistoryMonths]=useState<number|string>(3);
+  const [historyMonths,setHistoryMonths]=useState<number|string>(6);
   const [variationPercent,setVariationPercent]=useState<number|string>(25);
   const [finalizeOpened,setFinalizeOpened]=useState(false);
   const [finalNote,setFinalNote]=useState("");
@@ -311,6 +312,32 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
   const [completionReport,setCompletionReport]=useState<AuditCompletionReport|null>(null);
   const [findingTypeFilter, setFindingTypeFilter] = useState("ALL");
   const [pilotBusy,setPilotBusy]=useState(false);
+  const [workspaceTab,setWorkspaceTab]=useState<string|null>("result");
+  const [job,setJob]=useState<{id:string;status:string;mode:string;items?:Array<{auditId:string|null;status:string;recordCount:number;segmentCount:number;segmentsDone:number;lastError:string|null;readAt:string|null}>}|null>(null);
+  const [jobError,setJobError]=useState("");
+  const jobActive=!!job&&["QUEUED","RUNNING"].includes(job.status);
+  useEffect(()=>{
+   if(!job?.id||!["QUEUED","RUNNING"].includes(job.status))return;
+   const controller=new AbortController();let timer:ReturnType<typeof setTimeout>;
+   const poll=async()=>{try{
+    const response=await fetch(`/api/audit/jobs?id=${encodeURIComponent(job.id)}`,{cache:"no-store",signal:controller.signal});const payload=await response.json();if(!response.ok)throw Error(payload.error||"Não foi possível acompanhar a análise.");
+    if(controller.signal.aborted)return;setJob(payload.job);setJobError("");
+    const item=payload.job?.items?.[0];
+    if(item?.auditId&&item.status==="READY_REVIEW"){
+     const result=await fetch(`/api/audit/${encodeURIComponent(item.auditId)}`,{cache:"no-store",signal:controller.signal}),body=await result.json();if(!result.ok)throw Error(body.error);if(controller.signal.aborted)return;
+     setSavedAudit(body.audit);setOpenedAuditId(item.auditId);setAnalysis(null);setAutomaticAnalysis(null);setWorkspaceTab("result");onAuditChange?.(item.auditId);window.history.replaceState(null,"",`?audit=${encodeURIComponent(item.auditId)}`);
+    }
+    if(["QUEUED","RUNNING"].includes(payload.job?.status))timer=setTimeout(poll,5000);
+   }catch(error){if(!controller.signal.aborted){setJobError(error instanceof Error?error.message:"Falha ao acompanhar a análise.");timer=setTimeout(poll,10000);}}};
+   timer=setTimeout(poll,1500);return()=>{controller.abort();clearTimeout(timer);};
+  },[job?.id,job?.status,onAuditChange]);
+  useEffect(()=>{
+   if(!clientId||!bootstrap?.currentUser.canSupervise)return;const controller=new AbortController();
+   void fetch(`/api/audit/jobs?clientId=${encodeURIComponent(clientId)}`,{cache:"no-store",signal:controller.signal}).then(r=>r.ok?r.json():null).then(payload=>{if(!controller.signal.aborted&&payload?.job&&["QUEUED","RUNNING","PAUSED_BUDGET","PARTIAL"].includes(payload.job.status))setJob(payload.job);}).catch(()=>undefined);
+   return()=>controller.abort();
+  },[clientId,bootstrap?.currentUser.canSupervise]);
+  async function resumeJob(){if(!job)return;const response=await fetch(`/api/audit/batches/${job.id}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"RETRY"})});const payload=await response.json();if(!response.ok){setJobError(payload.error||"Não foi possível retomar.");return;}setJob({...job,status:"QUEUED"});}
+
   useEffect(()=>{onBusyChange?.(loading||automaticLoading||reportBusy||pilotBusy);return()=>onBusyChange?.(false);},[loading,automaticLoading,reportBusy,pilotBusy,onBusyChange]);
 
   const isSupervisor = Boolean(bootstrap?.currentUser.canSupervise);
@@ -396,6 +423,8 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
           clientId,
           activityId:clientId===initialClientId?activityId:undefined,
           findings: result.findings,
+          movements,
+          dre:dreAnalysis?{rows:dreAnalysis.rows,months:dreAnalysis.months,company:dreAnalysis.company}:null,
           healthScore: result.healthScore,
           totalChecks: result.totalChecks,
           passedChecks: result.passedChecks,
@@ -434,12 +463,13 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
         );
       }
 
+      setJob(payload.job);setWorkspaceTab("result");
       setSavedAudit(payload.audit);
       setOpenedAuditId(payload.audit.id);onAuditChange?.(payload.audit.id);
 
       notifications.show({
         color: "green",
-        title: "Auditoria concluída",
+        title: "Base recebida; IA em processamento",
         message:
           `${result.movements.length} lançamentos e `
           + `${result.metrics.dreCategoryCount ?? 0} linhas da DRE analisados. `
@@ -458,42 +488,15 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
     }
   }
 
-  async function runContaAzulAnalysis() {
+  async function runContaAzulAnalysis(synchronize=false) {
     if (!clientId || !periodStart || !periodEnd) return;
-    setAutomaticLoading(true);
-    setFindingTypeFilter("ALL");
-    setAnalysis(null);
-    setAutomaticAnalysis(null);
-
+    setAutomaticLoading(true);setJobError("");
     try {
-      const response = await fetch("/api/audit/conta-azul", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clientId, periodStart, periodEnd, historyMonths,variationPercent,activityId:clientId===initialClientId?activityId:undefined }),
-      });
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.error || "Não foi possível executar a validação automática.");
-      }
-      setSavedAudit(payload.audit);
-      setOpenedAuditId(payload.audit.id);onAuditChange?.(payload.audit.id);
-      window.history.replaceState(null,"",`?audit=${encodeURIComponent(payload.audit.id)}`);
-      setAutomaticAnalysis(payload.analysis);
-      notifications.show({
-        color: payload.audit.findings.length ? "blue" : "green",
-        title: "Validação automática concluída",
-        message: `${payload.analysis.metrics.historyItems} título(s) formaram o histórico e ${payload.audit.findings.length} apontamento(s) foram identificados.`,
-      });
-      await load(payload.audit.id);
-    } catch (error) {
-      notifications.show({
-        color: "red",
-        title: "Auditoria do Conta Azul",
-        message: error instanceof Error ? error.message : "Erro inesperado.",
-      });
-    } finally {
-      setAutomaticLoading(false);
-    }
+      const response=await fetch("/api/audit/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clientId,periodStart,periodEnd,historyMonths,variationPercent,synchronize,requestKey:crypto.randomUUID(),activityId:clientId===initialClientId?activityId:undefined})});
+      const payload=await response.json();if(!response.ok)throw Error(payload.error||"Não foi possível iniciar.");
+      setJob(payload.job);setWorkspaceTab("result");
+      notifications.show({color:"blue",title:synchronize?"Sincronização iniciada":"Auditoria com IA iniciada",message:synchronize?"A coleta continuará em segundo plano. Você pode acompanhar o andamento aqui.":"A IA analisará todos os segmentos da base antes da revisão do gestor."});
+    }catch(error){notifications.show({color:"red",title:"Auditoria",message:error instanceof Error?error.message:"Falha ao iniciar."});}finally{setAutomaticLoading(false);}
   }
 
   async function loadCompletionReport(){
@@ -889,6 +892,8 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
         </Group>
       </Group>
 
+      {isSupervisor&&<Group justify="space-between"><Text size="xs" c="dimmed">Preparação automática semanal · mês anterior e seis meses de histórico. Bases com mais de 5 minutos são relidas ao auditar.</Text><Button variant="light" leftSection={<IconRefresh size={16}/>} disabled={!clientId||jobActive||pilotBusy||loading} loading={automaticLoading} onClick={()=>void runContaAzulAnalysis(true)}>Sincronizar agora</Button></Group>}
+      {job&&<Alert color={job.status==="PARTIAL"||job.status==="PAUSED_BUDGET"?"orange":"blue"} title={job.mode==="WARM"?"Sincronização dos dados":"Análise da auditoria com IA"}><Stack gap="xs"><Text size="sm">{job.status==="QUEUED"?"Na fila de processamento.":job.status==="RUNNING"?"Lendo e conferindo a base. O processamento continua em segundo plano.":job.status==="PAUSED_BUDGET"?"A IA aguarda a liberação da cota. A auditoria permanece pendente; não foi concluída sem IA.":job.status==="PARTIAL"?"A leitura ou a análise encontrou uma falha. Confira o motivo e tente retomar.":job.status==="CANCELLED"?"Processamento cancelado.":job.mode==="WARM"?"Sincronização concluída. A base está preparada para iniciar a auditoria com IA.":"Parecer da IA concluído. Revise os apontamentos e o checklist."}</Text>{job.items?.map((item,index)=><Text key={index} size="xs">{item.recordCount} registros · {item.segmentsDone}/{item.segmentCount} segmentos da IA{item.readAt?` · leitura em ${new Date(item.readAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}`:""}{item.lastError?` · ${item.lastError}`:""}</Text>)}{jobError&&<Text size="xs" c="red">{jobError}</Text>}{["PARTIAL","PAUSED_BUDGET"].includes(job.status)&&<Button size="xs" variant="light" onClick={()=>void resumeJob()}>Retomar processamento</Button>}</Stack></Alert>}
       <details className={styles.setup} open={!currentAudit}><summary>{currentAudit?"Nova leitura e critérios da análise":"Iniciar a leitura dos dados"}</summary><div className={styles.setupContent}>
       <Paper withBorder radius="lg" p="lg">
         <Group justify="space-between" align="flex-start" mb="md">
@@ -921,7 +926,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
             required
             data={bootstrap.clients.map((client) => ({ value: client.id, label: client.name }))}
             value={clientId}
-            onChange={setClientId}
+            onChange={value=>{setClientId(value);setJob(null);}}
           />
           <TextInput
             type="date"
@@ -940,17 +945,17 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
           <Button
             mt={25}
             loading={automaticLoading}
-            disabled={!clientId || !periodStart || !periodEnd || automaticLoading || pilotBusy}
+            disabled={!clientId || !periodStart || !periodEnd || automaticLoading || pilotBusy || jobActive}
             leftSection={<IconFileAnalytics size={18} />}
-            onClick={runContaAzulAnalysis}
+            onClick={()=>void runContaAzulAnalysis()}
           >
-            Iniciar validação
+            Auditar com IA
           </Button>
         </SimpleGrid>
 
         <div style={{marginTop:12}}><FilterPanel title="Critérios da comparação">
           <SimpleGrid cols={{base:1,sm:2}}><NumberInput label="Meses anteriores para comparação" value={historyMonths} onChange={setHistoryMonths} min={3} max={12} allowDecimal={false}/><NumberInput label="Variação mínima de valor (%)" value={variationPercent} onChange={setVariationPercent} min={1} max={100}/></SimpleGrid>
-          <Text size="sm" c="dimmed" mt="sm">Serviços mensais: competência no mês anterior ao pagamento (ou vencimento, quando a data não estiver disponível). Compras e pagamentos avulsos: dia do pagamento. Variações exigem também diferença mínima de R$ 100. Saldo zero somente para contas transitórias; saldo indisponível exige conferência manual.</Text>
+          <Text size="sm" c="dimmed" mt="sm">Serviços mensais: competência no mês anterior ao pagamento (ou vencimento, quando a data não estiver disponível). Compras e pagamentos avulsos: dia do pagamento. Variações exigem também diferença mínima de R$ 100. Saldo zero para adquirentes, cartões de crédito e contas transitórias; saldo indisponível exige conferência manual.</Text>
         <Alert color="blue" mt="md" icon={<IconShieldCheck size={18} />}>
           PIX, transferências, tarifas, estornos e descrições genéricas continuam
           na conferência de títulos abertos ou vencidos, mas não criam padrão de
@@ -1035,7 +1040,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
 
           <Button
             mt={25}
-            disabled={!clientId || !file || pilotBusy}
+            disabled={!clientId || !file || pilotBusy || jobActive}
             loading={loading}
             onClick={runAnalysis}
             leftSection={<IconFileAnalytics size={18} />}
@@ -1056,156 +1061,10 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
       </Paper>
 
       </div></details>
-      {analysis && (
-        <>
-          <SimpleGrid cols={{ base: 2, md: 4 }}>
-            <Metric
-              title="Saúde"
-              value={`${analysis.healthScore}%`}
-              color={
-                analysis.healthScore >= 80
-                  ? "green"
-                  : analysis.healthScore >= 60
-                    ? "orange"
-                    : "red"
-              }
-            />
-            <Metric
-              title="Críticos"
-              value={analysis.metrics.critical}
-              color="red"
-            />
-            <Metric
-              title="Atenções"
-              value={analysis.metrics.warnings}
-              color="orange"
-            />
-            <Metric
-              title="Reports"
-              value={analysis.findings.length}
-              color="blue"
-            />
-          </SimpleGrid>
-
-          <Paper withBorder radius="lg" p="lg">
-            <Group justify="space-between" align="flex-start" mb="md">
-              <div>
-                <Text fw={700}>Entradas e saídas analisadas</Text>
-                <Text size="xs" c="dimmed">
-                  Separação pelo sinal do valor identificado no extrato.
-                </Text>
-              </div>
-              <Badge variant="light" color="gray">
-                {analysis.metrics.sourceTransactionCount} no arquivo
-              </Badge>
-            </Group>
-
-            <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }}>
-              <Card withBorder radius="md" p="md">
-                <Text size="xs" fw={700} c="dimmed" tt="uppercase">
-                  Entradas
-                </Text>
-                <Text fz={24} fw={800} c="green">
-                  {analysis.metrics.entryCount}
-                </Text>
-                <Text size="sm" c="dimmed">
-                  {formatMoney(analysis.metrics.entryTotal)}
-                </Text>
-              </Card>
-
-              <Card withBorder radius="md" p="md">
-                <Text size="xs" fw={700} c="dimmed" tt="uppercase">
-                  Saídas
-                </Text>
-                <Text fz={24} fw={800} c="red">
-                  {analysis.metrics.exitCount}
-                </Text>
-                <Text size="sm" c="dimmed">
-                  {formatMoney(analysis.metrics.exitTotal)}
-                </Text>
-              </Card>
-
-              <Card withBorder radius="md" p="md">
-                <Text size="xs" fw={700} c="dimmed" tt="uppercase">
-                  Movimentos prioritários
-                </Text>
-                <Text fz={24} fw={800} c="blue">
-                  {analysis.metrics.priorityTransactionCount}
-                </Text>
-                <Text size="sm" c="dimmed">
-                  Impostos, folha e pró-labore
-                </Text>
-              </Card>
-
-              <Card withBorder radius="md" p="md">
-                <Text size="xs" fw={700} c="dimmed" tt="uppercase">
-                  Desconsiderados
-                </Text>
-                <Text fz={24} fw={800} c="gray">
-                  {analysis.metrics.compensatedTransactionCount
-                    + analysis.metrics.genericIgnoredTransactionCount}
-                </Text>
-                <Text size="sm" c="dimmed">
-                  {analysis.metrics.compensatedPairCount} par(es) e{" "}
-                  {analysis.metrics.genericIgnoredTransactionCount} genérico(s)
-                </Text>
-              </Card>
-            </SimpleGrid>
-
-            {analysis.metrics.sourcesAnalyzed?.includes("DRE") && (
-              <Alert color="green" icon={<IconCheck size={16} />} mt="md">
-                DRE analisada em {analysis.metrics.dreMonths?.length ?? 0}
-                {" "}competência(s), com {analysis.metrics.dreRecurringGroupsChecked ?? 0}
-                {" "}grupo(s) recorrente(s) reconhecido(s) e {analysis.metrics.dreCategoryCount ?? 0}
-                {" "}linha(s) lida(s).
-              </Alert>
-            )}
-
-            {(analysis.metrics.compensatedPairCount > 0
-              || analysis.metrics.genericIgnoredTransactionCount > 0) && (
-              <Alert color="blue" icon={<IconCheck size={16} />} mt="md">
-                Pares de entrada e saída do mesmo dia e valor, PIX sem
-                identificação, recebimentos genéricos e transferências entre
-                contas não geraram reports. Lançamentos prioritários e itens
-                identificados permaneceram na análise.
-              </Alert>
-            )}
-          </Paper>
-
-          <Paper withBorder radius="lg" p="lg">
-            <Group justify="space-between" mb="xs">
-              <Text fw={700}>Saúde da auditoria</Text>
-              <Text fw={800}>{analysis.healthScore}%</Text>
-            </Group>
-
-            <Progress
-              value={analysis.healthScore}
-              color={
-                analysis.healthScore >= 80
-                  ? "green"
-                  : analysis.healthScore >= 60
-                    ? "orange"
-                    : "red"
-              }
-              size="lg"
-              radius="xl"
-            />
-
-            <Text size="xs" c="dimmed" mt="xs">
-              {analysis.passedChecks} de {analysis.totalChecks} verificações
-              automáticas sem apontamentos.
-            </Text>
-          </Paper>
-        </>
-      )}
-
-      {currentAudit&&<AuditReadingSummary findings={currentAudit.findings}/>}
-      {currentAudit&&currentAudit.summary?.source==="CONTA_AZUL_API"&&<AuditPilotPanel auditId={currentAudit.id} clientId={currentAudit.client.id} role={bootstrap.currentUser.role} completed={currentAudit.status==="COMPLETED"} onBusyChange={setPilotBusy}/>}
-      {currentAudit && <AuditReviewSummary client={currentAudit.client.name} from={currentAudit.periodStart} to={currentAudit.periodEnd} status={currentAudit.status} checklist={currentAudit.checklist||[]} findings={currentAudit.findings} busy={reportBusy||pilotBusy} onFinish={()=>{if(currentAudit.status==="COMPLETED")void loadCompletionReport();else{setFinalNote("");setFinalizeOpened(true);}}}/>}
       <Modal opened={finalizeOpened} onClose={()=>setFinalizeOpened(false)} title="Finalizar auditoria" centered><Stack><Text size="sm">O relatório registrará as correções, validações, justificativas e o checklist. Após finalizar, esses registros ficam fechados para edição.</Text><Textarea label="Observações finais do gestor" value={finalNote} onChange={event=>setFinalNote(event.currentTarget.value)} autosize minRows={3} maxLength={10000}/><Button loading={reportBusy} onClick={()=>void finishAudit()}>Finalizar e gerar relatório</Button></Stack></Modal>
       <Modal opened={!!completionReport} onClose={()=>setCompletionReport(null)} title="Relatório final da auditoria" size="xl"><Stack>{completionReport&&<><Group justify="space-between"><div><Text fw={700}>{completionReport.client}</Text><Text size="sm">{completionReport.periodStart} a {completionReport.periodEnd}</Text></div><Button onClick={()=>void downloadReport()}>Baixar PDF</Button></Group><Text size="sm">Finalizado por {completionReport.completedBy} · {new Date(completionReport.completedAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</Text><Text style={{whiteSpace:"pre-wrap"}}>{completionReport.note||"Sem observações finais."}</Text><Text size="sm" c="dimmed">{completionReport.criteria}</Text>{completionReport.limitations.map((line,index)=><Text key={index} size="xs" c="dimmed">{line}</Text>)}{["VALIDATED","DISMISSED"].map(status=><Stack key={status} gap="xs"><Title order={4}>{status==="VALIDATED"?"Ajustes validados":"Pontos descartados / justificados"}</Title>{completionReport.findings.filter(finding=>finding.status===status).map((finding,index)=><Paper key={index} withBorder p="sm"><Text fw={700}>{finding.title}</Text><Text size="sm">Responsável: {finding.operator}</Text><Text size="sm">{finding.description}</Text>{finding.history.filter(item=>item.note).map((item,i)=><Text key={i} size="sm" style={{whiteSpace:"pre-wrap"}}>{item.actor}: {item.note}</Text>)}</Paper>)}</Stack>)}<Title order={4}>Checklist revisado</Title>{completionReport.checklist.map((item,index)=><Text key={index} size="sm">{item.title} · {checklistStatusLabel(item.status)} · {item.reviewedBy}{item.note?` — ${item.note}`:""}</Text>)}</>}</Stack></Modal>
       {currentAudit && (
-        <Tabs defaultValue="findings" keepMounted={false}><Tabs.List><Tabs.Tab value="findings">Apontamentos</Tabs.Tab><Tabs.Tab value="checklist">Checklist</Tabs.Tab><Tabs.Tab value="base">Base e documentos</Tabs.Tab><Tabs.Tab value="history">Histórico</Tabs.Tab></Tabs.List><Tabs.Panel value="findings" pt="md"><div className={styles.reviewLayout}>
+        <Tabs value={workspaceTab} onChange={setWorkspaceTab} keepMounted={false}><Tabs.List><Tabs.Tab value="result">Resultado e saldos</Tabs.Tab><Tabs.Tab value="findings">Apontamentos</Tabs.Tab><Tabs.Tab value="checklist">Checklist</Tabs.Tab><Tabs.Tab value="base">Base e documentos</Tabs.Tab><Tabs.Tab value="history">Histórico</Tabs.Tab></Tabs.List><Tabs.Panel value="result" pt="md"><AuditResultOverview client={currentAudit.client.name} from={currentAudit.periodStart} to={currentAudit.periodEnd} status={currentAudit.status} summary={currentAudit.summary} findings={currentAudit.findings} onReview={()=>setWorkspaceTab("findings")}/></Tabs.Panel><Tabs.Panel value="findings" pt="md"><div className={styles.reviewLayout}>
 
           <Paper withBorder radius="lg" p="lg">
             <Group justify="space-between" align="flex-end" mb="md">
@@ -1390,7 +1249,150 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
             </Stack>
           </Paper>
           <AuditWorkflowAside findings={currentAudit.findings}/>
-        </div></Tabs.Panel><Tabs.Panel value="checklist" pt="md"><AuditChecklistPanel key={currentAudit.id} items={currentAudit.checklist||[]} findings={currentAudit.findings} completed={currentAudit.status==="COMPLETED"} source={currentAudit.summary?.source} hasDre={Boolean(currentAudit.files?.some(file=>file.type==="DRE"))} onReview={item=>openChecklistReview(item,currentAudit)}/></Tabs.Panel><Tabs.Panel value="base" pt="md"><AuditBasePanel audit={currentAudit} movements={analysis?.movements}/></Tabs.Panel><Tabs.Panel value="history" pt="md"><AuditHistoryPanel findings={currentAudit.findings}/></Tabs.Panel></Tabs>
+        </div></Tabs.Panel><Tabs.Panel value="checklist" pt="md"><Stack><AuditReviewSummary client={currentAudit.client.name} from={currentAudit.periodStart} to={currentAudit.periodEnd} status={currentAudit.status} checklist={currentAudit.checklist||[]} findings={currentAudit.findings} busy={reportBusy||pilotBusy||currentAudit.summary?.batch?.aiComplete===false} onFinish={()=>{if(currentAudit.status==="COMPLETED")void loadCompletionReport();else{setFinalNote("");setFinalizeOpened(true);}}}/><AuditChecklistPanel key={currentAudit.id} items={currentAudit.checklist||[]} findings={currentAudit.findings} completed={currentAudit.status==="COMPLETED"} source={currentAudit.summary?.source} hasDre={Boolean(currentAudit.files?.some(file=>file.type==="DRE"))} onReview={item=>openChecklistReview(item,currentAudit)}/></Stack></Tabs.Panel><Tabs.Panel value="base" pt="md"><Stack><AuditDirectorCoverage coverage={currentAudit.summary?.directorAudit}/>      {analysis && (
+        <>
+          <SimpleGrid cols={{ base: 2, md: 4 }}>
+            <Metric
+              title="Saúde"
+              value={`${analysis.healthScore}%`}
+              color={
+                analysis.healthScore >= 80
+                  ? "green"
+                  : analysis.healthScore >= 60
+                    ? "orange"
+                    : "red"
+              }
+            />
+            <Metric
+              title="Críticos"
+              value={analysis.metrics.critical}
+              color="red"
+            />
+            <Metric
+              title="Atenções"
+              value={analysis.metrics.warnings}
+              color="orange"
+            />
+            <Metric
+              title="Reports"
+              value={analysis.findings.length}
+              color="blue"
+            />
+          </SimpleGrid>
+
+          <Paper withBorder radius="lg" p="lg">
+            <Group justify="space-between" align="flex-start" mb="md">
+              <div>
+                <Text fw={700}>Entradas e saídas analisadas</Text>
+                <Text size="xs" c="dimmed">
+                  Separação pelo sinal do valor identificado no extrato.
+                </Text>
+              </div>
+              <Badge variant="light" color="gray">
+                {analysis.metrics.sourceTransactionCount} no arquivo
+              </Badge>
+            </Group>
+
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }}>
+              <Card withBorder radius="md" p="md">
+                <Text size="xs" fw={700} c="dimmed" tt="uppercase">
+                  Entradas
+                </Text>
+                <Text fz={24} fw={800} c="green">
+                  {analysis.metrics.entryCount}
+                </Text>
+                <Text size="sm" c="dimmed">
+                  {formatMoney(analysis.metrics.entryTotal)}
+                </Text>
+              </Card>
+
+              <Card withBorder radius="md" p="md">
+                <Text size="xs" fw={700} c="dimmed" tt="uppercase">
+                  Saídas
+                </Text>
+                <Text fz={24} fw={800} c="red">
+                  {analysis.metrics.exitCount}
+                </Text>
+                <Text size="sm" c="dimmed">
+                  {formatMoney(analysis.metrics.exitTotal)}
+                </Text>
+              </Card>
+
+              <Card withBorder radius="md" p="md">
+                <Text size="xs" fw={700} c="dimmed" tt="uppercase">
+                  Movimentos prioritários
+                </Text>
+                <Text fz={24} fw={800} c="blue">
+                  {analysis.metrics.priorityTransactionCount}
+                </Text>
+                <Text size="sm" c="dimmed">
+                  Impostos, folha e pró-labore
+                </Text>
+              </Card>
+
+              <Card withBorder radius="md" p="md">
+                <Text size="xs" fw={700} c="dimmed" tt="uppercase">
+                  Desconsiderados
+                </Text>
+                <Text fz={24} fw={800} c="gray">
+                  {analysis.metrics.compensatedTransactionCount
+                    + analysis.metrics.genericIgnoredTransactionCount}
+                </Text>
+                <Text size="sm" c="dimmed">
+                  {analysis.metrics.compensatedPairCount} par(es) e{" "}
+                  {analysis.metrics.genericIgnoredTransactionCount} genérico(s)
+                </Text>
+              </Card>
+            </SimpleGrid>
+
+            {analysis.metrics.sourcesAnalyzed?.includes("DRE") && (
+              <Alert color="green" icon={<IconCheck size={16} />} mt="md">
+                DRE analisada em {analysis.metrics.dreMonths?.length ?? 0}
+                {" "}competência(s), com {analysis.metrics.dreRecurringGroupsChecked ?? 0}
+                {" "}grupo(s) recorrente(s) reconhecido(s) e {analysis.metrics.dreCategoryCount ?? 0}
+                {" "}linha(s) lida(s).
+              </Alert>
+            )}
+
+            {(analysis.metrics.compensatedPairCount > 0
+              || analysis.metrics.genericIgnoredTransactionCount > 0) && (
+              <Alert color="blue" icon={<IconCheck size={16} />} mt="md">
+                Pares de entrada e saída do mesmo dia e valor, PIX sem
+                identificação, recebimentos genéricos e transferências entre
+                contas não geraram reports. Lançamentos prioritários e itens
+                identificados permaneceram na análise.
+              </Alert>
+            )}
+          </Paper>
+
+          <Paper withBorder radius="lg" p="lg">
+            <Group justify="space-between" mb="xs">
+              <Text fw={700}>Saúde da auditoria</Text>
+              <Text fw={800}>{analysis.healthScore}%</Text>
+            </Group>
+
+            <Progress
+              value={analysis.healthScore}
+              color={
+                analysis.healthScore >= 80
+                  ? "green"
+                  : analysis.healthScore >= 60
+                    ? "orange"
+                    : "red"
+              }
+              size="lg"
+              radius="xl"
+            />
+
+            <Text size="xs" c="dimmed" mt="xs">
+              {analysis.passedChecks} de {analysis.totalChecks} verificações
+              automáticas sem apontamentos.
+            </Text>
+          </Paper>
+        </>
+      )}
+
+<AuditReadingSummary findings={currentAudit.findings}/>{currentAudit.summary?.source==="CONTA_AZUL_API"&&<details><summary>Ferramentas de conferência do piloto</summary><AuditPilotPanel auditId={currentAudit.id} clientId={currentAudit.client.id} role={bootstrap.currentUser.role} completed={currentAudit.status==="COMPLETED"} onBusyChange={setPilotBusy}/></details>}<AuditBasePanel audit={currentAudit} movements={analysis?.movements}/></Stack></Tabs.Panel><Tabs.Panel value="history" pt="md"><AuditHistoryPanel findings={currentAudit.findings}/></Tabs.Panel></Tabs>
       )}
 
       <Modal

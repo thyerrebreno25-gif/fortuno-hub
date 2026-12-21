@@ -1,3 +1,16 @@
+const DIRECTOR_AUDIT_CHECKLIST = [
+  {
+    category:"Padrão da diretoria",
+    title:"Confirmar cadastro de sócios, contas ativas, adquirentes, plano de categorias e uso de centro de custo.",
+    description:"Dados não disponíveis não significam conformidade. Confirme quem são os sócios, a separação de pró-labore/lucros, receitas por produto e se o cliente usa centro de custo; ausência de centro de custo não é erro se ele não utiliza.",
+  },
+  {
+    category:"Padrão da diretoria",
+    title:"Revisar as explicações das variações e as perguntas pendentes com o cliente.",
+    description:"Antes de concluir, conferir troca de categoria, caixa versus competência, comissões proporcionais à receita e pagamentos por pessoa/padrão trimestral. Confirmar favorecidos, natureza de depósitos judiciais, estornos de cartão, compras de bens e parcelas de adquirentes. Nenhum apontamento autoriza exclusão, cobrança ou reclassificação automática.",
+  },
+] as const;
+
 export const DEFAULT_AUDIT_CHECKLIST = [
   {
     category: "Base da auditoria",
@@ -49,6 +62,7 @@ export const DEFAULT_AUDIT_CHECKLIST = [
     title: "Revisar todos os apontamentos e concluir o fluxo Líder → Operador → Líder.",
     description: "A auditoria só deve ser concluída depois que as correções retornarem ao líder e forem validadas.",
   },
+  ...DIRECTOR_AUDIT_CHECKLIST,
 ] as const;
 
 export const CONTA_AZUL_AUDIT_CHECKLIST = [
@@ -64,19 +78,20 @@ export const CONTA_AZUL_AUDIT_CHECKLIST = [
   },
   {
     category:"Contas transitórias",
-    title:"Confirmar saldo zero de adquirentes e meios de recebimento no último dia do período.",
+    title:"Confirmar saldo zero de adquirentes, cartões e contas transitórias no fechamento.",
     description:"Investimentos, poupança, caixa e contas correntes ficam fora desta regra. Saldo indisponível deve ser conferido manualmente, nunca considerado zerado.",
   },
   {
     category: "Conciliações",
-    title: "Confirmar as conciliações bancárias, de cartões e adquirentes que não puderam ser comprovadas pela consulta.",
-    description: "Direcione qualquer conta ou período pendente ao operador responsável.",
+    title: "Registrar a conferência manual das conciliações, última data conciliada e dias pendentes de cada conta.",
+    description: "A IA não comprova esses dados. Compare com o banco e com os portais de adquirentes, incluindo contas sem uso, e direcione períodos pendentes ao operador.",
   },
   {
     category: "Exceções automáticas",
     title: "Revisar recorrências ausentes, títulos vencidos, abertos, duplicados, competências, categorias e valores divergentes.",
     description: "Os apontamentos são separados entre Contas a Pagar e Contas a Receber e devem ser confirmados antes do envio.",
   },
+  ...DIRECTOR_AUDIT_CHECKLIST,
   {
     category: "Revisão final",
     title: "Concluir o fluxo Líder → Operador → Líder para todas as divergências confirmadas.",

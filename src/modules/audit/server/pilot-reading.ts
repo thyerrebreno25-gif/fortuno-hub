@@ -4,7 +4,7 @@ import {assertPilotReadingsMatch,pilotTotals,type PilotSourceRow} from "../pilot
 import {aiFingerprint} from "@/modules/ai/artifacts";
 import {AUDIT_PILOT_READING_VERSION} from "../pilot-policy";
 import {enrichPilotSettlements} from "./pilot-settlements";
-export type PilotReading=Awaited<ReturnType<typeof readAuditPilot>>&{segment?:{index:number;count:number;totalRows:number};analysisContext?:unknown};
+export type PilotReading=Omit<Awaited<ReturnType<typeof readAuditPilot>>,"basis">&{basis:"vencimento"|"movimentacao";sourceIdentity?:string;documentEntries?:Array<Record<string,unknown>&{ref:string}>;segment?:{index:number;count:number;totalRows:number};analysisContext?:unknown};
 export async function readAuditPilot(clientId:string,start:string,end:string,historyMonths:number,options:{controlPageSize?:number;maxRows?:number;maxBytes?:number;deadline?:number}={}){
  const history=auditHistoryPeriod(start,historyMonths),deadline=Math.min(options.deadline??Infinity,Date.now()+210000),maxRows=options.maxRows??500,maxBytes=options.maxBytes??150000;
  const primary:AuditPageTrace[]=[],control:AuditPageTrace[]=[];

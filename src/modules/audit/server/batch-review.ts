@@ -14,7 +14,7 @@ export async function saveAuditBatchReview(member:BatchMember,batchId:string,val
  return prisma.$transaction(async tx=>{
   await lockAuditOrganization(tx,member.organizationId);
   const [batch]=await tx.$queryRaw<BatchRow[]>`SELECT * FROM "AuditBatch" WHERE id=${batchId} AND "organizationId"=${member.organizationId} FOR UPDATE`;
-  if(!batch||!["READY_REVIEW","PARTIAL"].includes(batch.status))throw Object.assign(Error("O lote ainda não está disponível para revisão ou já foi enviado."),{status:409});
+  if(!batch||(batch.mode&&batch.mode!=="PORTFOLIO")||!["READY_REVIEW","PARTIAL"].includes(batch.status))throw Object.assign(Error("O lote ainda não está disponível para revisão ou já foi enviado."),{status:409});
   const [item]=await tx.$queryRaw<BatchItemRow[]>`SELECT * FROM "AuditBatchItem" WHERE id=${body.itemId} AND "batchId"=${batchId} FOR UPDATE`;
   if(!item||item.status!=="READY_REVIEW"||item.revision!==body.revision||!item.auditId)throw Object.assign(Error("O cliente foi atualizado. Reabra o parecer antes de salvar."),{status:409});
   await lockAudit(tx,item.auditId,member.organizationId);
@@ -40,7 +40,7 @@ export async function sendAuditBatch(member:BatchMember,batchId:string){
  return prisma.$transaction(async tx=>{
   await lockAuditOrganization(tx,member.organizationId);
   const [batch]=await tx.$queryRaw<BatchRow[]>`SELECT * FROM "AuditBatch" WHERE id=${batchId} AND "organizationId"=${member.organizationId} FOR UPDATE`;
-  if(!batch)throw Object.assign(Error("Lote removido."),{status:404});if(batch.status==="SENT")return {sent:true,reused:true};
+  if(!batch||batch.mode&&batch.mode!=="PORTFOLIO")throw Object.assign(Error("Lote indisponível para envio."),{status:404});if(batch.status==="SENT")return {sent:true,reused:true};
   if(batch.status!=="READY_REVIEW"||batch.leaseId)throw Object.assign(Error("Conclua as análises e a revisão antes de enviar."),{status:409});
   const items=await tx.$queryRaw<BatchItemRow[]>`SELECT * FROM "AuditBatchItem" WHERE "batchId"=${batchId} FOR UPDATE`;
   const audited=[];for(const item of items){if(!item.auditId)throw Error("Cliente sem auditoria completa.");await lockAudit(tx,item.auditId,member.organizationId);const findings=await tx.auditFinding.findMany({where:{auditId:item.auditId},select:{id:true,status:true,updatedAt:true}});audited.push({...item,findingIds:findings.map(f=>f.id),findings});}
@@ -65,5 +65,5 @@ export async function sendAuditBatch(member:BatchMember,batchId:string){
 }
 export async function retryAuditBatch(member:BatchMember,id:string){
  await getAccessibleBatch(member,id);
- return prisma.$transaction(async tx=>{await lockAuditOrganization(tx,member.organizationId);const [batch]=await tx.$queryRaw<BatchRow[]>`SELECT * FROM "AuditBatch" WHERE id=${id} AND "organizationId"=${member.organizationId} FOR UPDATE`;if(!batch||["SENT","CANCELLED"].includes(batch.status)||batch.leaseId)throw Object.assign(Error("O lote não pode ser retomado neste momento."),{status:409});const [other]=await tx.$queryRaw<Array<{id:string}>>`SELECT id FROM "AuditBatch" WHERE "organizationId"=${member.organizationId} AND id<>${id} AND status IN ('QUEUED','RUNNING')`;if(other)throw Object.assign(Error("Aguarde o outro lote em andamento."),{status:409});await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=CASE WHEN phase='READ' THEN 'QUEUED' ELSE 'ANALYZING' END,"lastError"=NULL,"nextAttemptAt"=NULL,"updatedAt"=NOW() WHERE "batchId"=${id} AND status IN ('FAILED','BUDGET_WAIT')`;await tx.$executeRaw`UPDATE "AuditBatch" SET status='QUEUED',"lastError"=NULL,"updatedAt"=NOW() WHERE id=${id}`;return {resumed:true};});
+ return prisma.$transaction(async tx=>{await lockAuditOrganization(tx,member.organizationId);const [batch]=await tx.$queryRaw<BatchRow[]>`SELECT * FROM "AuditBatch" WHERE id=${id} AND "organizationId"=${member.organizationId} FOR UPDATE`;if(!batch||["SENT","CANCELLED"].includes(batch.status)||batch.leaseId)throw Object.assign(Error("O lote não pode ser retomado neste momento."),{status:409});await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=CASE WHEN phase='READ' THEN 'QUEUED' ELSE 'ANALYZING' END,"lastError"=NULL,"nextAttemptAt"=NULL,"updatedAt"=NOW() WHERE "batchId"=${id} AND status IN ('FAILED','BUDGET_WAIT')`;await tx.$executeRaw`UPDATE "AuditBatch" SET status='QUEUED',"lastError"=NULL,"updatedAt"=NOW() WHERE id=${id}`;return {resumed:true};});
 }

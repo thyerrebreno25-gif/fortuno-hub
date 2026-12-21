@@ -1,0 +1,23 @@
+/** Operational review criteria. They produce proposals, never accounting mutations. */
+export const DIRECTOR_STANDARD_VERSION=1;
+export const DIRECTOR_AUDIT_STANDARD=[
+ ["TRANSFER","Transferências tratadas como resultado","Identificar resgates, aplicações e repasses próprios classificados como receita/despesa. Confirmar mesma empresa e contrapartida em outra conta, no mesmo dia, tolerância de 5%.","ASSISTED"],
+ ["YIELD","Rendimentos fora do padrão","Comparar com seis meses anteriores: acima de cinco vezes a média exige conferência. O teste de 1% exige saldo aplicado da mesma competência, não saldo atual.","ASSISTED"],
+ ["CARD_CREDIT","Créditos e estornos de cartão","Créditos de cartão classificados como receita exigem revisão do estorno, fornecedor, compra e composição da fatura. Antecipações e créditos compensatórios não são receita nova.","ASSISTED"],
+ ["INSTALLMENT","Parcelas de adquirentes","Conferir número da parcela contra o total contratado e a venda de origem. Sequência acima do total ou acima de 12 exige validação documental; não presumir exclusão.","ASSISTED"],
+ ["BANK_ACCOUNT","Conta financeira do lançamento","Alertar sobre conta explicitamente vazia. Campo que a API não retornou é informação indisponível, não cadastro vazio.","ASSISTED"],
+ ["OVERDUE","Vencidos por origem e idade","Separar boletos de clientes, adquirentes, cartões e despesas, em até 30, 31–60, 61–90 e mais de 90 dias. Não chamar parcela suspeita de inadimplência real antes da revisão.","ASSISTED"],
+ ["BALANCES","Saldos e conciliações de todas as contas","Exibir todos os saldos do CA. Zeramento somente de adquirentes, cartões e transitórias. Saldo real do banco, último dia conciliado e período pendente são conferências manuais. Conta sem movimento há 90 dias exige confirmação de uso.","MANUAL"],
+ ["ACQUIRERS","Receita bruta, líquida e taxas de adquirentes","Verificar recebimentos de adquirentes sem conta própria ou taxas identificadas. Comparação com portal depende do gestor; não estimar taxa ausente nem presumir receita bruta.","ASSISTED"],
+ ["HORIZONTAL","Variação com explicação","Comparar categorias com seis meses: mais de 30% e R$ 5.000. Antes de concluir, testar mudança de categoria, caixa versus competência, comissão proporcional à receita e variação por pessoa/folha, inclusive padrão trimestral.","ASSISTED"],
+ ["CATEGORY_DRIFT","Mudança de categoria","Comparar o mesmo fornecedor/descrição ao longo dos meses, distinguindo uma mudança de classificação de uma queda real de receita/despesa.","ASSISTED"],
+ ["CAPEX","Aquisição de bens em despesa","Compra única acima de R$ 20.000 ou 10% da despesa mensal, com referência a equipamento, veículo ou ativo, exige revisão de classificação. Contrato, nota e política contábil decidem o tratamento.","ASSISTED"],
+ ["OWNERS","Sócios, pró-labore e lucros","Separar pró-labore e distribuição de lucros por sócio. Retirada Sócios genérica e pagamentos fora do padrão exigem revisão. Identificar sócio exige cadastro confirmado; descrição não prova vínculo societário.","ASSISTED"],
+ ["CATEGORY_PLAN","Plano de categorias","Conferir categorias a identificar, Outros, Ajustes financeiros e aliases duplicados. Categorias por meio de pagamento precisam ser comparadas ao plano do cliente; não reclassificar sem seu contexto.","ASSISTED"],
+ ["HISTORY_CATEGORY","Histórico antes de a identificar","Para fornecedor com identificação estável, sugerir categoria predominante do histórico, mostrando frequência e evidências. Sem correspondência confiável, manter a pendência.","ASSISTED"],
+ ["COMPETENCE","Competência e recorrências defasadas","Sinalizar competência mais de dois meses anterior ou posterior ao pagamento nas recorrências. Salários, INSS, FGTS e comissões exigem revisão da competência do mês anterior; impostos dependem do regime e guia. Não corrigir automaticamente.","ASSISTED"],
+ ["DUPLICATE","Possível pagamento duplicado","Mesmo fornecedor/descrição, valor e competência em datas diferentes exige conferência. Lançamentos iguais confirmados pelo banco não devem ser removidos.","ASSISTED"],
+ ["REVERSAL","Cobranças e créditos compensatórios","Pares de mesmo valor e sinais opostos em até dez dias, com vínculo de fornecedor ou descrição, exigem conferência da classificação. Não compensar movimentos sem vínculo comprovado.","ASSISTED"],
+ ["CLIENT_CONFIRMATION","Pendências com gestor e cliente","Gerar perguntas sobre sazonalidade, pagamentos trimestrais, favorecidos, depósitos judiciais, uso de contas e uso de centro de custo. Decisões e ajustes são humanos.","MANUAL"],
+] as const;
+export const directorStandardInstructions=DIRECTOR_AUDIT_STANDARD.map(([code,title,criterion])=>`${code} — ${title}: ${criterion}`).join("\n");

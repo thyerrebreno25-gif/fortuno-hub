@@ -22,6 +22,7 @@ export async function prepareAuditReset(value:BatchMember|null){
  const member=await permission(value);
  return prisma.$transaction(async tx=>{
   await lockAuditOrganization(tx,member.organizationId);
+  await tx.$executeRaw`INSERT INTO "AuditResetState" ("organizationId",generation,"preparingUntil") VALUES (${member.organizationId},0,NOW()+INTERVAL '30 minutes') ON CONFLICT ("organizationId") DO UPDATE SET "preparingUntil"=EXCLUDED."preparingUntil"`;
   const data=await snapshot(tx,member.organizationId);
   await tx.$executeRaw`UPDATE "AuditBatch" SET status='CANCELLED',"leaseId"=NULL,"leaseUntil"=NULL,"updatedAt"=NOW() WHERE "organizationId"=${member.organizationId} AND status<>'CANCELLED'`;
   const key=aiFingerprint({organizationId:member.organizationId,id:randomUUID()}),fingerprint=aiFingerprint(await snapshot(tx,member.organizationId)),createdAt=new Date().toISOString(),expiresAt=new Date(Date.now()+30*86400000);
@@ -38,10 +39,10 @@ export async function executeAuditReset(value:BatchMember|null,body:Record<strin
   const [row]=await tx.$queryRaw<Array<{result:{organizationId:string;preparedById:string;fingerprint:string;counts:{audits:number;findings:number;batches:number;items:number}}}>>`SELECT result FROM "HubAIArtifact" WHERE "organizationId"=${member.organizationId} AND kind='AUDIT_RESET_BACKUP' AND fingerprint=${body.backupId as string} AND status='READY' AND "expiresAt">NOW() FOR UPDATE`;
   if(!row||row.result.preparedById!==member.userId||row.result.organizationId!==member.organizationId)throw Object.assign(Error("Cópia de recuperação não encontrada para este acesso."),{status:409});
   const current=await snapshot(tx,member.organizationId);if(aiFingerprint(current)!==row.result.fingerprint)throw Object.assign(Error("As auditorias mudaram após a cópia. Prepare uma nova cópia antes de zerar."),{status:409});
-  await tx.$executeRaw`INSERT INTO "AuditResetState" ("organizationId",generation,"resetAt","resetById") VALUES (${member.organizationId},1,NOW(),${member.userId}) ON CONFLICT ("organizationId") DO UPDATE SET generation="AuditResetState".generation+1,"resetAt"=NOW(),"resetById"=EXCLUDED."resetById"`;
+  await tx.$executeRaw`INSERT INTO "AuditResetState" ("organizationId",generation,"resetAt","resetById") VALUES (${member.organizationId},1,NOW(),${member.userId}) ON CONFLICT ("organizationId") DO UPDATE SET generation="AuditResetState".generation+1,"resetAt"=NOW(),"resetById"=EXCLUDED."resetById","preparingUntil"=NULL`;
   await tx.audit.deleteMany({where:{organizationId:member.organizationId}});
   await tx.$executeRaw`DELETE FROM "AuditBatch" WHERE "organizationId"=${member.organizationId}`;
-  await tx.$executeRaw`DELETE FROM "HubAIArtifact" WHERE "organizationId"=${member.organizationId} AND kind IN ('AUDIT_PILOT_READING','AUDIT_PILOT_ANALYSIS','AUDIT_BATCH_SEGMENT','AUDIT_BATCH_DATASET')`;
+  await tx.$executeRaw`DELETE FROM "HubAIArtifact" WHERE "organizationId"=${member.organizationId} AND kind IN ('AUDIT_PILOT_READING','AUDIT_PILOT_ANALYSIS','AUDIT_BATCH_SEGMENT','AUDIT_BATCH_DATASET','AUDIT_PREPARED_BASE')`;
   await tx.auditLog.create({data:{userId:member.userId,action:"AUDIT_RESET_ALL",entity:"Audit",afterData:{backupId:body.backupId as string,counts:row.result.counts}}});
   return {reset:true,removed:row.result.counts,backupId:body.backupId,remaining:{audits:0,findings:0,batches:0,items:0}};
  },{timeout:60000});
