@@ -10,3 +10,11 @@ it("preserves signed PDF amounts, page evidence and DRE values without inventing
 it("rejects absent, truncated or invalid source data instead of producing an empty AI approval",()=>{
  for(const body of [{movements:[]},{movements:[{...movement,amount:"1000"}]},{movements:[{...movement,date:"2026-02-31"}]}])expect(()=>documentAuditReading("c","2026-11-01","2026-11-30",body)).toThrow();
 });
+it("accepts both exact period boundaries and rejects even one movement outside the selected period",()=>{
+ const at=(date:string)=>({...movement,id:date,date,monthKey:date.slice(0,7)});
+ const reading=documentAuditReading("c","2026-11-01","2026-11-30",{movements:[at("2026-11-01"),at("2026-11-26"),at("2026-11-30")]});
+ expect(reading.documentEntries).toHaveLength(3);
+ for(const date of ["2026-10-31","2026-12-01"])expect(()=>documentAuditReading("c","2026-11-01","2026-11-30",{movements:[movement,at(date)]})).toThrow("fora do período");
+ expect(()=>documentAuditReading("c","2026-11-31","2026-12-01",{movements:[movement]})).toThrow("período");
+ expect(()=>documentAuditReading("c","2026-11-01","2026-11-30",{movements:[movement],dre:{months:["2026-12"],company:null,rows:[]}})).toThrow("competências fora do período");
+});

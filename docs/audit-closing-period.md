@@ -1,0 +1,13 @@
+# Período e saldos da auditoria
+
+O recorte da API de títulos permanece por **vencimento**, com início e fim inclusivos e validação de cada registro devolvido. Não é um extrato bancário completo. O histórico anterior é uma base de comparação separada; títulos antigos ainda em aberto podem aparecer como pendências anteriores. Movimentos posteriores ao fim não integram a análise. PDFs com movimentos ou competências de DRE fora do intervalo informado são recusados para impedir divergência entre a fonte e o período salvo.
+
+O saldo de cada conta nas novas leituras usa `reading.end`, nunca a data atual como substituição. Como a API documenta saldo atual, o fechamento é reconstruído: saldo atual menos recebimentos líquidos posteriores, mais pagamentos líquidos posteriores, descontando também os efeitos de transferências e saldos iniciais posteriores. O limite inicial dessa reversão é o dia seguinte ao fechamento. Sem movimentos entre a última data movimentada e o fechamento, o saldo é conservado. São feitas duas leituras do saldo atual e verificadas paginação, datas, composição líquida e identificadores das baixas. Falhas, volume/tempo excedidos, dia ainda aberto ou alteração do saldo deixam o fechamento indisponível.
+
+As consultas de movimentos são compartilhadas somente dentro da mesma leitura/cliente. As consultas de saldo atual não são armazenadas nesse cache, para preservar a comparação inicial/final. A preparação e os pareceres antigos têm chave de versão distinta. Auditorias já gravadas não são reescritas silenciosamente: a tela identifica saldos atuais de leituras antigas e orienta uma nova leitura.
+
+A consulta documentada de títulos por pagamento exige também um intervalo de criação, vencimento ou alteração. O adaptador usa pagamento e alteração até a consulta, sem restringir por vencimento ao reverter movimentos posteriores. A reconstrução é limitada aos dados disponíveis na API; não comprova extrato bancário, conciliação ou saldo externo. Permanece necessária a conferência do gestor contra os documentos.
+
+Documentação conferida em 21/12/2026: [Financeiro](https://developers.contaazul.com/open-api-docs/open-api-finance), [Contas financeiras](https://developers.contaazul.com/open-api-docs/open-api-finance/conta-financeira), [Parcelas](https://developers.contaazul.com/open-api-docs/open-api-finance/parcelas), [Baixas](https://developers.contaazul.com/open-api-docs/open-api-finance/baixas).
+
+As sugestões de ajuste são orientações para o gestor e o operador. Datas e categorias específicas exigem evidência; na ausência dela, a sugestão indica o documento a obter. A IA não altera lançamentos nem executa exclusões. A sugestão fica nas evidências, na revisão e nos novos relatórios PDF.

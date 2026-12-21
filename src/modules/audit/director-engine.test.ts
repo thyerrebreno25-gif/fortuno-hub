@@ -2,6 +2,11 @@ import {expect,it} from "vitest";
 import {analyzeDirectorStandard,type DirectorFact} from "./director-engine";
 const row=(change:Partial<DirectorFact>={}):DirectorFact=>({ref:"one",date:"2026-11-10",competenceDate:"2026-11-01",dueDate:"2026-11-10",description:"Serviço",counterparty:"Fornecedor",amount:-100,categories:["Serviços"],...change});
 const analyze=(rows:DirectorFact[],historyStart="2026-01-01")=>analyzeDirectorStandard({rows,start:"2026-11-01",end:"2026-11-30",historyStart,source:"FINANCIAL_EXPORT",clientName:"Empresa Exemplo"});
+it("uses past months for comparison without reporting their isolated settled problems as current adjustments",()=>{
+ const result=analyze([row({ref:"old-resgate",date:"2026-10-10",amount:50000,description:"Resgate CDB",categories:["Receitas"]}),row({ref:"future-resgate",date:"2026-12-01",amount:50000,description:"Resgate CDB",categories:["Receitas"]}),row({ref:"old-asset",date:"2026-10-15",amount:-90000,description:"Compra equipamento",categories:["Compra de Materiais"]}),row()]);
+ expect(result.findings.some(f=>["DIRECTOR_TRANSFER","DIRECTOR_CAPEX"].includes(f.ruleCode))).toBe(false);
+ expect(result.context.currentRecords).toBe(1);
+});
 it("detects investment rescaters in income while preserving legitimate small interest and never changing entries",()=>{
  const rows=[row({amount:197723.24,description:"REND.FACIL",categories:["Rendimentos de Aplicações"]}),row({ref:"interest",amount:.24,description:"Rendimento automático",categories:["Rendimentos de Aplicações"]})],before=JSON.stringify(rows),result=analyze(rows);
  expect(result.findings.find(f=>f.ruleCode==="DIRECTOR_TRANSFER")?.amount).toBe(197723.24);expect(JSON.stringify(rows)).toBe(before);

@@ -7,6 +7,8 @@ import {auditProgramming} from "./programming";
 import {runAuditBatchWorker} from "./batch-worker";
 import {auditBatchError,auditPrivateHeaders} from "./batch-api";
 import {prisma} from "@/lib/prisma";
+import {closingBalanceCoverage} from "../balance-coverage";
+import type {AuditAccountBalance} from "../transitory-accounts";
 export async function startAuditJob(request:Request){try{
  const member=await requireBatchPermission(await getAuditMember(),"create"),body=await request.json();
  if(typeof body.clientId!=="string"||!(await auditBatchClients(member)).some(c=>c.id===body.clientId))throw Object.assign(Error("Cliente não disponível na sua carteira."),{status:404});
@@ -24,6 +26,7 @@ export async function auditJobStatus(request:Request){try{
  }
  if(!id)return NextResponse.json({job:null},{headers:auditPrivateHeaders});
  const batch=await getAccessibleBatch(member,id);
- const items=await prisma.$queryRaw<Array<{auditId:string|null;status:string;recordCount:number;segmentCount:number;segmentsDone:number;lastError:string|null;readAt:string|null}>>`SELECT "auditId",status,"recordCount","segmentCount","segmentsDone","lastError",reading->>'readAt' AS "readAt" FROM "AuditBatchItem" WHERE "batchId"=${id}`;
+ const rows=await prisma.$queryRaw<Array<{auditId:string|null;status:string;recordCount:number;segmentCount:number;segmentsDone:number;lastError:string|null;readAt:string|null;balances:AuditAccountBalance[]|null}>>`SELECT "auditId",status,"recordCount","segmentCount","segmentsDone","lastError",reading->>'readAt' AS "readAt",reading#>'{analysisContext,accountBalances}' AS balances FROM "AuditBatchItem" WHERE "batchId"=${id}`;
+ const items=rows.map(({balances,...item})=>({...item,balanceCoverage:closingBalanceCoverage(balances,batch.periodEnd)}));
  return NextResponse.json({job:{id,status:batch.status,mode:batch.mode,items}},{headers:auditPrivateHeaders});
  }catch(error){return auditBatchError(error);}}

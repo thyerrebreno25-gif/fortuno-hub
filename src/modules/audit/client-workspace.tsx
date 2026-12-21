@@ -7,6 +7,8 @@ import {AuditPilotPanel} from "./pilot-panel";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import { useEffect, useMemo, useState } from "react";
+import {AuditFindingSuggestion} from "./finding-suggestion";
+import {auditFindingSuggestion} from "./finding-suggestions";
 import Link from "next/link";
 import {
   Accordion,
@@ -313,8 +315,9 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
   const [findingTypeFilter, setFindingTypeFilter] = useState("ALL");
   const [pilotBusy,setPilotBusy]=useState(false);
   const [workspaceTab,setWorkspaceTab]=useState<string|null>("result");
-  const [job,setJob]=useState<{id:string;status:string;mode:string;items?:Array<{auditId:string|null;status:string;recordCount:number;segmentCount:number;segmentsDone:number;lastError:string|null;readAt:string|null}>}|null>(null);
+  const [job,setJob]=useState<{id:string;status:string;mode:string;items?:Array<{auditId:string|null;status:string;recordCount:number;segmentCount:number;segmentsDone:number;lastError:string|null;readAt:string|null;balanceCoverage?:{date:string;total:number;confirmed:number;unavailable:number;reasons:string[]}|null}>}|null>(null);
   const [jobError,setJobError]=useState("");
+  const balanceCoverage=job?.items?.[0]?.balanceCoverage;
   const jobActive=!!job&&["QUEUED","RUNNING"].includes(job.status);
   useEffect(()=>{
    if(!job?.id||!["QUEUED","RUNNING"].includes(job.status))return;
@@ -759,6 +762,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
                     <Accordion.Panel>
                       <Stack gap="sm">
                         <Text size="sm">{finding.description}</Text>
+                        <AuditFindingSuggestion finding={finding}/>
 
                         {finding.supervisorNote && (
                           <Alert color="blue" title="Orientação do líder">
@@ -896,7 +900,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
       </Group>
 
       {isSupervisor&&<Group justify="space-between"><Text size="xs" c="dimmed">Preparação automática semanal · mês anterior e seis meses de histórico. Bases com mais de 5 minutos são relidas ao auditar.</Text><Button variant="light" leftSection={<IconRefresh size={16}/>} disabled={!clientId||jobActive||pilotBusy||loading} loading={automaticLoading} onClick={()=>void runContaAzulAnalysis(true)}>Sincronizar agora</Button></Group>}
-      {job&&<Alert color={job.status==="PARTIAL"||job.status==="PAUSED_BUDGET"?"orange":"blue"} title={job.mode==="WARM"?"Sincronização dos dados":"Análise da auditoria com IA"}><Stack gap="xs"><Text size="sm">{job.status==="QUEUED"?"Na fila de processamento.":job.status==="RUNNING"?"Lendo e conferindo a base. O processamento continua em segundo plano.":job.status==="PAUSED_BUDGET"?"A IA aguarda a liberação da cota. A auditoria permanece pendente; não foi concluída sem IA.":job.status==="PARTIAL"?"A leitura ou a análise encontrou uma falha. Confira o motivo e tente retomar.":job.status==="CANCELLED"?"Processamento cancelado.":job.mode==="WARM"?"Sincronização concluída. A base está preparada para iniciar a auditoria com IA.":"Parecer da IA concluído. Revise os apontamentos e o checklist."}</Text>{job.items?.map((item,index)=><Text key={index} size="xs">{item.recordCount} registros · {item.segmentsDone}/{item.segmentCount} segmentos da IA{item.readAt?` · leitura em ${new Date(item.readAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}`:""}{item.lastError?` · ${item.lastError}`:""}</Text>)}{jobError&&<Text size="xs" c="red">{jobError}</Text>}{["PARTIAL","PAUSED_BUDGET"].includes(job.status)&&<Button size="xs" variant="light" onClick={()=>void resumeJob()}>Retomar processamento</Button>}</Stack></Alert>}
+      {job&&<Alert color={job.status==="PARTIAL"||job.status==="PAUSED_BUDGET"?"orange":"blue"} title={job.mode==="WARM"?"Sincronização dos dados":"Análise da auditoria com IA"}><Stack gap="xs"><Text size="sm">{job.status==="QUEUED"?"Na fila de processamento.":job.status==="RUNNING"?"Lendo e conferindo a base. O processamento continua em segundo plano.":job.status==="PAUSED_BUDGET"?"A IA aguarda a liberação da cota. A auditoria permanece pendente; não foi concluída sem IA.":job.status==="PARTIAL"?"A leitura ou a análise encontrou uma falha. Confira o motivo e tente retomar.":job.status==="CANCELLED"?"Processamento cancelado.":job.mode==="WARM"?"Sincronização concluída. A base está preparada para iniciar a auditoria com IA.":"Parecer da IA concluído. Revise os apontamentos e o checklist."}</Text>{job.items?.map((item,index)=><Text key={index} size="xs">{item.recordCount} registros · {item.segmentsDone}/{item.segmentCount} segmentos da IA{item.readAt?` · leitura em ${new Date(item.readAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}`:""}{item.lastError?` · ${item.lastError}`:""}</Text>)}{balanceCoverage&&<Text size="xs" mt={5}>Fechamento de {balanceCoverage.date.split("-").reverse().join("/")}: {balanceCoverage.confirmed} de {balanceCoverage.total} contas confirmadas{balanceCoverage.unavailable?` · ${balanceCoverage.unavailable} para conferir`:""}.</Text>}{jobError&&<Text size="xs" c="red">{jobError}</Text>}{["PARTIAL","PAUSED_BUDGET"].includes(job.status)&&<Button size="xs" variant="light" onClick={()=>void resumeJob()}>Retomar processamento</Button>}</Stack></Alert>}
       <details className={styles.setup} open={!currentAudit}><summary>{currentAudit?"Nova leitura e critérios da análise":"Iniciar a leitura dos dados"}</summary><div className={styles.setupContent}>
       <Paper withBorder radius="lg" p="lg">
         <Group justify="space-between" align="flex-start" mb="md">
@@ -1154,6 +1158,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
                         <Text size="sm" c="dimmed" mt={4}>
                           {finding.description}
                         </Text>
+                        <AuditFindingSuggestion finding={finding}/>
 
                         {Array.isArray(finding.evidence) && (
                           <Stack gap={2} mt="sm">
@@ -1190,7 +1195,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
                               setAssignment({
                                 finding,
                                 operatorId: defaultOperatorId || null,
-                                note: "",
+                                note: auditFindingSuggestion(finding),
                                 dueAt: "",
                               })
                             }

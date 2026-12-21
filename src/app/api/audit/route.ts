@@ -1,3 +1,4 @@
+import {auditFindingSuggestion,ADJUSTMENT_SUGGESTION_LABEL} from "@/modules/audit/finding-suggestions";
 import {analyzeDirectorStandard} from "@/modules/audit/director-engine";
 import {directorFacts} from "@/modules/audit/director-facts";
 import {documentAuditReading,queueDocumentAudit} from "@/modules/audit/server/document-reading";
@@ -141,7 +142,9 @@ export async function POST(request: Request) {
   if(!consecutive)return NextResponse.json({error:"A comparação por relatórios exige lançamentos de pelo menos três meses consecutivos. Amplie o extrato ou use a validação automática pelo Conta Azul."},{status:400});
   let reading;try{reading=documentAuditReading(clientId,String(body.periodStart||""),String(body.periodEnd||""),{movements:body.movements,dre:body.dre});}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Base do PDF inválida."},{status:400});}
   const director=analyzeDirectorStandard({rows:directorFacts(reading),start:reading.start,end:reading.end,historyStart:reading.start,clientName:client.name,source:"PDF_REPORTS"});
-  findings.push(...director.findings);reading.analysisContext={...reading.analysisContext as object,director:{version:director.version,coverage:director.coverage,context:director.context},directorCandidates:director.findings};
+  findings.push(...director.findings);
+  for(const finding of findings){const evidence=Array.isArray(finding.evidence)?finding.evidence:[];finding.evidence=[...evidence.filter(e=>!e||typeof e!=="object"||e.label!==ADJUSTMENT_SUGGESTION_LABEL),{label:ADJUSTMENT_SUGGESTION_LABEL,value:auditFindingSuggestion({title:String(finding.title||"Apontamento"),ruleCode:optionalText(finding.ruleCode),description:optionalText(finding.description)||undefined,evidence})}];}
+  reading.analysisContext={...reading.analysisContext as object,director:{version:director.version,coverage:director.coverage,context:director.context},directorCandidates:director.findings};
   const audit = await prisma.$transaction(async tx=>{await guardAuditGeneration(tx,member.organizationId,generation);const created=await tx.audit.create({
     data: {
       organizationId: member.organizationId,
