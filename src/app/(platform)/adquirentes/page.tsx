@@ -1,4 +1,5 @@
 "use client";
+import {ImportFileDropzone} from "@/components/files/import-file-dropzone";
 import {useAssistantHandoff} from "@/modules/assistant/file-handoff";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { FilterPanel } from "@/components/filter-panel";
@@ -910,15 +911,15 @@ export default function AdquirentesPage() {
               </Stack>
             </Paper>
 
-            <Paper withBorder radius="xl" p={38} style={{ borderStyle: "dashed" }}>
+            <ImportFileDropzone label="Adicionar planilha de adquirente" accept=".xlsx,.xls,.csv" formatsLabel="XLSX, XLS ou CSV" disabled={processing} onFiles={files=>setFile(files[0])}>{selectFiles=><Paper withBorder radius="xl" p={38} style={{ borderStyle: "dashed" }}>
               <Stack align="center" gap="md">
                 <ThemeIcon variant="light" size={54} radius="xl"><IconUpload size={27} /></ThemeIcon>
                 <Text fw={800} fz="lg">Envie a planilha</Text>
                 <Text size="sm" c="dimmed" ta="center">Todas as abas disponíveis serão processadas.</Text>
-                <FileButton resetRef={resetRef} onChange={setFile} accept=".xlsx,.xls,.csv">{(props) => <Button {...props} size="md" leftSection={<IconUpload size={18} />}>Selecionar planilha</Button>}</FileButton>
+                <FileButton resetRef={resetRef} onChange={selectFiles} accept=".xlsx,.xls,.csv">{(props) => <Button {...props} disabled={processing} size="md" leftSection={<IconUpload size={18} />}>Selecionar planilha</Button>}</FileButton>
                 <Group gap="xs"><Badge variant="light">XLSX</Badge><Badge variant="light">XLS</Badge><Badge variant="light">CSV</Badge></Group>
               </Stack>
-            </Paper>
+            </Paper>}</ImportFileDropzone>
 
             {file && <Card withBorder radius="lg"><Group justify="space-between"><Group><ThemeIcon variant="light" size={44} radius="md"><IconFileSpreadsheet size={23} /></ThemeIcon><Stack gap={1}><Text fw={700}>{file.name}</Text><Text size="sm" c="dimmed">{(file.size / 1024 / 1024).toFixed(2)} MB</Text></Stack></Group><ActionIcon variant="subtle" color="red" onClick={() => { setFile(null); setProcessingError(null); resetRef.current?.(); }}><IconX size={18} /></ActionIcon></Group></Card>}
 

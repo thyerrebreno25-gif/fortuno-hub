@@ -1,4 +1,5 @@
 "use client";
+import {ImportFileDropzone} from "@/components/files/import-file-dropzone";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 /* eslint-disable react-hooks/set-state-in-effect */
 
@@ -139,7 +140,7 @@ export function ImportWorkbench({ kind }: { kind: ImportKind }) {
       <Select className={styles.company} label="Empresa no Fortuno / Conta Azul" placeholder="Selecione a empresa" searchable clearable disabled={busy} value={clientId || null} onChange={(value) => { if (changed && !window.confirm("Descartar as alterações não salvas?")) return; setClientId(value || ""); setNotice(""); }} data={companies.map((item) => ({ value: item.id, label: item.name }))} />
       {clientId && <Badge color={connected ? "green" : "gray"}>{connected ? "CA conectado" : "CA não conectado"}</Badge>}
       <TextInput label="Senha do PDF (se houver)" type="password" value={password} onChange={(event) => setPassword(event.currentTarget.value)} autoComplete="off" w={180} disabled={busy} />
-      <FileButton onChange={(files) => { if (changed && !window.confirm("Descartar as alterações não salvas?")) return; void importFiles(files); }} accept="application/pdf" multiple>{(props) => <Button {...props} leftSection={<IconFileUpload size={17} />} disabled={!clientId || !canImport} loading={busy}>Importar PDFs</Button>}</FileButton>
+      <ImportFileDropzone label="Importar documentos PDF" accept=".pdf,application/pdf" formatsLabel="PDF" multiple maxFiles={10} maxSize={15*1024*1024} disabled={!clientId||!canImport||busy} hint="Arraste PDFs aqui · até 10 arquivos de 15 MB" onFiles={async files=>{if(changed&&!window.confirm("Descartar as alterações não salvas?"))return;await importFiles(files);}}>{selectFiles=><FileButton onChange={selectFiles} accept=".pdf,application/pdf" multiple>{(props) => <Button {...props} leftSection={<IconFileUpload size={17} />} disabled={!clientId || !canImport||busy} loading={busy}>Importar PDFs</Button>}</FileButton>}</ImportFileDropzone>
       {kind==="CONTRACT"&&<Checkbox label="Reanalisar com IA mesmo se o layout for reconhecido" checked={forceAI} onChange={e=>setForceAI(e.currentTarget.checked)} disabled={busy}/>}
       <Button variant="subtle" leftSection={<IconRefresh size={16} />} disabled={!clientId || optionsLoading || busy} onClick={() => setRevision((value) => value + 1)}>Atualizar CA</Button>
     </Group></Paper>

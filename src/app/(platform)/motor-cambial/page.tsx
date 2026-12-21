@@ -1,4 +1,5 @@
 "use client";
+import {ImportFileDropzone} from "@/components/files/import-file-dropzone";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -677,15 +678,16 @@ export default function CurrencyConversionPage() {
               />
             </SimpleGrid>
 
-            <FileInput
+            <ImportFileDropzone label="Adicionar arquivo de câmbio" accept=".pdf,.xlsx,.xls,.csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" formatsLabel="PDF, XLSX, XLS ou CSV" disabled={processingFile} onFiles={files=>setFile(files[0])}>{selectFiles=><FileInput
               label="Arquivo"
               placeholder="Selecione ou arraste o arquivo"
               value={file}
-              onChange={setFile}
+              onChange={value=>value?selectFiles(value):setFile(null)}
+              disabled={processingFile}
               accept=".pdf,.xlsx,.xls,.csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
               leftSection={<IconFileSpreadsheet size={18} />}
               clearable
-            />
+            />}</ImportFileDropzone>
 
             <Alert color="blue">
               Cada movimentação será convertida pela cotação correspondente à

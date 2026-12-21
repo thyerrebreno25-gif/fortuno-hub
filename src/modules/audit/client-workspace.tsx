@@ -1,4 +1,5 @@
 "use client";
+import {ImportFileDropzone} from "@/components/files/import-file-dropzone";
 import {AuditReadingSummary,AuditWorkflowAside,AuditHistoryPanel,AuditBasePanel} from "./workspace-panels";
 import styles from "./portfolio.module.css";
 import {AuditPilotPanel} from "./pilot-panel";
@@ -996,7 +997,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
               Extrato de Movimentações *
             </Text>
 
-            <FileButton onChange={setFile} accept="application/pdf">
+            <ImportFileDropzone label="Adicionar extrato de movimentações da auditoria" accept=".pdf,application/pdf" formatsLabel="PDF" disabled={loading||pilotBusy} hint="Arraste o PDF aqui" onFiles={files=>setFile(files[0])}>{selectFiles=><FileButton onChange={selectFiles} accept=".pdf,application/pdf">
               {(props) => (
                 <Button
                   {...props}
@@ -1007,7 +1008,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
                   {file ? file.name : "Selecionar PDF"}
                 </Button>
               )}
-            </FileButton>
+            </FileButton>}</ImportFileDropzone>
           </div>
 
           <div>
@@ -1015,7 +1016,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
               DRE Gerencial
             </Text>
 
-            <FileButton onChange={setDreFile} accept="application/pdf">
+            <ImportFileDropzone label="Adicionar DRE da auditoria" accept=".pdf,application/pdf" formatsLabel="PDF" disabled={loading||pilotBusy} hint="Arraste o PDF aqui" onFiles={files=>setDreFile(files[0])}>{selectFiles=><FileButton onChange={selectFiles} accept=".pdf,application/pdf">
               {(props) => (
                 <Button
                   {...props}
@@ -1026,7 +1027,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
                   {dreFile ? dreFile.name : "Selecionar PDF"}
                 </Button>
               )}
-            </FileButton>
+            </FileButton>}</ImportFileDropzone>
             <Text size="xs" c="dimmed" mt={4}>
               Recomendada para comparar recorrências por competência.
             </Text>

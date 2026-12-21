@@ -1,4 +1,5 @@
 "use client";
+import {ImportFileDropzone} from "@/components/files/import-file-dropzone";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 import { FilterPanel } from "@/components/filter-panel";
 
@@ -355,19 +356,19 @@ export default function SalesReconciliationPage() {
 
       <Paper withBorder radius="lg" p="lg" mb="lg">
         <Stack gap="lg">
-          <Group justify="space-between" align="flex-end" wrap="wrap">
+          <ImportFileDropzone label="Adicionar planilha de conferência de vendas" accept=".xlsx,.xls" formatsLabel="XLSX ou XLS" disabled={!permission.canImport||reading} onFiles={files=>handleFile(files[0])}>{selectFiles=><Group justify="space-between" align="flex-end" wrap="wrap">
             <div>
               <Text fw={800}>1. Planilha e período</Text>
               <Text size="sm" c="dimmed">O filtro sempre usa a coluna DATA PG, incluindo as duas datas informadas.</Text>
             </div>
-            <FileButton onChange={handleFile} accept=".xlsx,.xls">
+            <FileButton onChange={selectFiles} accept=".xlsx,.xls">
               {(props) => (
                 <Button {...props} disabled={!permission.canImport || reading} loading={reading} leftSection={<IconUpload size={17} />}>
                   {preview ? "Substituir planilha" : "Selecionar planilha"}
                 </Button>
               )}
             </FileButton>
-          </Group>
+          </Group>}</ImportFileDropzone>
 
           {preview ? (
             <>

@@ -1,4 +1,5 @@
 "use client";
+import {ImportFileDropzone} from "@/components/files/import-file-dropzone";
 import {useInvoiceCostCenters} from "@/modules/card-invoices/use-cost-centers";
 import {useAssistantHandoff} from "@/modules/assistant/file-handoff";
 import { FilterPanel } from "@/components/filter-panel";
@@ -648,6 +649,41 @@ export default function FaturasPage() {
     }
   }
 
+  function chooseInvoiceFiles(incoming:File[]) {
+    const containsPdf = incoming.some(
+      (item) =>
+        item.type === "application/pdf" ||
+        item.name.toLowerCase().endsWith(".pdf"),
+    );
+    if (containsPdf && incoming.length > 1) {
+      notifications.show({
+        color: "orange",
+        title: "Seleção não combinada",
+        message:
+          "PDF deve ser enviado sozinho. Para combinar arquivos, selecione somente imagens.",
+      });
+      return;
+    }
+    setFiles((current) => {
+      if (containsPdf) return incoming.slice(0, 1);
+      const withoutPdf = current.filter(
+        (item) =>
+          item.type !== "application/pdf" &&
+          !item.name.toLowerCase().endsWith(".pdf"),
+      );
+      const combined = [...withoutPdf, ...incoming];
+      return combined.filter(
+        (item, index) =>
+          combined.findIndex(
+            (candidate) =>
+              candidate.name === item.name &&
+              candidate.size === item.size &&
+              candidate.lastModified === item.lastModified,
+          ) === index,
+      );
+    });
+  }
+
   function resetPage() {
     setView("upload");
     setProcessing(false);
@@ -1169,7 +1205,7 @@ export default function FaturasPage() {
               </Stack>
             </Paper>
 
-            <Paper
+            <ImportFileDropzone label="Adicionar fatura de cartão" accept={`.pdf,application/pdf,${CARD_INVOICE_IMAGE_ACCEPT}`} formatsLabel="PDF, PNG, JPG ou WebP" multiple disabled={processing} onFiles={chooseInvoiceFiles} hint={null}>{selectFiles=><Paper
               withBorder
               radius="xl"
               p={38}
@@ -1193,47 +1229,14 @@ export default function FaturasPage() {
 
                 <FileButton
                   resetRef={resetRef}
-                  onChange={(selected) => {
-                    const incoming = selected ?? [];
-                    const containsPdf = incoming.some(
-                      (item) =>
-                        item.type === "application/pdf" ||
-                        item.name.toLowerCase().endsWith(".pdf"),
-                    );
-                    if (containsPdf && incoming.length > 1) {
-                      notifications.show({
-                        color: "orange",
-                        title: "Seleção não combinada",
-                        message:
-                          "PDF deve ser enviado sozinho. Para combinar arquivos, selecione somente imagens.",
-                      });
-                      return;
-                    }
-                    setFiles((current) => {
-                      if (containsPdf) return incoming.slice(0, 1);
-                      const withoutPdf = current.filter(
-                        (item) =>
-                          item.type !== "application/pdf" &&
-                          !item.name.toLowerCase().endsWith(".pdf"),
-                      );
-                      const combined = [...withoutPdf, ...incoming];
-                      return combined.filter(
-                        (item, index) =>
-                          combined.findIndex(
-                            (candidate) =>
-                              candidate.name === item.name &&
-                              candidate.size === item.size &&
-                              candidate.lastModified === item.lastModified,
-                          ) === index,
-                      );
-                    });
-                  }}
+                  onChange={selectFiles}
                   accept={`.pdf,application/pdf,${CARD_INVOICE_IMAGE_ACCEPT}`}
                   multiple
                 >
                   {(props) => (
                     <Button
                       {...props}
+                      disabled={processing}
                       leftSection={<IconUpload size={18} />}
                       size="md"
                     >
@@ -1243,10 +1246,10 @@ export default function FaturasPage() {
                 </FileButton>
 
                 <Text size="sm" c="dimmed">
-                  Arraste o arquivo para esta área ou clique para selecionar.
+                  Arraste o arquivo para esta área ou use o botão para selecionar.
                 </Text>
               </Stack>
-            </Paper>
+            </Paper>}</ImportFileDropzone>
 
             {files.length > 0 && (
               <Card withBorder radius="lg">

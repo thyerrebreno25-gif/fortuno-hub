@@ -1,4 +1,5 @@
 "use client";
+import {ImportFileDropzone} from "@/components/files/import-file-dropzone";
 import {useAssistantHandoff} from "@/modules/assistant/file-handoff";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 /* eslint-disable react-hooks/set-state-in-effect */
@@ -418,9 +419,9 @@ export default function NotasFiscaisPage() {
         </div>
         <Group>
           <Button variant="default" leftSection={<IconRefresh size={17} />} onClick={() => void load()} loading={loading}>Atualizar</Button>
-          <FileButton onChange={(files) => void importXml(files)} accept="application/xml,text/xml,.xml" multiple>
+          <ImportFileDropzone label="Adicionar XML de nota de compra" accept="application/xml,text/xml,.xml" formatsLabel="XML de NF-e" multiple disabled={!clientId||!data?.permission.canImport||uploading} hint="Arraste os XMLs aqui" onFiles={importXml}>{selectFiles=><FileButton onChange={selectFiles} accept="application/xml,text/xml,.xml" multiple>
             {(props) => <Button {...props} leftSection={<IconCloudUpload size={18} />} loading={uploading} disabled={!clientId || !data?.permission.canImport}>Importar XML da NF-e</Button>}
-          </FileButton>
+          </FileButton>}</ImportFileDropzone>
         </Group>
       </div>
 
