@@ -13,4 +13,4 @@ export function isExactStatement(reading:PilotReading|null|undefined){
  return movements.length>0&&refs.size===movements.length&&coverage&&movements.every(r=>typeof r.date==="string"&&typeof r.amount==="number"&&Number.isFinite(r.amount))&&new Set(reading.rows.map(r=>r.ref)).size===reading.rows.length&&reading.rows.every(r=>refs.has(r.ref));
 }
 export function requireExactStatement(reading:PilotReading|null|undefined){if(!isExactStatement(reading))throw Error(EXACT_STATEMENT_REQUIRED);}
-export function retiredAutomaticFinding(finding:{source?:string|null;ruleCode?:string|null}){return finding.source==="AUTOMATIC"&&!finding.ruleCode?.startsWith("STATEMENT_")&&!finding.ruleCode?.startsWith("CA_TRANSITORY_");}
+export function retiredAutomaticFinding(finding:{source?:string|null;ruleCode?:string|null}){return finding.source==="AUTOMATIC"&&!finding.ruleCode?.startsWith("STATEMENT_")&&!finding.ruleCode?.startsWith("CA_TRANSITORY_")&&!finding.ruleCode?.startsWith("CA_CLOSING_PENDING_");}

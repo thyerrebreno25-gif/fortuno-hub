@@ -1,5 +1,5 @@
 import {ContaAzulRateLimitError} from "@/modules/purchase-invoices/server/conta-azul-throttle";
-import {closingPendingFrom} from "../closing-pending";
+import {closingPendingFrom,closingPendingFindings} from "../closing-pending";
 import {auditFindingSuggestion,ADJUSTMENT_SUGGESTION_LABEL} from "../finding-suggestions";
 import {analyzeDirectorStandard} from "../director-engine";
 import {directorFacts} from "../director-facts";
@@ -58,8 +58,11 @@ async function readItem(batch:BatchRow,item:BatchItemRow,deadline:number){
  const director=analyzeDirectorStandard({rows:directorFacts(reading,balances),start:reading.start,end:reading.end,historyStart:reading.history.start,clientName:client.name,source});
  const financial=essentialFinancialResult(director.context.currentRecords,director.context.historyRecords,director.findings);
  const closingPending=closingPendingFrom(reading.analysisContext);
+ const pendingFindings=closingPendingFindings(closingPending);
+ financial.metrics.payableFindings+=pendingFindings.filter(f=>f.flow==="PAYABLE").length;
+ financial.metrics.receivableFindings+=pendingFindings.filter(f=>f.flow==="RECEIVABLE").length;
  if(closingPending){financial.metrics.open=closingPending.payable.count+closingPending.receivable.count;financial.metrics.overdue=closingPending.rows.filter(r=>r.outstandingCents!==null&&r.outstandingCents>0&&r.dueDate<reading.end).length;}
- const findings:AuditFindingDraft[]=[...director.findings,...transitoryBalanceFindings(balances)].map(f=>({...f,evidence:[...f.evidence,{label:ADJUSTMENT_SUGGESTION_LABEL,value:auditFindingSuggestion(f)}]}));
+ const findings:AuditFindingDraft[]=[...director.findings,...pendingFindings,...transitoryBalanceFindings(balances)].map(f=>({...f,evidence:[...f.evidence,{label:ADJUSTMENT_SUGGESTION_LABEL,value:auditFindingSuggestion(f)}]}));
  if(balanceUnavailable)findings.push({localId:"BATCH_BALANCES_UNAVAILABLE",ruleCode:"CA_TRANSITORY_BALANCE_UNAVAILABLE",flow:"GENERAL",severity:"WARNING",title:"Conferir contas transitórias e saldos",description:"A leitura dos movimentos foi concluída, mas o saldo das contas transitórias não pôde ser confirmado neste ciclo. O gestor deve conferir os saldos antes de finalizar.",evidence:[{label:"Fechamento",value:reading.end}]});
  const stored:PilotReading={...reading,sourceIdentity,analysisContext:{...reading.analysisContext as object,director:{version:director.version,coverage:director.coverage,context:director.context},directorCandidates:director.findings,metrics:financial.metrics,accountBalances:balances,balanceUnavailable,criteriaVersion:2,criteria:"Extrato de Movimentações: A IDENTIFICAR, comparação do mesmo pagamento com o mês anterior, competência sustentada e linhas realmente duplicadas no período."}};
  await leasedTransaction(batch,async tx=>{

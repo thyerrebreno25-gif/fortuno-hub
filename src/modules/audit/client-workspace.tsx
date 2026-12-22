@@ -203,7 +203,7 @@ function findingType(ruleCode: string): FindingType {
     || ruleCode.startsWith("DRE_MISSING_")
   ) return "MISSING_RECURRING";
   if (ruleCode === "CA_OVERDUE") return "OVERDUE";
-  if (ruleCode === "CA_OPEN") return "OPEN";
+  if (ruleCode === "CA_OPEN" || ruleCode.startsWith("CA_CLOSING_PENDING_")) return "OPEN";
   if (ruleCode.startsWith("CA_COMPETENCE")) return "COMPETENCE";
   if (ruleCode.includes("CATEGORY")) return "CATEGORY";
   if (ruleCode.includes("DUPLICATE")) return "DUPLICATE";
