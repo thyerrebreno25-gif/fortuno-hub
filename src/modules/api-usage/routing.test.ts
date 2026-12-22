@@ -2,14 +2,17 @@ import {describe,it,expect} from "vitest";
 import {chooseAIRoute,complimentaryDayRange,DEFAULT_AI_POLICY,estimatedTokenUSD,selectComplimentaryModel} from "./model";
 const policy={...DEFAULT_AI_POLICY,complimentaryEnabled:true,complimentaryModel:"gpt-5.6-terra"};
 describe("cotas separadas e custos",()=>{
- it("prioriza cota maior, depois menor, depois crédito",()=>{
+ it("usa apenas cotas elegíveis e nunca passa para crédito",()=>{
   expect(chooseAIRoute(policy,{LARGE:0,SMALL:0,paidUSD:0},4000,500)).toMatchObject({model:"gpt-5.6-terra",group:"LARGE",reservedUSD:0});
-  expect(chooseAIRoute(policy,{LARGE:2249999,SMALL:0,paidUSD:0},4000,500)).toMatchObject({model:"gpt-6-luna",group:"SMALL"});
-  expect(chooseAIRoute(policy,{LARGE:2250000,SMALL:225000,paidUSD:0},4000,500)).toMatchObject({model:"gpt-6-luna",group:null,billingRoute:"PAID",reservedUSD:.00065});
+  expect(chooseAIRoute({...policy,complimentaryModel:""},{LARGE:0,SMALL:0,paidUSD:0},4000,500)).toMatchObject({model:"gpt-6-luna",group:"SMALL"});
+  expect(()=>chooseAIRoute({...policy,complimentaryModel:"",paidFallbackEnabled:true},{LARGE:0,SMALL:225000,paidUSD:0},4000,500)).toThrow("uso pago");
  });
- it("inclui a chamada inteira na reserva e respeita pausa paga",()=>{
-  expect(()=>chooseAIRoute({...policy,paidFallbackEnabled:false},{LARGE:2250000,SMALL:224000,paidUSD:0},4000,500)).toThrow("uso pago");
-  expect(()=>chooseAIRoute(policy,{LARGE:2250000,SMALL:225000,paidUSD:.25},1,1)).toThrow("teto");
+ it("reserva entrada e saída e aceita somente chamadas inteiras até 2,2 milhões",()=>{
+  expect(chooseAIRoute(policy,{LARGE:2195500,SMALL:0,paidUSD:0},4000,500)).toMatchObject({reservedTokens:4500,billingRoute:"COMPLIMENTARY_ESTIMATE"});
+  expect(()=>chooseAIRoute(policy,{LARGE:2195501,SMALL:0,paidUSD:0},4000,500)).toThrow("2.200.000");
+  expect(()=>chooseAIRoute(policy,{LARGE:2100000,SMALL:100000,paidUSD:0},1,1)).toThrow("2.200.000");
+  expect(()=>chooseAIRoute(policy,{LARGE:0,SMALL:0,paidUSD:0,totalTokens:2200000},1,1)).toThrow("2.200.000");
+  expect(()=>chooseAIRoute({...policy,complimentaryEnabled:false,paidFallbackEnabled:true},{LARGE:0,SMALL:0,paidUSD:0},1,1)).toThrow("uso pago");
  });
  it("zera a cota às 00h UTC, 21h em Brasília",()=>{
   expect(complimentaryDayRange(new Date("2026-12-15T00:01:00Z")).start.toISOString()).toBe("2026-12-15T00:00:00.000Z");

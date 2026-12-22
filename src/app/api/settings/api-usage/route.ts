@@ -1,9 +1,10 @@
+import {openAISharedBudget} from "@/modules/api-usage/budget";
 import {NextResponse} from "next/server";
 import {z} from "zod";
 import {prisma} from "@/lib/prisma";
 import {apiUsageMember} from "@/modules/api-usage/access";
 import {aiProviderPolicy} from "@/modules/api-usage/server";
-import {AI_FEATURES,AI_PROVIDERS,DEFAULT_AI_MODEL,COMPLIMENTARY_QUOTAS,QUOTA_MARGIN,complimentaryDayRange,aiDay,aiDayRange} from "@/modules/api-usage/model";
+import {AI_FEATURES,AI_PROVIDERS,DEFAULT_AI_MODEL,COMPLIMENTARY_QUOTAS,QUOTA_MARGIN,HUB_DAILY_TOKEN_LIMIT,complimentaryDayRange,aiDay,aiDayRange} from "@/modules/api-usage/model";
 const numeric=(value:unknown)=>value===null||value===undefined?null:Number(value||0);
 export async function GET(request:Request){
  const member=await apiUsageMember();if(!member)return NextResponse.json({error:"Sem permissão para gerenciar APIs de IA."},{status:403});
@@ -18,24 +19,20 @@ export async function GET(request:Request){
  prisma.$queryRaw<Array<Record<string,unknown>>>`SELECT id,provider,feature,model,endpoint,"billingRoute",state,"httpStatus","requestId","startedAt","durationMs","standardCostUSD"::text AS "standardCostUSD","inputTokens"::text AS "inputTokens","outputTokens"::text AS "outputTokens","cachedInputTokens"::text AS "cachedInputTokens" FROM "HubAIRequest" WHERE "organizationId"=${org} AND "startedAt">=${range.start} AND "startedAt"<${range.end} AND (${feature}='' OR feature=${feature}) ORDER BY "startedAt" DESC,id DESC LIMIT 51 OFFSET ${(page-1)*50}`,
  prisma.$queryRaw<Array<{limits:unknown;startedAt:Date;model:string|null;feature:string}>>`SELECT limits,"startedAt",model,feature FROM "HubAIRequest" WHERE "organizationId"=${org} AND provider='OPENAI' AND limits<>'{}'::jsonb ORDER BY "startedAt" DESC LIMIT 1`,
  prisma.$queryRaw<Array<Record<string,unknown>>>`SELECT COALESCE(SUM((m.metadata->'openAiUsage'->>'requests')::int),0)::int AS requests,SUM((m.metadata->'openAiUsage'->>'inputTokens')::bigint)::text AS "inputTokens",SUM((m.metadata->'openAiUsage'->>'outputTokens')::bigint)::text AS "outputTokens" FROM "AssistantMessage" m JOIN "AssistantConversation" c ON c.id=m."conversationId" WHERE c."organizationId"=${org} AND m.role='ASSISTANT' AND m."createdAt">=${range.start} AND m."createdAt"<${range.end} AND m.metadata?'openAiUsage' AND COALESCE(m.metadata->>'centralUsageTracked','false')<>'true'`,
- prisma.$queryRaw<Array<{large:string;small:string;paid:string}>>`SELECT
- COALESCE(SUM(COALESCE("inputTokens"+"outputTokens","reservedTokens")) FILTER (WHERE "complimentaryGroup"='LARGE' AND "startedAt">=${freeRange.start} AND "startedAt"<${freeRange.end}),0)::text AS large,
- COALESCE(SUM(COALESCE("inputTokens"+"outputTokens","reservedTokens")) FILTER (WHERE "complimentaryGroup"='SMALL' AND "startedAt">=${freeRange.start} AND "startedAt"<${freeRange.end}),0)::text AS small,
- COALESCE(SUM(COALESCE("standardCostUSD","reservedUSD")) FILTER (WHERE "billingRoute"='PAID' AND "startedAt">=${paidRange.start} AND "startedAt"<${paidRange.end}),0)::text AS paid
- FROM "HubAIRequest" WHERE "organizationId"=${org} AND provider='OPENAI'`
+ openAISharedBudget(prisma)
  ]);
  const normalize=(row:Record<string,unknown>):Record<string,unknown>&{inputTokens:number|null;outputTokens:number|null;cachedInputTokens:number|null;audioSeconds:number|null}=>({...row,inputTokens:numeric(row.inputTokens),outputTokens:numeric(row.outputTokens),cachedInputTokens:numeric(row.cachedInputTokens),audioSeconds:numeric(row.audioSeconds),standardCostUSD:numeric(row.standardCostUSD)});
  const usage=groups.map(normalize),prior=legacy[0]?normalize(legacy[0]):null;
  const used=usage.filter(row=>row.feature!=="CONNECTION_CHECK").reduce((sum,row)=>sum+Number(row.requests||0),0);
  return NextResponse.json({day,page,history:history.slice(0,50).map(normalize),hasMore:history.length>50,groups:usage,legacy:prior,
-  budget:{asOf:new Date().toISOString(),resetAt:freeRange.end.toISOString(),paidResetAt:paidRange.end.toISOString(),primaryModel:policy.complimentaryModel||"",secondaryModel:DEFAULT_AI_MODEL,quota:COMPLIMENTARY_QUOTAS,margin:QUOTA_MARGIN,largeUsed:Number(budgetRows[0]?.large||0),smallUsed:Number(budgetRows[0]?.small||0),paidUsedUSD:Number(budgetRows[0]?.paid||0)},policy,providers:AI_PROVIDERS.map(row=>({...row,configured:row.id==="OPENAI"&&Boolean(process.env.OPENAI_API_KEY?.trim()),enabled:row.id==="OPENAI"&&policy.enabled})),
+  budget:{asOf:new Date().toISOString(),resetAt:freeRange.end.toISOString(),paidResetAt:paidRange.end.toISOString(),primaryModel:policy.complimentaryModel||"",secondaryModel:DEFAULT_AI_MODEL,quota:COMPLIMENTARY_QUOTAS,margin:QUOTA_MARGIN,dailyTokenLimit:HUB_DAILY_TOKEN_LIMIT,totalUsed:budgetRows.totalTokens,largeUsed:budgetRows.LARGE,smallUsed:budgetRows.SMALL,paidUsedUSD:budgetRows.paidUSD},policy,providers:AI_PROVIDERS.map(row=>({...row,configured:row.id==="OPENAI"&&Boolean(process.env.OPENAI_API_KEY?.trim()),enabled:row.id==="OPENAI"&&policy.enabled})),
   activeProvider:policy.enabled&&process.env.OPENAI_API_KEY?.trim()?"OPENAI":null,
   availableInternalRequests:Math.max(0,policy.dailyRequestLimit-used-Number(prior?.requests||0)),latestLimits:latest[0]||null,
   notice:"Registros novos representam chamadas reais instrumentadas no Hub. Dados anteriores disponíveis abrangem somente o consumo que a Assistente já registrava. Cotas do provedor podem incluir outras aplicações; o saldo financeiro não é inferido por limites de requisições."
  },{headers:{"Cache-Control":"private, no-store"}});
  }catch{return NextResponse.json({error:"Não foi possível consultar o consumo. Confira a instalação do painel de APIs."},{status:503});}
 }
-const input=z.object({complimentaryEnabled:z.boolean().default(false),paidFallbackEnabled:z.boolean().default(true),dailyPaidTextLimitUSD:z.coerce.number().min(0).max(100).default(.25),provider:z.literal("OPENAI"),enabled:z.boolean(),model:z.literal(DEFAULT_AI_MODEL),dailyRequestLimit:z.number().int().min(1).max(100000),fallbackToInternal:z.boolean(),automaticSwitch:z.literal(false),revision:z.number().int().min(0)}).strict();
+const input=z.object({complimentaryEnabled:z.boolean().default(false),paidFallbackEnabled:z.literal(false).default(false),dailyPaidTextLimitUSD:z.coerce.number().min(0).max(0).default(0),provider:z.literal("OPENAI"),enabled:z.boolean(),model:z.literal(DEFAULT_AI_MODEL),dailyRequestLimit:z.number().int().min(1).max(100000),fallbackToInternal:z.boolean(),automaticSwitch:z.literal(false),revision:z.number().int().min(0)}).strict();
 export async function PUT(request:Request){
  const member=await apiUsageMember();if(!member)return NextResponse.json({error:"Sem permissão para gerenciar APIs de IA."},{status:403});
  const parsed=input.safeParse(await request.json().catch(()=>null));if(!parsed.success)return NextResponse.json({error:"Confira o limite e a configuração do provedor. Alternativas ainda não estão conectadas."},{status:400});

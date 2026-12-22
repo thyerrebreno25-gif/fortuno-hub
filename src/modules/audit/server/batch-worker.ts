@@ -22,7 +22,7 @@ import {getRolePermissions} from "@/modules/permissions/permissions";
 import type {AuditFindingDraft} from "../types";
 import {getPreparedReading,savePreparedReading,AUDIT_ANALYSIS_VERSION} from "./preparation";
 import type {AuditAccountBalance} from "../transitory-accounts";
-import {aiDay,aiDayRange} from "@/modules/api-usage/model";
+import {aiDay,aiDayRange,complimentaryDayRange} from "@/modules/api-usage/model";
 export class BatchLeaseLost extends Error{}
 async function leasedTransaction<T>(batch:BatchRow,work:(tx:Prisma.TransactionClient)=>Promise<T>){
  return prisma.$transaction(async tx=>{await lockAuditOrganization(tx,batch.organizationId);const [row]=await tx.$queryRaw<Array<{id:string}>>`SELECT id FROM "AuditBatch" WHERE id=${batch.id} AND "organizationId"=${batch.organizationId} AND "leaseId"=${batch.leaseId} AND "leaseUntil">NOW() AND status='RUNNING' FOR UPDATE`;if(!row)throw new BatchLeaseLost("Lote interrompido ou reiniciado.");return work(tx);},{timeout:20000});
@@ -76,7 +76,7 @@ async function analyzeItem(batch:BatchRow,item:BatchItemRow,executionUserId:stri
  const review={...recheckAuditPilotReview(result.result,segment,[]),cached:result.cached};
  await leasedTransaction(batch,async tx=>{
   const [latest]=await tx.$queryRaw<BatchItemRow[]>`SELECT * FROM "AuditBatchItem" WHERE id=${item.id} AND "batchId"=${batch.id} FOR UPDATE`;if(!latest||latest.reviews.length!==index||latest.phase!=="AI")throw new BatchLeaseLost("Segmento já processado.");
-  const reviews=[...latest.reviews,review],complete=reviews.length===chunks.length;
+  const reviews=[...latest.reviews,review].map((saved,i)=>recheckAuditPilotReview(saved,{...reading,rows:chunks[i],segment:{index:i+1,count:chunks.length,totalRows:reading.rows.length}},[])),complete=reviews.length===chunks.length;
   if(complete){
    const covered=reviews.reduce((sum,r)=>sum+r.analyzedRows,0);if(covered!==reading.rows.length)throw Error("A IA não confirmou a cobertura de todos os títulos. O cliente continua sem conclusão.");
    const unique=new Map(reviews.flatMap(r=>r.points).map(p=>[aiFingerprint({title:p.title,refs:[...p.entryRefs].sort()}),p]));
@@ -114,7 +114,7 @@ export async function runAuditBatchWorker(options:{batchId?:string;organizationI
    if(!item)break;if(item.phase==="AI"&&until-Date.now()<100000)break;
    await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${item.phase==="READ"?"READING":"ANALYZING"},attempts=attempts+1,"updatedAt"=NOW() WHERE id=${item.id}`;});
    try{if(item.phase==="READ")await readItem(batch,item,Math.min(until-5000,Date.now()+210000));else await analyzeItem(batch,item,executionUserId);processed++;}
-   catch(error){if(error instanceof BatchLeaseLost)throw error;const message=error instanceof Error?error.message:"Não foi possível concluir este cliente.",budget=item.phase==="AI"&&budgetFailure(message),retryAt=budget?aiDayRange(aiDay()).end:null;await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${budget?"BUDGET_WAIT":"FAILED"},"nextAttemptAt"=${retryAt},"lastError"=${message.slice(0,900)},"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;});if(budget)break;}
+   catch(error){if(error instanceof BatchLeaseLost)throw error;const message=error instanceof Error?error.message:"Não foi possível concluir este cliente.",budget=item.phase==="AI"&&budgetFailure(message),retryAt=budget?(/tokens|cota|margem/i.test(message)?complimentaryDayRange().end:aiDayRange(aiDay()).end):null;await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${budget?"BUDGET_WAIT":"FAILED"},"nextAttemptAt"=${retryAt},"lastError"=${message.slice(0,900)},"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;});if(budget)break;}
   }
   await refreshBatchState(batch);return {processed};
  }catch(error){

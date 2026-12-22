@@ -1,8 +1,9 @@
+import {openAISharedBudget} from "./budget";
 import {prisma} from "@/lib/prisma";
-import {DEFAULT_AI_POLICY,aiDay,aiDayRange,openAIUsage,safeRateLimits,chooseAIRoute,complimentaryDayRange,estimatedTokenUSD,type AIProviderPolicy,type AIUsageScope} from "./model";
+import {DEFAULT_AI_POLICY,aiDay,aiDayRange,openAIUsage,safeRateLimits,chooseAIRoute,estimatedTokenUSD,type AIProviderPolicy,type AIUsageScope} from "./model";
 export async function aiProviderPolicy(organizationId:string):Promise<AIProviderPolicy>{
  const [row]=await prisma.$queryRaw<AIProviderPolicy[]>`SELECT provider,enabled,model,"dailyRequestLimit","fallbackToInternal","automaticSwitch",revision,"complimentaryModel","modelAvailability","modelsCheckedAt","complimentaryEnabled","paidFallbackEnabled","dailyPaidTextLimitUSD","offerConfirmedAt" FROM "HubAIProvider" WHERE "organizationId"=${organizationId} AND provider='OPENAI'`;
- return row?{...DEFAULT_AI_POLICY,...row,provider:"OPENAI",dailyPaidTextLimitUSD:Number(row.dailyPaidTextLimitUSD??.25)}:{...DEFAULT_AI_POLICY};
+ return row?{...DEFAULT_AI_POLICY,...row,provider:"OPENAI",paidFallbackEnabled:false,dailyPaidTextLimitUSD:0}:{...DEFAULT_AI_POLICY};
 }
 type Payload=Record<string,unknown>;
 export function responseInputBound(payload:Payload,previousTokens=0){
@@ -11,8 +12,9 @@ export function responseInputBound(payload:Payload,previousTokens=0){
  return Math.max(fileInput?1100000:0,bytes+4096+previousTokens);
 }
 async function reserve(scope:AIUsageScope,endpoint:string,requestedModel:string|null,payload:Payload|null){
- const id=crypto.randomUUID(),range=aiDayRange(aiDay()),freeRange=complimentaryDayRange();
+ const id=crypto.randomUUID(),range=aiDayRange(aiDay());
  return prisma.$transaction(async tx=>{
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('ai-provider:OPENAI'))`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"ai-provider:"+scope.organizationId}))`;
   const [stored]=await tx.$queryRaw<AIProviderPolicy[]>`SELECT provider,enabled,model,"dailyRequestLimit","fallbackToInternal","automaticSwitch",revision,"complimentaryModel","modelAvailability","modelsCheckedAt","complimentaryEnabled","paidFallbackEnabled","dailyPaidTextLimitUSD" FROM "HubAIProvider" WHERE "organizationId"=${scope.organizationId} AND provider='OPENAI'`;
   const policy={...DEFAULT_AI_POLICY,...stored};
@@ -28,11 +30,7 @@ async function reserve(scope:AIUsageScope,endpoint:string,requestedModel:string|
   let model=requestedModel,billingRoute=scope.feature==="CONNECTION_CHECK"?"DIAGNOSTIC":endpoint==="files"?"UPLOAD":"AUDIO_NOT_INCLUDED",group:string|null=null,reservedTokens=0,reservedUSD=0;
   if(endpoint==="responses"&&payload){
    if(policy.complimentaryEnabled&&/\b(?:senha|password|api[_ -]?key|access[_ -]?token|refresh[_ -]?token)\s*[:=]\s*\S+/i.test(JSON.stringify(payload).replace(/[\\"]/g,"")))throw Error("Conteúdo com credenciais deve permanecer na consulta interna; não foi enviado à IA compartilhada.");
-   const [used]=await tx.$queryRaw<Array<{large:number;small:number;paid:string}>>`SELECT
-    COALESCE(SUM(COALESCE("inputTokens"+"outputTokens","reservedTokens")) FILTER (WHERE "startedAt">=${freeRange.start} AND "startedAt"<${freeRange.end} AND ("complimentaryGroup"='LARGE' OR ("billingRoute"='UNCLASSIFIED' AND (model LIKE 'gpt-5.4-mini%' OR model LIKE 'gpt-4.1-mini%' OR model LIKE 'gpt-5.6-luna%' OR model LIKE 'gpt-5.6-terra%')))),0)::text AS large,
-    COALESCE(SUM(COALESCE("inputTokens"+"outputTokens","reservedTokens")) FILTER (WHERE "startedAt">=${freeRange.start} AND "startedAt"<${freeRange.end} AND ("complimentaryGroup"='SMALL' OR ("billingRoute"='UNCLASSIFIED' AND model LIKE 'gpt-6-luna%'))),0)::text AS small,
-    COALESCE(SUM(COALESCE("standardCostUSD","reservedUSD")) FILTER (WHERE "billingRoute"='PAID' AND "startedAt">=${range.start} AND "startedAt"<${range.end}),0)::text AS paid
-    FROM "HubAIRequest" WHERE "organizationId"=${scope.organizationId} AND provider='OPENAI'`;
+   const used=await openAISharedBudget(tx);
    let previous=0;
    if(typeof payload.previous_response_id==="string"){
     const [row]=await tx.$queryRaw<Array<{contextTokens:number|null;reservedTokens:number}>>`SELECT "contextTokens","reservedTokens" FROM "HubAIRequest" WHERE "organizationId"=${scope.organizationId} AND "responseId"=${payload.previous_response_id} ORDER BY "startedAt" DESC LIMIT 1`;
@@ -41,7 +39,7 @@ async function reserve(scope:AIUsageScope,endpoint:string,requestedModel:string|
    }
    const output=typeof payload.max_output_tokens==="number"?payload.max_output_tokens:4000;
    if(!Number.isInteger(output)||output<1||output>32000)throw Error("Limite de saída da IA inválido.");
-   const route=chooseAIRoute(policy,{LARGE:Number(used?.large||0),SMALL:Number(used?.small||0),paidUSD:Number(used?.paid||0)},responseInputBound(payload,previous),output);
+   const route=chooseAIRoute(policy,used,responseInputBound(payload,previous),output);
    ({model,billingRoute,group,reservedTokens,reservedUSD}=route);
   }
   await tx.$executeRaw`INSERT INTO "HubAIRequest" (id,"organizationId","userId",provider,feature,model,endpoint,"billingRoute","complimentaryGroup","reservedTokens","reservedUSD") VALUES (${id},${scope.organizationId},${scope.userId||null},'OPENAI',${scope.feature},${model},${endpoint},${billingRoute},${group},${reservedTokens},${reservedUSD})`;
@@ -54,6 +52,9 @@ export async function openAIFetch(scope:AIUsageScope,path:string,init:RequestIni
  let model:string|null=path.startsWith("models/")?path.slice(7):null,payload:Payload|null=null;
  if(typeof init.body==="string"){try{payload=JSON.parse(init.body);model=typeof payload?.model==="string"?payload.model:null;}catch{}}
  else if(init.body instanceof FormData){const value=init.body.get("model");model=typeof value==="string"?value:null;}
+ if(path==="responses"&&(!payload||typeof payload!=="object"||Array.isArray(payload)))throw Error("Informe um corpo JSON válido para reservar os tokens da IA.");
+ if(path==="audio/transcriptions")throw Error("Transcrição de áudio usa cobrança separada e está bloqueada no modo sem uso pago.");
+ if(path==="responses"&&payload&&Array.isArray(payload.tools)&&payload.tools.some(tool=>!tool||typeof tool!=="object"||(tool as Record<string,unknown>).type!=="function"))throw Error("Este recurso da IA tem cobrança separada e está bloqueado no modo sem uso pago.");
  const reservation=await reserve(scope,path==="models"||path.startsWith("models/")?"models":path,model,payload),started=Date.now();
  if(path==="responses"&&payload)init={...init,body:JSON.stringify({...payload,model:reservation.model,service_tier:"default"})};
  try{

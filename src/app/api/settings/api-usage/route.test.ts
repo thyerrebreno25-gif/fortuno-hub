@@ -14,7 +14,7 @@ describe("configuração e privacidade do painel de APIs",()=>{
   expect(m.query).not.toHaveBeenCalled();expect(m.transaction).not.toHaveBeenCalled();
  });
  it("rejeita modelo não solicitado, provedor não implementado e alternância fictícia",async()=>{
-  for(const change of [{model:"other"},{provider:"GEMINI"},{automaticSwitch:true},{dailyRequestLimit:0}]){
+  for(const change of [{model:"other"},{provider:"GEMINI"},{automaticSwitch:true},{dailyRequestLimit:0},{paidFallbackEnabled:true},{dailyPaidTextLimitUSD:.01}]){
    const result=await PUT(new Request("http://localhost/api/settings/api-usage",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({...policy,...change})}));expect(result.status).toBe(400);
   }
   expect(m.transaction).not.toHaveBeenCalled();

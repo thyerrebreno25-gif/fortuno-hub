@@ -37,6 +37,21 @@ function analyze(
 }
 
 describe("analyzeFinancialHistory", () => {
+  it("reconhece parcela paga mesmo com observação e data adicionadas à descrição (regressão Apoyo)",()=>{
+    const history=["09","10","11"].map((month,index)=>entry({id:month,description:`${index+8}/11 - G4 Educação 3/10 ${index+8}/12`,counterparty:"G4 Educacao LTDA",categories:["Treinamentos"],dueDate:`2026-${month}-10`,competenceDate:"2026-04-10",total:1408.33,paid:1408.33}));
+    const current=[entry({id:"dec-paid",description:"6/11 - G4 Educação 3/10 6/12 (Tem saldo para sair no INTER) - 07.12",counterparty:"G4 Educacao LTDA",categories:["Treinamentos"],dueDate:"2026-12-10",paymentDate:"2026-12-10",competenceDate:"2026-04-10",total:1408.33,paid:1408.33})];
+    const result=analyzeFinancialHistory({history,current,historyStart:"2026-09-01",historyEnd:"2026-11-30",periodStart:"2026-12-01",periodEnd:"2026-12-15",today:"2026-12-22"});
+    expect(result.profiles).toHaveLength(1);
+    expect(result.findings.filter(f=>f.ruleCode==="CA_MISSING_RECURRING")).toHaveLength(0);
+  });
+  it("não inventa mensalidade para documentos operacionais de valores e quantidades variáveis",()=>{
+    const history=["01","02","03"].flatMap((month,index)=>Array.from({length:index+1},(_,n)=>entry({id:`${month}-${n}`,description:`${190+n}/26 - Transporte`,counterparty:"TRANSPORTADOR",categories:["Custo operacional"],dueDate:`2026-${month}-10`,total:1200+index*400,paid:1200+index*400})));
+    expect(analyze(history,[]).findings.some(f=>f.ruleCode==="CA_MISSING_RECURRING")).toBe(false);
+  });
+  it("mantém separadas obrigações diferentes do mesmo fornecedor e ignora títulos cancelados",()=>{
+    const history=["01","02","03"].map(month=>entry({id:month,description:"Mensalidade treinamento",counterparty:"ESCOLA",categories:["Treinamento"],dueDate:`2026-${month}-10`,total:1500}));
+    for(const current of [[entry({description:"Compra de livro",counterparty:"ESCOLA",categories:["Treinamento"],dueDate:"2026-04-10",total:1500})],[entry({description:"Mensalidade treinamento (nota adicional)",counterparty:"ESCOLA",categories:["Treinamento"],dueDate:"2026-04-10",status:"CANCELADO",total:1500})]])expect(analyze(history,current).findings.some(f=>f.ruleCode==="CA_MISSING_RECURRING")).toBe(true);
+  });
   it("aprende uma obrigação mensal e aponta a ausência no período atual", () => {
     const result = analyze([
       entry({ id: "jan", dueDate: "2026-01-10" }),

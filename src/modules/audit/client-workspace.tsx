@@ -353,6 +353,18 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
     [bootstrap?.clients, clientId],
   );
 
+  const [recheckingRecurring,setRecheckingRecurring]=useState(false);
+  async function recheckRecurring(){
+    if(!currentAudit)return;
+    setRecheckingRecurring(true);
+    try{
+      const response=await fetch(`/api/audit/${currentAudit.id}/recheck-recurring`,{method:"POST"});
+      const payload=await response.json();if(!response.ok)throw Error(payload.error||"Não foi possível revalidar as recorrências.");
+      await load(currentAudit.id);onAuditChange?.(currentAudit.id);
+      notifications.show({title:"Recorrências revalidadas",message:payload.message,color:"teal"});
+    }catch(error){notifications.show({title:"Revalidação",message:error instanceof Error?error.message:"Não foi possível revalidar.",color:"red"});}
+    finally{setRecheckingRecurring(false);}
+  }
   async function load(overrideAuditId=openedAuditId) {
     const [bootResponse, auditsResponse] = await Promise.all([
       fetch("/api/audit/bootstrap", { cache: "no-store" }),
@@ -1400,7 +1412,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
         </>
       )}
 
-<AuditReadingSummary findings={currentAudit.findings}/>{currentAudit.summary?.source==="CONTA_AZUL_API"&&<details><summary>Ferramentas de conferência do piloto</summary><AuditPilotPanel auditId={currentAudit.id} clientId={currentAudit.client.id} role={bootstrap.currentUser.role} completed={currentAudit.status==="COMPLETED"} onBusyChange={setPilotBusy}/></details>}<AuditBasePanel audit={currentAudit} movements={analysis?.movements}/></Stack></Tabs.Panel><Tabs.Panel value="history" pt="md"><AuditHistoryPanel findings={currentAudit.findings}/></Tabs.Panel></Tabs>
+<AuditReadingSummary findings={currentAudit.findings}/>{isSupervisor&&currentAudit.status!=="COMPLETED"&&currentAudit.summary?.source==="CONTA_AZUL_API"&&<Paper withBorder p="sm"><Group justify="space-between"><div><Text size="sm" fw={600}>Conferência das recorrências</Text><Text size="xs" c="dimmed">Revalida avisos sobre a base integral já salva, sem nova chamada à IA. Preserva o histórico e as decisões do gestor.</Text></div><Button size="xs" variant="light" loading={recheckingRecurring} disabled={jobActive||pilotBusy} onClick={()=>void recheckRecurring()}>Revalidar recorrências</Button></Group></Paper>}{currentAudit.summary?.source==="CONTA_AZUL_API"&&<details><summary>Ferramentas de conferência do piloto</summary><AuditPilotPanel auditId={currentAudit.id} clientId={currentAudit.client.id} role={bootstrap.currentUser.role} completed={currentAudit.status==="COMPLETED"} onBusyChange={setPilotBusy}/></details>}<AuditBasePanel audit={currentAudit} movements={analysis?.movements}/></Stack></Tabs.Panel><Tabs.Panel value="history" pt="md"><AuditHistoryPanel findings={currentAudit.findings}/></Tabs.Panel></Tabs>
       )}
 
       <Modal

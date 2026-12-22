@@ -108,7 +108,9 @@ function normalize(value: unknown) {
 }
 
 function normalizedDescription(value: string) {
-  return normalize(value.replace(/\b\d{1,3}\s*\/\s*\d{1,3}\b/g," "))
+  // Operator notes and dates are not a new obligation. Keep the party and
+  // substantive description so two different services are still distinct.
+  return normalize(value.replace(/\((?:tem saldo|saldo para|pagar pelo|pagar no|pago pelo|pago no)[^)]*\)/gi," ").replace(/\b\d{1,3}\s*\/\s*\d{1,3}\b/g," ").replace(/\b\d{1,2}[.\-]\d{1,2}(?:[.\-]\d{2,4})?\b/g," "))
     .replace(/\b(?:JANEIRO|FEVEREIRO|MARCO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO)\b/g," ")
     .replace(/\b(?:NF|NFE|FATURA|PARCELA|DOC|NUMERO)\s*\d+\b/g, " ")
     .replace(/\b\d{2,}\b/g, " ")
@@ -319,6 +321,13 @@ function buildProfiles(
     if (!recurring) return [];
 
     const countByMonth = observedMonths.map((month) => entries.filter((entry) => monthKey(entry.dueDate) === month).length);
+    // Repeated trading/shipping documents are not necessarily subscriptions.
+    // A non-semantic recurrence needs stable quantities AND amounts, rather
+    // than merely the same supplier appearing in consecutive months.
+    if(!isSemantic){
+      const amounts=entries.map(entry=>entry.total),reference=median(amounts);
+      if(new Set(countByMonth).size!==1||reference<=0||amounts.some(amount=>Math.abs(amount-reference)>Math.max(1,reference*0.05)))return [];
+    }
     const expectedMonthlyCount = Math.max(1, median(countByMonth));
     const offsets = entries.flatMap((entry) => {
       if (!entry.competenceDate) return [];
@@ -380,7 +389,7 @@ export function analyzeFinancialHistory(input: {
       const lastDay=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).getUTCDate();
       const from=input.periodStart>month+"-01"?input.periodStart:month+"-01",to=input.periodEnd<`${month}-${String(lastDay).padStart(2,"0")}`?input.periodEnd:`${month}-${String(lastDay).padStart(2,"0")}`;
       const expected=from>today?0:expectedOccurrencesInPeriod(profile,from,to>today?today:to),found=matches.filter(entry=>entry.dueDate>=from&&entry.dueDate<=to);
-      if(expected>found.length)findings.push({localId:findingId("CA_MISSING_RECURRING",profile.key+month),ruleCode:"CA_MISSING_RECURRING",flow:profile.flow,title:`${profile.label} não identificado em ${month}`,description:`O histórico indica ${expected} lançamento(s) esperado(s) no intervalo, mas apenas ${found.length} foi identificado. Confirme se faltam pagamentos ou se a obrigação deixou de se aplicar.`,severity:severityForProfile(profile),subject:profile.label,category:profile.category,competence:month,evidence:[{label:"Meses com ocorrência",value:profile.observedMonths.join(", ")},{label:"Dias habituais de vencimento",value:profile.expectedDueDays.join(", ")},{label:"Quantidade esperada no intervalo",value:String(expected)},{label:"Quantidade localizada",value:String(found.length)}]});
+      if(expected>found.length)findings.push({localId:findingId("CA_MISSING_RECURRING",profile.key+month),ruleCode:"CA_MISSING_RECURRING",flow:profile.flow,title:`Conferir recorrência de ${profile.label} em ${month}`,description:`O histórico sugere ${expected} lançamento(s) com vencimento entre ${from} e ${to}, mas apenas ${found.length} foi identificado com o mesmo vínculo. Isso não comprova falta de pagamento: confira descrição, fornecedor, baixas e vencimentos fora do recorte antes de orientar um ajuste.`,severity:severityForProfile(profile),subject:profile.label,category:profile.category,competence:month,evidence:[{label:"Base da comparação",value:`Títulos por vencimento de ${from} a ${to}; não representa todos os pagamentos do mês.`},{label:"Meses com ocorrência",value:profile.observedMonths.join(", ")},{label:"Dias habituais de vencimento",value:profile.expectedDueDays.join(", ")},{label:"Quantidade esperada no intervalo",value:String(expected)},{label:"Quantidade localizada",value:String(found.length)}]});
       const completeMonth=from===month+"-01"&&to===`${month}-${String(lastDay).padStart(2,"0")}`;
       const previousMonth=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7))-2,1,12)).toISOString().slice(0,7);
       const previousEntries=[...input.history,...input.current].filter(entry=>monthKey(entry.dueDate)===previousMonth&&recurrenceIdentity(entry)?.key===profile.key&&!/CANCELADO|PERDIDO/.test(normalize(entry.status)));

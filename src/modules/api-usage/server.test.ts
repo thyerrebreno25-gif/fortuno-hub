@@ -4,7 +4,7 @@ vi.mock("@/lib/prisma",()=>({prisma:{$queryRaw:m.query,$executeRaw:m.execute,$tr
 import {aiProviderPolicy,openAIFetch} from "./server";
 import {aiDayRange,estimatedTokenUSD,openAIUsage,safeRateLimits} from "./model";
 const scope={organizationId:"org1",userId:"u1",feature:"ASSISTANT" as const};
-const policy={provider:"OPENAI",enabled:true,model:"gpt-6-luna",dailyRequestLimit:50,fallbackToInternal:true,automaticSwitch:false,revision:1};
+const policy={provider:"OPENAI",enabled:true,model:"gpt-6-luna",dailyRequestLimit:50,fallbackToInternal:true,automaticSwitch:false,revision:1,complimentaryEnabled:true,complimentaryModel:"gpt-5.6-terra"};
 beforeEach(()=>{vi.resetAllMocks();m.query.mockResolvedValue([policy]);m.txquery.mockResolvedValue([]).mockResolvedValueOnce([policy]).mockResolvedValueOnce([{count:0}]);m.execute.mockResolvedValue(1);m.txexecute.mockResolvedValue(1);m.transaction.mockImplementation(fn=>fn({$queryRaw:m.txquery,$executeRaw:m.txexecute}));});
 afterEach(()=>vi.unstubAllGlobals());
 describe("medição e controle de APIs",()=>{
@@ -21,15 +21,15 @@ describe("medição e controle de APIs",()=>{
  });
  it("desativação bloqueia novas chamadas antes da rede",async()=>{
   m.txquery.mockReset().mockResolvedValue([{...policy,enabled:false}]);const remote=vi.fn();vi.stubGlobal("fetch",remote);
-  await expect(openAIFetch(scope,"responses",{})).rejects.toThrow("desativada");expect(remote).not.toHaveBeenCalled();expect(m.txexecute).toHaveBeenCalledTimes(1);
+  await expect(openAIFetch(scope,"responses",{body:JSON.stringify({input:"texto"})})).rejects.toThrow("desativada");expect(remote).not.toHaveBeenCalled();expect(m.txexecute).toHaveBeenCalledTimes(2);
  });
  it("limite é reservado sob trava e não tenta outro provedor pago",async()=>{
   m.txquery.mockReset().mockResolvedValueOnce([{...policy,dailyRequestLimit:1}]).mockResolvedValueOnce([{count:1}]);const remote=vi.fn();vi.stubGlobal("fetch",remote);
-  await expect(openAIFetch(scope,"responses",{})).rejects.toThrow("limite diário");expect(remote).not.toHaveBeenCalled();expect(m.execute).not.toHaveBeenCalled();
+  await expect(openAIFetch(scope,"responses",{body:JSON.stringify({input:"texto"})})).rejects.toThrow("limite diário");expect(remote).not.toHaveBeenCalled();expect(m.execute).not.toHaveBeenCalled();
  });
  it("falha de rede não é repetida e não aparece como consumo confirmado de tokens",async()=>{
   const remote=vi.fn().mockRejectedValue(new Error("network"));vi.stubGlobal("fetch",remote);
-  await expect(openAIFetch(scope,"responses",{})).rejects.toThrow("network");
+  await expect(openAIFetch(scope,"responses",{body:JSON.stringify({input:"texto"})})).rejects.toThrow("network");
   expect(remote).toHaveBeenCalledTimes(1);expect(JSON.stringify(m.execute.mock.calls)).toContain("NETWORK_ERROR");
  });
  it("diagnóstico de modelo pode funcionar com provedor pausado sem gerar texto",async()=>{
@@ -61,10 +61,10 @@ describe("roteamento da oferta e orçamento",()=>{
   expect(JSON.stringify(m.txexecute.mock.calls)).toContain("COMPLIMENTARY_ESTIMATE");
   expect(JSON.stringify(m.execute.mock.calls)).toContain("resp_test");
  });
- it("bloqueia antes da rede quando a reserva excede US$0,25",async()=>{
+ it("bloqueia antes da rede quando a reserva excede 2,2 milhões de tokens",async()=>{
   m.txquery.mockReset().mockResolvedValue([]).mockResolvedValueOnce([{...policy,complimentaryEnabled:true}]).mockResolvedValueOnce([{count:0}]).mockResolvedValueOnce([{large:2250000,small:225000,paid:".2499"}]);
   const remote=vi.fn();vi.stubGlobal("fetch",remote);
-  await expect(openAIFetch(scope,"responses",{body:JSON.stringify({model:"gpt-6-luna",input:"texto",max_output_tokens:1500})})).rejects.toThrow("teto diário");
+  await expect(openAIFetch(scope,"responses",{body:JSON.stringify({model:"gpt-6-luna",input:"texto",max_output_tokens:1500})})).rejects.toThrow("2.200.000");
   expect(remote).not.toHaveBeenCalled();
  });
  it("não reaproveita cadeia sem reserva de contexto e não envia credenciais compartilhadas",async()=>{
@@ -74,3 +74,6 @@ describe("roteamento da oferta e orçamento",()=>{
   expect(remote).not.toHaveBeenCalled();
  });
 });
+
+it("serializes reservations against the shared credential and includes output capacity",async()=>{m.txquery.mockReset().mockResolvedValue([]).mockResolvedValueOnce([policy]).mockResolvedValueOnce([{count:0}]).mockResolvedValueOnce([{large:"2190000",small:"0",paid:"0",total:"2190000"}]);const remote=vi.fn();vi.stubGlobal("fetch",remote);await expect(openAIFetch(scope,"responses",{body:JSON.stringify({input:"x".repeat(6000),max_output_tokens:1000})})).rejects.toThrow("2.200.000");expect(remote).not.toHaveBeenCalled();expect(JSON.stringify(m.txexecute.mock.calls)).toContain("ai-provider:OPENAI");});
+it("rejects unmetered bodies and separately billed audio/tools before network access",async()=>{const remote=vi.fn();vi.stubGlobal("fetch",remote);await expect(openAIFetch(scope,"responses",{})).rejects.toThrow("JSON válido");await expect(openAIFetch(scope,"audio/transcriptions",{body:new FormData()})).rejects.toThrow("cobrança separada");await expect(openAIFetch(scope,"responses",{body:JSON.stringify({input:"texto",tools:[{type:"web_search"}]})})).rejects.toThrow("cobrança separada");expect(remote).not.toHaveBeenCalled();});
