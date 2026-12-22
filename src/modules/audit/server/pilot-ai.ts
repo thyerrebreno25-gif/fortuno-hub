@@ -15,7 +15,13 @@ export function validatePilotAIOutput(value:unknown,reading:PilotReading,rules:P
  if(result.ruleReviews.length!==ids.size||new Set(result.ruleReviews.map(r=>r.ruleId)).size!==ids.size||result.ruleReviews.some(r=>!ids.has(r.ruleId)))throw Error("A IA não conferiu todos os apontamentos originais corretamente.");
  const validationNotes:string[]=[];
  if((reading.segment?.count||1)>1){
-  const absence=(text:string)=>/ausen|falt(?:a|am|ante)|nao (?:foi |foram |ha |se )?(?:localiz|identific|encontr|consta|aparec)|sem (?:lancamento|pagamento|recebimento)/.test(text.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase());
+  const absence=(text:string)=>{
+   const normalized=text.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+   // A missing field on a cited record IS observable within one segment.
+   // This guard concerns missing records/obligations, not those field checks.
+   if(/categoria|competencia|centro de custo|documento|comprovante|anexo|data (?:de |do |da )?(?:baixa|pagamento|vencimento)/.test(normalized)&&!/ausencia de (?:pagamento|recebimento|lancamento|titulo)|falta de (?:pagamento|recebimento|lancamento|titulo)/.test(normalized))return false;
+   return /ausen|falt(?:a|am|ante)|nao (?:foi |foram |ha |se )?(?:localiz|identific|encontr|consta|aparec)|sem (?:lancamento|pagamento|recebimento)/.test(normalized);
+  };
   const before=result.points.length;
   result.points=result.points.filter(point=>!absence(point.title));
   if(before!==result.points.length)validationNotes.push("Sugestões de ausência geradas a partir de um segmento foram retiradas: ausência de lançamento exige cruzamento da base integral, não apenas de títulos do trecho.");
