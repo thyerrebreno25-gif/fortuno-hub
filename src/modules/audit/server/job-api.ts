@@ -27,7 +27,7 @@ export async function auditJobStatus(request:Request){try{
  }
  if(!id)return NextResponse.json({job:null},{headers:auditPrivateHeaders});
  const batch=await getAccessibleBatch(member,id);
- const rows=await prisma.$queryRaw<Array<{auditId:string|null;phase:string;progress:AuditReadProgress|null;nextAttemptAt:Date|null;status:string;recordCount:number;segmentCount:number;segmentsDone:number;lastError:string|null;readAt:string|null;balances:AuditAccountBalance[]|null}>>`SELECT "auditId",phase,progress,"nextAttemptAt",status,"recordCount","segmentCount","segmentsDone","lastError",reading->>'readAt' AS "readAt",reading#>'{analysisContext,accountBalances}' AS balances FROM "AuditBatchItem" WHERE "batchId"=${id}`;
+ const rows=await prisma.$queryRaw<Array<{closingPending:import("../closing-pending").ClosingPending|null;auditId:string|null;phase:string;progress:AuditReadProgress|null;nextAttemptAt:Date|null;status:string;recordCount:number;segmentCount:number;segmentsDone:number;lastError:string|null;readAt:string|null;balances:AuditAccountBalance[]|null}>>`SELECT CASE WHEN status='READY_REVIEW' THEN reading#>'{analysisContext,closingPending}' ELSE NULL END AS "closingPending","auditId",phase,progress,"nextAttemptAt",status,"recordCount","segmentCount","segmentsDone","lastError",reading->>'readAt' AS "readAt",reading#>'{analysisContext,accountBalances}' AS balances FROM "AuditBatchItem" WHERE "batchId"=${id}`;
  const items=rows.map(({balances,...item})=>({...item,progress:auditItemProgress(item),balanceCoverage:closingBalanceCoverage(balances,batch.periodEnd)}));
  return NextResponse.json({job:{id,status:batch.status,mode:batch.mode,items}},{headers:auditPrivateHeaders});
  }catch(error){return auditBatchError(error);}}

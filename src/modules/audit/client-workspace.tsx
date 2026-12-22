@@ -1,6 +1,7 @@
 "use client";
 import {AuditResultOverview,AuditDirectorCoverage,type AuditOverviewSummary} from "./result-overview";
 import {ImportFileDropzone} from "@/components/files/import-file-dropzone";
+import {ClosingPendingPanel} from "./closing-pending-panel";
 import {AuditReadingSummary,AuditWorkflowAside,AuditHistoryPanel,AuditBasePanel} from "./workspace-panels";
 import styles from "./portfolio.module.css";
 import {AuditPilotPanel} from "./pilot-panel";
@@ -921,6 +922,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
       </Group>
 
       {isSupervisor&&<Group justify="space-between"><Text size="xs" c="dimmed">Coleta direta do Conta Azul por data efetiva: baixas, parcelas em aberto e transferências. Sincronize para preparar a base e os saldos antes de auditar.</Text><Button variant="light" leftSection={<IconRefresh size={16}/>} disabled={!clientId||jobActive||pilotBusy||loading} loading={automaticLoading} onClick={()=>void runContaAzulAnalysis(true)}>Sincronizar agora</Button></Group>}
+      <ClosingPendingPanel summary={job?.mode==="WARM"&&job.items?.[0]?.closingPending?{closingPending:job.items[0].closingPending}:currentAudit?.summary||{closingPending:job?.items?.[0]?.closingPending}}/>
       <AuditJobNotice job={job} statementRequested={statementRequested} error={jobError} onImport={openStatementImport} onResume={()=>void resumeJob()}/>
       <details className={styles.setup} open={!currentAudit||importOpened}><summary>{currentAudit?"Nova leitura e critérios da análise":"Iniciar a leitura dos dados"}</summary><div className={styles.setupContent}>
       <Paper withBorder radius="lg" p="lg">
