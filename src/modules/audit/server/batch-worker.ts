@@ -66,13 +66,13 @@ async function readItem(batch:BatchRow,item:BatchItemRow,deadline:number){
   await tx.$executeRaw`UPDATE "AuditBatchItem" SET "auditId"=${auditId},reading=${JSON.stringify(stored)}::jsonb,"recordCount"=${reading.rows.length},"segmentCount"=${auditReadingSegments(reading.rows).length},"segmentsDone"=0,reviews='[]',phase='AI',status='ANALYZING',"lastError"=NULL,"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;
  });
 }
-async function analyzeItem(batch:BatchRow,item:BatchItemRow){
+async function analyzeItem(batch:BatchRow,item:BatchItemRow,executionUserId:string){
  const reading=item.reading;if(!reading||!item.auditId)throw Error("A base conferida deste cliente está indisponível. Refaça a leitura.");
  const chunks=auditReadingSegments(reading.rows),index=item.reviews.length;if(index>=chunks.length)throw Error("Estado de cobertura inconsistente. Confira os segmentos antes de tentar novamente.");
  const fullContext=reading.analysisContext&&typeof reading.analysisContext==="object"?reading.analysisContext as Record<string,unknown>:{},candidates=Array.isArray(fullContext.directorCandidates)?fullContext.directorCandidates as AuditFindingDraft[]:[],refs=new Set(chunks[index].map(r=>r.ref));
  const segment:PilotReading={...reading,analysisContext:{...fullContext,directorCandidates:candidates.filter(f=>f.evidence.some(e=>refs.has(e.label))).slice(0,12)},rows:chunks[index],segment:{index:index+1,count:chunks.length,totalRows:reading.rows.length},limitations:[...reading.limitations,`Esta etapa examinou o segmento ${index+1} de ${chunks.length}; a análise do cliente só será concluída após todos os segmentos.`]};
  const fingerprint=aiFingerprint({v:AUDIT_ANALYSIS_VERSION,clientId:reading.clientId,start:reading.start,end:reading.end,hash:reading.hash,sourceIdentity:reading.sourceIdentity,context:JSON.stringify(reading.analysisContext,(key,value)=>key==="checkedAt"?undefined:value),index});
- const result=await withAIArtifact(batch.organizationId,"AUDIT_BATCH_SEGMENT",fingerprint,()=>analyzeAuditPilot({organizationId:batch.organizationId,userId:batch.reviewerId},segment,[],"AUDIT_BATCH"));
+ const result=await withAIArtifact(batch.organizationId,"AUDIT_BATCH_SEGMENT",fingerprint,()=>analyzeAuditPilot({organizationId:batch.organizationId,userId:executionUserId},segment,[],"AUDIT_BATCH"));
  const review={...recheckAuditPilotReview(result.result,segment,[]),cached:result.cached};
  await leasedTransaction(batch,async tx=>{
   const [latest]=await tx.$queryRaw<BatchItemRow[]>`SELECT * FROM "AuditBatchItem" WHERE id=${item.id} AND "batchId"=${batch.id} FOR UPDATE`;if(!latest||latest.reviews.length!==index||latest.phase!=="AI")throw new BatchLeaseLost("Segmento já processado.");
@@ -97,13 +97,23 @@ export async function runAuditBatchWorker(options:{batchId?:string;organizationI
  let processed=0;
  try{
   const member=await prisma.organizationMember.findFirst({where:{organizationId:batch.organizationId,userId:batch.reviewerId,active:true},select:{id:true,role:true,isTeamLeader:true,teamMembers:{select:{userId:true}}}}),permissions=member?await getRolePermissions(batch.organizationId,member.role):null;
-  if(!member||!canSuperviseAudit(member.role,member.isTeamLeader)||!permissions?.AUDIT.canView||!permissions.AUDIT.canEdit)throw Error("O gestor responsável não possui mais acesso à Auditoria.");
+  if(!member||!canSuperviseAudit(member.role,member.isTeamLeader))throw Error("O gestor responsável não está mais ativo para revisar a Auditoria.");
+  let executionUserId=batch.reviewerId;
+  if(!permissions?.AUDIT.canView||!permissions.AUDIT.canEdit){
+   // A Master may initiate a portfolio for a supervisor who lacks the Audit UI.
+   // Execute with the initiating administrator's existing rights; do not grant
+   // the reviewer new permissions or change the assigned portfolio/reviewer.
+   const creator=await prisma.organizationMember.findFirst({where:{organizationId:batch.organizationId,userId:batch.createdById,active:true},select:{role:true}});
+   const creatorPermissions=creator&&isAuditAdministrator(creator.role)?await getRolePermissions(batch.organizationId,creator.role):null;
+   if(!creatorPermissions?.AUDIT.canView||!creatorPermissions.AUDIT.canEdit)throw Error("O gestor revisor e o administrador que iniciou o lote não possuem autorização ativa para executar a Auditoria.");
+   executionUserId=batch.createdById;
+  }
   if(!isAuditAdministrator(member.role)){const permitted=new Set((await auditBatchClients({...member,userId:batch.reviewerId,organizationId:batch.organizationId})).map(c=>c.id)),items=await prisma.$queryRaw<Array<{clientId:string}>>`SELECT "clientId" FROM "AuditBatchItem" WHERE "batchId"=${batch.id}`;if(items.some(i=>!permitted.has(i.clientId)))throw Error("A carteira do gestor mudou. O administrador deve revisar o acesso antes da retomada.");}
   while(until-Date.now()>75000){
    const [item]=await prisma.$queryRaw<BatchItemRow[]>`SELECT * FROM "AuditBatchItem" WHERE "batchId"=${batch.id} AND status IN ('QUEUED','READING','ANALYZING') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt"<=NOW()) ORDER BY CASE WHEN phase='AI' THEN 0 ELSE 1 END,"createdAt" LIMIT 1`;
    if(!item)break;if(item.phase==="AI"&&until-Date.now()<100000)break;
    await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${item.phase==="READ"?"READING":"ANALYZING"},attempts=attempts+1,"updatedAt"=NOW() WHERE id=${item.id}`;});
-   try{if(item.phase==="READ")await readItem(batch,item,Math.min(until-5000,Date.now()+210000));else await analyzeItem(batch,item);processed++;}
+   try{if(item.phase==="READ")await readItem(batch,item,Math.min(until-5000,Date.now()+210000));else await analyzeItem(batch,item,executionUserId);processed++;}
    catch(error){if(error instanceof BatchLeaseLost)throw error;const message=error instanceof Error?error.message:"Não foi possível concluir este cliente.",budget=item.phase==="AI"&&budgetFailure(message),retryAt=budget?aiDayRange(aiDay()).end:null;await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${budget?"BUDGET_WAIT":"FAILED"},"nextAttemptAt"=${retryAt},"lastError"=${message.slice(0,900)},"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;});if(budget)break;}
   }
   await refreshBatchState(batch);return {processed};
