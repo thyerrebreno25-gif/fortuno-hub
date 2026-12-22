@@ -13,8 +13,8 @@ export async function readDirectAuditStatement(clientId:string,start:string,end:
  const movements=source.movements.filter(r=>r.sourceKind!=="OPEN"),historyMovements=source.historyMovements.filter(r=>r.sourceKind!=="OPEN");
  const reading=documentAuditReading(clientId,start,end,{movements,historyMovements},{allowEmpty:true});
  reading.readAt=source.collectedAt;
- await options.onProgress?.({stage:"CLOSING_PENDING",percent:45,detail:"Conferindo pendências até o fechamento, incluindo vencimentos antigos"});
- const closingPending=await collectClosingPending(clientId,end,{deadline,request,onProgress:options.onProgress});
+ await options.onProgress?.({stage:"CLOSING_PENDING",percent:45,detail:"Conferindo pendências com vencimento no período auditado"});
+ const closingPending=await collectClosingPending(clientId,start,end,{deadline,request,onProgress:options.onProgress});
  reading.hash=aiFingerprint({statement:reading.hash,closingPending:closingPending.rows});
  reading.analysisContext={...reading.analysisContext as object,source:"CONTA_AZUL_MOVEMENTS",closingPending,sourceProof:{verified:source.verified,method:"CA_PAYMENTS_AND_TRANSFERS",rows:movements.length+historyMovements.length,streams:source.trace.filter(p=>p.page===1&&!p.control).length,controls:source.trace.filter(p=>p.page===1&&p.control).length},trace:source.trace};
  reading.limitations=source.limitations;

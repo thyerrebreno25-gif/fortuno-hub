@@ -5,7 +5,7 @@ import {createAuditBatch} from "./batch-store";
 import {auditBatchClients} from "./batch-access";
 import type {PilotReading} from "./pilot-reading";
 import type {Prisma} from "@/generated/prisma/client";
-export const AUDIT_ANALYSIS_VERSION=8;
+export const AUDIT_ANALYSIS_VERSION=9;
 export const preparedBaseKey=(clientId:string,start:string,end:string,months:number)=>aiFingerprint({v:AUDIT_ANALYSIS_VERSION,clientId,start,end,months});
 export function freshPreparedReading(reading:PilotReading|undefined,now=Date.now()){
  const age=reading?now-Date.parse(reading.readAt):Infinity;

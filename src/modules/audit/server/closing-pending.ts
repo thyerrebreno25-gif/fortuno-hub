@@ -10,13 +10,13 @@ const date=(v:unknown)=>auditDate(typeof v==="string"?v.slice(0,10):null);
 const signature=(rows:Row[])=>JSON.stringify([...rows].sort((a,b)=>String(a.id).localeCompare(String(b.id))),(k,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
 function windows(from:string,to:string){const result:Array<[string,string]>=[];while(from<=to){const end=new Date(from+"T12:00:00Z");end.setUTCDate(end.getUTCDate()+364);const until=end.toISOString().slice(0,10)<to?end.toISOString().slice(0,10):to;result.push([from,until]);const next=new Date(until+"T12:00:00Z");next.setUTCDate(next.getUTCDate()+1);from=next.toISOString().slice(0,10);}return result;}
 
-/** Due-through-closing obligations, separate from cash statement movements. */
-export async function collectClosingPending(clientId:string,end:string,options:{deadline:number;request?:typeof contaAzulRequest;onProgress?:AuditProgressReporter}):Promise<ClosingPending>{
- if(!auditDate(end))throw Error("Data de fechamento inválida para as pendências.");
+/** Obligations due inside the audited interval, reconstructed at its closing. */
+export async function collectClosingPending(clientId:string,start:string,end:string,options:{deadline:number;request?:typeof contaAzulRequest;onProgress?:AuditProgressReporter}):Promise<ClosingPending>{
+ if(!auditDate(start)||!auditDate(end)||start>end)throw Error("Período inválido para as pendências.");
  const request=options.request||contaAzulRequest,readAt=new Date().toISOString(),today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  if(end>today)throw Error("O fechamento das pendências não pode estar no futuro.");
- const coverageStart="1900-01-01",controller=new AbortController();let failure:unknown=null;
- async function get(path:string){if(failure)throw failure;if(Date.now()>=options.deadline)throw Error("A leitura das pendências antigas não terminou no tempo disponível. Nenhum total parcial foi confirmado.");return request<unknown>(clientId,path,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(Math.max(1,Math.min(20000,options.deadline-Date.now())))])});}
+ const coverageStart=start,controller=new AbortController();let failure:unknown=null;
+ async function get(path:string){if(failure)throw failure;if(Date.now()>=options.deadline)throw Error("A leitura das pendências do período não terminou no tempo disponível. Nenhum total parcial foi confirmado.");return request<unknown>(clientId,path,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(Math.max(1,Math.min(20000,options.deadline-Date.now())))])});}
  async function pages(path:string,filters:Record<string,string>,size=1000){const rows:Row[]=[],seen=new Set<string>();let expected:number|null=null;for(let page=1;page<=200;page++){
   const body=record(await get(path+"?"+new URLSearchParams({...filters,pagina:String(page),tamanho_pagina:String(size)})));
   if(!Array.isArray(body.itens)||!Number.isInteger(body.itens_totais)||Number(body.itens_totais)<0||expected!==null&&expected!==body.itens_totais)throw Error("O CA não confirmou a paginação integral das pendências.");expected=Number(body.itens_totais);
@@ -27,17 +27,16 @@ export async function collectClosingPending(clientId:string,end:string,options:{
  const rows:ClosingPendingRow[]=[];
  for(const [flow,path,contact] of [["PAYABLE","/v1/financeiro/contas-a-pagar","fornecedor"],["RECEIVABLE","/v1/financeiro/contas-a-receber","cliente"]] as const){
   const candidates=new Map<string,Row>(),queries=windows(coverageStart,end).map(([a,b])=>({data_vencimento_de:a,data_vencimento_ate:b,status:"EM_ABERTO,ATRASADO,RECEBIDO_PARCIAL"} as Record<string,string>));
-  // A currently settled old title can still have been open at the closing date.
+  // A title due in this interval may have been settled only after closing.
   const next=new Date(end+"T12:00:00Z");next.setUTCDate(next.getUTCDate()+1);const after=next.toISOString().slice(0,10);
-  for(const [a,b] of windows(after,today))queries.push({data_alteracao_de:a+"T00:00:00",data_alteracao_ate:b+"T23:59:59"});
+  for(const [a,b] of windows(after,today))for(const [dueStart,dueEnd] of windows(start,end))queries.push({data_vencimento_de:dueStart,data_vencimento_ate:dueEnd,data_alteracao_de:a+"T00:00:00",data_alteracao_ate:b+"T23:59:59"});
   let completed=0;
   await parallel(queries,async filters=>{
    const primary=await pages(path,filters);
-   // Empty historical windows already have a complete zero-count response.
-   // Re-read populated windows; avoid doubling centuries of empty requests.
+   // Empty windows have a complete zero-count response. Re-read populated ones.
    if(primary.length){const control=await pages(path,filters,37);if(signature(primary)!==signature(control))throw Error("As pendências mudaram durante a leitura. Sincronize novamente para confirmar o fechamento.");}
-   for(const item of primary){const due=date(item.data_vencimento);if(!due)throw Error("Vencimento ausente na consulta de pendências.");if(due<=end){const id=String(item.id),previous=candidates.get(id);if(previous&&signature([previous])!==signature([item]))throw Error("O título mudou entre as consultas do fechamento. Sincronize novamente para confirmar os valores.");candidates.set(id,item);}}
-   completed++;if(completed%10===0||completed===queries.length)await options.onProgress?.({stage:"CLOSING_PENDING",percent:45+(flow==="RECEIVABLE"?9:0)+Math.floor(9*completed/queries.length),detail:`Pendências ${flow==="PAYABLE"?"a pagar":"a receber"} até ${end}: ${completed}/${queries.length} faixas históricas conferidas`});
+   for(const item of primary){const due=date(item.data_vencimento);if(!due)throw Error("Vencimento ausente na consulta de pendências.");if(due>=start&&due<=end){const id=String(item.id),previous=candidates.get(id);if(previous&&signature([previous])!==signature([item]))throw Error("O título mudou entre as consultas do fechamento. Sincronize novamente para confirmar os valores.");candidates.set(id,item);}}
+   completed++;if(completed%10===0||completed===queries.length)await options.onProgress?.({stage:"CLOSING_PENDING",percent:45+(flow==="RECEIVABLE"?9:0)+Math.floor(9*completed/queries.length),detail:`Pendências ${flow==="PAYABLE"?"a pagar":"a receber"} de ${start} a ${end}: ${completed}/${queries.length} faixas conferidas`});
   });
   if(candidates.size>10000)throw Error("Há mais de 10 mil títulos para reconstruir no fechamento. Nenhuma amostra foi tratada como total.");
   await parallel([...candidates.values()],async item=>{
@@ -61,5 +60,5 @@ export async function collectClosingPending(clientId:string,end:string,options:{
   });
  }
  rows.sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.flow.localeCompare(b.flow)||a.id.localeCompare(b.id));
- return {version:1,date:end,readAt,coverageStart,rows,...closingPendingTotals(rows),limitations:["Inclui títulos com vencimento até o fechamento, desde 01/01/1900, ainda abertos na consulta ou com baixas posteriores ao fechamento. Pagamentos posteriores não reduzem o saldo daquela data.","Reconstrução pelos títulos e baixas atualmente disponíveis no CA. Exclusões, cancelamentos, renegociações e alterações retroativas sem histórico completo não podem ser reconstituídos integralmente e exigem conferência do gestor.","Pendência de pagamento ou recebimento não constitui erro de auditoria por si só. Valores sem composição confirmada ficam separados, sem serem considerados zero."]};
+ return {version:1,date:end,readAt,coverageStart,rows,...closingPendingTotals(rows),limitations:[`Inclui somente títulos com vencimento entre ${start} e ${end}, ainda abertos na consulta ou com baixas posteriores ao fechamento. Vencimentos anteriores ao início ou posteriores ao fim não entram. Pagamentos posteriores não reduzem o saldo na data final auditada.`,"Reconstrução pelos títulos e baixas atualmente disponíveis no CA. Exclusões, cancelamentos, renegociações e alterações retroativas sem histórico completo não podem ser reconstituídos integralmente e exigem conferência do gestor.","Pendência de pagamento ou recebimento constitui ponto de validação, sem presumir erro financeiro. Valores sem composição confirmada ficam separados, sem serem considerados zero."]};
 }
