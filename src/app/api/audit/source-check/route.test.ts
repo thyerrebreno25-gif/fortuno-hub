@@ -1,0 +1,10 @@
+import {beforeEach,expect,it,vi} from "vitest";
+const m=vi.hoisted(()=>({member:vi.fn(),clients:vi.fn(),collect:vi.fn()}));
+vi.mock("@/modules/audit/auth",()=>({getAuditMember:m.member,isAuditAdministrator:(r:string)=>r==="MASTER"}));
+vi.mock("@/modules/audit/server/batch-access",()=>({requireBatchPermission:async(v:unknown)=>{if(!v)throw Object.assign(Error("Sessão inválida"),{status:401});return v;},auditBatchClients:m.clients}));
+vi.mock("@/modules/audit/server/direct-movements",()=>({collectDirectMovements:m.collect}));
+import {GET} from "./route";
+const call=()=>GET(new Request("https://hub.test/api/audit/source-check?clientId=c&start=2026-12-01&end=2026-12-15"));
+beforeEach(()=>{vi.resetAllMocks();m.member.mockResolvedValue({role:"MASTER",organizationId:"o"});m.clients.mockResolvedValue([{id:"c"}]);m.collect.mockResolvedValue({verified:false,movements:[{amount:-100}],historyMovements:[]});});
+it("requires an administrator and an accessible client before querying CA",async()=>{m.member.mockResolvedValueOnce(null);expect((await call()).status).toBe(401);m.member.mockResolvedValueOnce({role:"OPERATOR"});expect((await call()).status).toBe(403);m.clients.mockResolvedValueOnce([{id:"other"}]);expect((await call()).status).toBe(404);expect(m.collect).not.toHaveBeenCalled();});
+it("downloads a private diagnostic without marking the source verified or creating an audit",async()=>{const result=await call();expect(result.status).toBe(200);expect(result.headers.get("cache-control")).toContain("no-store");expect(result.headers.get("content-disposition")).toContain("attachment");expect(await result.json()).toMatchObject({verified:false,control:{currentRows:1,outgoingCents:10000}});expect(m.collect).toHaveBeenCalledWith("c","2026-12-01","2026-12-15");});

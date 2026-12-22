@@ -1,6 +1,7 @@
 import {expect,it} from "vitest";
 import {auditItemProgress} from "./batch-progress";
 const base={status:"QUEUED",phase:"READ",segmentCount:0,segmentsDone:0};
+it("shows missing original statements as pending import, never as failed AI or completed coverage",()=>{expect(auditItemProgress({...base,status:"FAILED",lastError:"Aguardando o Extrato de Movimentações deste cliente e período."})).toEqual({stage:"AWAITING_STATEMENT",percent:0,detail:"Aguardando importação do extrato · IA não iniciada"});});
 it("does not invent reading progress or mark an empty queued item complete",()=>{expect(auditItemProgress(base)).toMatchObject({percent:0,stage:"QUEUED"});expect(auditItemProgress({...base,status:"READING",progress:{} as never})).toMatchObject({percent:0,stage:"READING"});});
 it("shows persisted actual reading stages without wall-clock animation",()=>{expect(auditItemProgress({...base,status:"READING",progress:{stage:"VERIFY_HISTORY",percent:45,detail:"Conferência do histórico"}})).toEqual({stage:"VERIFY_HISTORY",percent:45,detail:"Conferência do histórico"});});
 it("advances AI coverage only for persisted segments and reserves 100 for completed analysis",()=>{const item={...base,status:"ANALYZING",phase:"AI",segmentCount:4};expect(auditItemProgress({...item,segmentsDone:0}).percent).toBe(75);expect(auditItemProgress({...item,segmentsDone:2}).percent).toBe(87);expect(auditItemProgress({...item,segmentsDone:4}).percent).toBe(99);expect(auditItemProgress({...item,status:"READY_REVIEW",segmentsDone:4}).percent).toBe(100);});

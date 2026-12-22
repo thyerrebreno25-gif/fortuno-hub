@@ -6,9 +6,10 @@ import styles from "./portfolio.module.css";
 import {AuditPilotPanel} from "./pilot-panel";
 import {operatorClientGroups} from "./operator-groups";
 import {statementControl} from "./statement-policy";
+import {AuditJobNotice,jobAwaitsStatement,type AuditJob} from "./job-notice";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {AuditFindingSuggestion} from "./finding-suggestion";
 import {auditFindingSuggestion} from "./finding-suggestions";
 import Link from "next/link";
@@ -317,9 +318,12 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
   const [findingTypeFilter, setFindingTypeFilter] = useState("ALL");
   const [pilotBusy,setPilotBusy]=useState(false);
   const [workspaceTab,setWorkspaceTab]=useState<string|null>("result");
-  const [job,setJob]=useState<{id:string;status:string;mode:string;items?:Array<{auditId:string|null;status:string;recordCount:number;segmentCount:number;segmentsDone:number;lastError:string|null;readAt:string|null;balanceCoverage?:{date:string;total:number;confirmed:number;unavailable:number;reasons:string[]}|null}>}|null>(null);
+  const [job,setJob]=useState<AuditJob|null>(null);
   const [jobError,setJobError]=useState("");
-  const balanceCoverage=job?.items?.[0]?.balanceCoverage;
+  const [statementRequested,setStatementRequested]=useState(false);
+  const [importOpened,setImportOpened]=useState(false);
+  const importRoot=useRef<HTMLDivElement>(null);
+  function openStatementImport(){setImportOpened(true);requestAnimationFrame(()=>importRoot.current?.scrollIntoView({behavior:"smooth",block:"start"}));}
   const jobActive=!!job&&["QUEUED","RUNNING"].includes(job.status);
   useEffect(()=>{
    if(!job?.id||!["QUEUED","RUNNING"].includes(job.status))return;
@@ -344,7 +348,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
    void fetch(`/api/audit/jobs?clientId=${encodeURIComponent(clientId)}`,{cache:"no-store",signal:controller.signal}).then(r=>r.ok?r.json():null).then(payload=>{if(!controller.signal.aborted&&payload?.job&&["QUEUED","RUNNING","PAUSED_BUDGET","PARTIAL"].includes(payload.job.status))setJob(payload.job);}).catch(()=>undefined);
    return()=>controller.abort();
   },[clientId,bootstrap?.currentUser.canSupervise]);
-  async function resumeJob(){if(!job)return;const response=await fetch(`/api/audit/batches/${job.id}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"RETRY"})});const payload=await response.json();if(!response.ok){setJobError(payload.error||"Não foi possível retomar.");return;}setJob({...job,status:"QUEUED"});}
+  async function resumeJob(){if(!job)return;if(jobAwaitsStatement(job)){openStatementImport();return;}const response=await fetch(`/api/audit/batches/${job.id}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"RETRY"})});const payload=await response.json();if(!response.ok){setJobError(payload.error||"Não foi possível retomar.");return;}setJob({...job,status:"QUEUED"});}
 
   useEffect(()=>{onBusyChange?.(loading||automaticLoading||reportBusy||pilotBusy);return()=>onBusyChange?.(false);},[loading,automaticLoading,reportBusy,pilotBusy,onBusyChange]);
 
@@ -486,7 +490,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
       }
 
       setJob(payload.job);setWorkspaceTab("result");
-      setStatementPreview(null);
+      setStatementPreview(null);setStatementRequested(false);
       setAnalysis(null);setSavedAudit(payload.audit);
       setOpenedAuditId(payload.audit.id);onAuditChange?.(payload.audit.id);
 
@@ -513,10 +517,10 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
 
   async function runContaAzulAnalysis(synchronize=false) {
     if (!clientId || !periodStart || !periodEnd) return;
-    setAutomaticLoading(true);setJobError("");
+    setAutomaticLoading(true);setJobError("");setStatementRequested(false);
     try {
       const response=await fetch("/api/audit/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clientId,periodStart,periodEnd,historyMonths,variationPercent,synchronize,requestKey:crypto.randomUUID(),activityId:clientId===initialClientId?activityId:undefined})});
-      const payload=await response.json();if(!response.ok)throw Error(payload.error||"Não foi possível iniciar.");
+      const payload=await response.json();if(payload.code==="STATEMENT_REQUIRED"){setStatementRequested(true);openStatementImport();return;}if(!response.ok)throw Error(payload.error||"Não foi possível iniciar.");
       setJob(payload.job);setWorkspaceTab("result");
       notifications.show({color:"blue",title:synchronize?"Sincronização iniciada":"Auditoria com IA iniciada",message:synchronize?"A coleta continuará em segundo plano. Você pode acompanhar o andamento aqui.":"A IA analisará todos os segmentos da base antes da revisão do gestor."});
     }catch(error){notifications.show({color:"red",title:"Auditoria",message:error instanceof Error?error.message:"Falha ao iniciar."});}finally{setAutomaticLoading(false);}
@@ -917,8 +921,8 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
       </Group>
 
       {isSupervisor&&<Group justify="space-between"><Text size="xs" c="dimmed">Ajustes exigem o Extrato de Movimentações. A sincronização da API prepara saldos e dados de apoio; títulos não substituem o extrato.</Text><Button variant="light" leftSection={<IconRefresh size={16}/>} disabled={!clientId||jobActive||pilotBusy||loading} loading={automaticLoading} onClick={()=>void runContaAzulAnalysis(true)}>Sincronizar agora</Button></Group>}
-      {job&&<Alert color={job.status==="PARTIAL"||job.status==="PAUSED_BUDGET"?"orange":"blue"} title={job.mode==="WARM"?"Sincronização dos dados":"Análise da auditoria com IA"}><Stack gap="xs"><Text size="sm">{job.status==="QUEUED"?"Na fila de processamento.":job.status==="RUNNING"?"Lendo e conferindo a base. O processamento continua em segundo plano.":job.status==="PAUSED_BUDGET"?"A IA aguarda a liberação da cota. A auditoria permanece pendente; não foi concluída sem IA.":job.status==="PARTIAL"?"A leitura ou a análise encontrou uma falha. Confira o motivo e tente retomar.":job.status==="CANCELLED"?"Processamento cancelado.":job.mode==="WARM"?"Sincronização de saldos e dados de apoio concluída. Importe o Extrato de Movimentações correspondente antes de auditar.":"Parecer da IA concluído. Revise os apontamentos e o checklist."}</Text>{job.items?.map((item,index)=><Text key={index} size="xs">{item.recordCount} registros · {item.segmentsDone}/{item.segmentCount} segmentos da IA{item.readAt?` · leitura em ${new Date(item.readAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}`:""}{item.lastError?` · ${item.lastError}`:""}</Text>)}{balanceCoverage&&<Text size="xs" mt={5}>Fechamento de {balanceCoverage.date.split("-").reverse().join("/")}: {balanceCoverage.confirmed} de {balanceCoverage.total} contas confirmadas{balanceCoverage.unavailable?` · ${balanceCoverage.unavailable} para conferir`:""}.</Text>}{jobError&&<Text size="xs" c="red">{jobError}</Text>}{["PARTIAL","PAUSED_BUDGET"].includes(job.status)&&<Button size="xs" variant="light" onClick={()=>void resumeJob()}>Retomar processamento</Button>}</Stack></Alert>}
-      <details className={styles.setup} open={!currentAudit}><summary>{currentAudit?"Nova leitura e critérios da análise":"Iniciar a leitura dos dados"}</summary><div className={styles.setupContent}>
+      <AuditJobNotice job={job} statementRequested={statementRequested} error={jobError} onImport={openStatementImport} onResume={()=>void resumeJob()}/>
+      <details className={styles.setup} open={!currentAudit||importOpened}><summary>{currentAudit?"Nova leitura e critérios da análise":"Iniciar a leitura dos dados"}</summary><div className={styles.setupContent}>
       <Paper withBorder radius="lg" p="lg">
         <Group justify="space-between" align="flex-start" mb="md">
           <div>
@@ -949,7 +953,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
             required
             data={bootstrap.clients.map((client) => ({ value: client.id, label: client.name }))}
             value={clientId}
-            onChange={value=>{setClientId(value);setJob(null);}}
+            onChange={value=>{setClientId(value);setJob(null);setStatementRequested(false);}}
           />
           <TextInput
             type="date"
@@ -976,6 +980,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
           </Button>
         </SimpleGrid>
 
+        {["MASTER","ADMIN"].includes(bootstrap.currentUser.role)&&clientId&&<Button component="a" mt="sm" size="xs" variant="subtle" href={`/api/audit/source-check?clientId=${encodeURIComponent(clientId)}&start=${encodeURIComponent(periodStart)}&end=${encodeURIComponent(periodEnd)}`}>Conferir coleta direta do CA · sem IA</Button>}
         <div style={{marginTop:12}}><FilterPanel title="Critérios da comparação">
 
           <Text size="sm" c="dimmed" mt="sm">Somente linhas do extrato no período selecionado geram ajustes. O mês imediatamente anterior serve para comparar o mesmo pagamento. Competência é sugerida apenas quando sustentada pelos registros; não há regra genérica de antiguidade. Saldo zero somente para adquirentes, cartões e contas transitórias.</Text>
@@ -1002,7 +1007,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
       </Paper>
 
       <Paper withBorder radius="lg" p="lg">
-        <FilterPanel title="Auditoria pelo Extrato de Movimentações">
+        <div ref={importRoot}><FilterPanel title="Auditoria pelo Extrato de Movimentações" opened={importOpened} onOpenedChange={setImportOpened}>
         <SimpleGrid cols={{ base: 1, md: 4 }}>
           <Select
             label="Cliente"
@@ -1054,7 +1059,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
               )}
             </FileButton>}</ImportFileDropzone>
             <Text size="xs" c="dimmed" mt={4}>
-              Recomendada para comparar recorrências por competência.
+              Opcional, apenas como documento de apoio. O extrato é a base da análise.
             </Text>
           </div>
 
@@ -1070,14 +1075,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
         </SimpleGrid>
 
         <Text size="xs" c="dimmed" mt="sm">Exporte em Financeiro → Extrato de movimentações. Inclua o período auditado e o mês anterior; confira cliente, quantidade e totais antes de confirmar.</Text>
-        {!dreFile && (
-          <Alert color="yellow" icon={<IconAlertTriangle size={16} />} mt="md">
-            Sem a DRE, a auditoria usa somente o extrato. Água, energia,
-            internet e demais recorrências ficam dependentes da revisão manual
-            do líder.
-          </Alert>
-        )}
-        </FilterPanel>
+        </FilterPanel></div>
       </Paper>
 
       </div></details>

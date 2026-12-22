@@ -2,6 +2,7 @@ import type {PilotReading} from "./server/pilot-reading";
 import type {AuditMovement} from "./types";
 export function statementControl(movements:AuditMovement[],history:AuditMovement[]=[]){return {currentRows:movements.length,historyRows:history.length,incomingCents:movements.filter(r=>r.amount>0).reduce((s,r)=>s+Math.round(r.amount*100),0),outgoingCents:movements.filter(r=>r.amount<0).reduce((s,r)=>s+Math.round(Math.abs(r.amount)*100),0)};}
 export const EXACT_STATEMENT_REQUIRED="Aguardando o Extrato de Movimentações deste cliente e período. A consulta de títulos por vencimento não substitui o extrato; nenhum ajuste ou consumo de IA foi liberado sobre essa base.";
+export function statementRequiredMessage(value:unknown){return typeof value==="string"&&value.startsWith("Aguardando o Extrato de Movimentações");}
 export function isExactStatement(reading:PilotReading|null|undefined){
  if(!reading?.verified||reading.basis!=="movimentacao"||!reading.documentEntries?.length)return false;
  const movements=reading.documentEntries.filter(r=>r.kind==="MOVEMENT");
