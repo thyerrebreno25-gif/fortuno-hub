@@ -20,19 +20,19 @@ export async function previewActivityTransfer(member:Member,ids:string[]){
  requireActivityTransfer(member);
  const activities=await prisma.operationActivity.findMany({where:transferActivityScope(member,ids),select:{id:true,title:true,status:true,scheduledDate:true,dueAt:true,updatedAt:true,client:{select:{name:true}},responsibleId:true,responsible:{select:{name:true,email:true}}},orderBy:[{client:{name:"asc"}},{title:"asc"},{id:"asc"}]});
  if(activities.length!==ids.length)throw new OperationTimerError("Uma atividade não está mais disponível para transferência ou não pertence a você. Atualize a seleção.",409);
- const members=await prisma.organizationMember.findMany({where:{organizationId:member.organizationId,role:{not:"CLIENT"}},select:{role:true,user:{select:{id:true,name:true,email:true}}},orderBy:{user:{name:"asc"}}});
+ const members=await prisma.organizationMember.findMany({where:{organizationId:member.organizationId,active:true,role:{not:"CLIENT"}},select:{role:true,user:{select:{id:true,name:true,email:true}}},orderBy:{user:{name:"asc"}}});
  const roles=await eligibleRoles(member.organizationId,members.map(item=>item.role));
  return {activities,operators:members.filter(item=>roles.has(item.role)).map(item=>item.user)};
 }
 export async function transferActivities(member:Member,input:ActivityTransfer){
  requireActivityTransfer(member);
- const destination=await prisma.organizationMember.findFirst({where:{organizationId:member.organizationId,userId:input.responsibleId,role:{not:"CLIENT"}},select:{role:true,user:{select:{id:true,name:true,email:true}}}});
+ const destination=await prisma.organizationMember.findFirst({where:{organizationId:member.organizationId,active:true,userId:input.responsibleId,role:{not:"CLIENT"}},select:{role:true,user:{select:{id:true,name:true,email:true}}}});
  if(!destination||!(await eligibleRoles(member.organizationId,[destination.role])).has(destination.role))throw new OperationTimerError("Selecione um colaborador desta organização com acesso às atividades.",400);
  const ids=input.activities.map(item=>item.id);
  return prisma.$transaction(async tx=>{
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"operations-reset-"+member.organizationId}))`;
   await tx.$queryRaw`SELECT "userId" FROM "OrganizationMember" WHERE "organizationId"=${member.organizationId} AND "userId"=${input.responsibleId} FOR SHARE`;
-  const currentDestination=await tx.organizationMember.findFirst({where:{organizationId:member.organizationId,userId:input.responsibleId,role:destination.role},select:{userId:true}});
+  const currentDestination=await tx.organizationMember.findFirst({where:{organizationId:member.organizationId,active:true,userId:input.responsibleId,role:destination.role},select:{userId:true}});
   if(!currentDestination)throw new OperationTimerError("O acesso do destinatário mudou. Atualize a seleção.",409);
   await tx.$queryRaw(Prisma.sql`SELECT id FROM "OperationActivity" WHERE "organizationId"=${member.organizationId} AND id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`);
   const activities=await tx.operationActivity.findMany({where:transferActivityScope(member,ids),select:{id:true,responsibleId:true,updatedAt:true,responsible:{select:{name:true,email:true}}}});

@@ -1,4 +1,5 @@
 "use client";
+import {MemberHandoffDialog,type MemberHandoffTarget} from "@/modules/settings/member-handoff-dialog";
 import {ApiUsagePanel} from "@/modules/api-usage/panel";
 import {ConnectionsPanel} from "@/modules/integrations/connections-panel";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
@@ -172,6 +173,7 @@ export default function ConfiguracoesPage() {
   const [userName, setUserName] = useState("");
 
   const [accessTarget,setAccessTarget]=useState<SettingsData["members"][number]|null>(null),[accessBusy,setAccessBusy]=useState(false),[accessError,setAccessError]=useState("");
+  const [handoffTarget,setHandoffTarget]=useState<MemberHandoffTarget|null>(null);
   const [memberModal, setMemberModal] = useState(false);
   const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
   const [memberName, setMemberName] = useState("");
@@ -349,37 +351,8 @@ export default function ConfiguracoesPage() {
     }
   }
 
-  async function removeMember(id: string) {
-    const confirmed = window.confirm(
-      "Remover o acesso deste usuário à organização?",
-    );
-    if (!confirmed) return;
-
-    setSaving(true);
-    setError("");
-
-    try {
-      const response = await fetch(`/api/settings/members/${id}`, {
-        method: "DELETE",
-      });
-      const payload = (await response.json()) as {
-        message?: string;
-        error?: string;
-      };
-
-      if (!response.ok) {
-        throw new Error(payload.error || "Não foi possível remover.");
-      }
-
-      setSuccess(payload.message || "Acesso removido.");
-      await load();
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Não foi possível remover.",
-      );
-    } finally {
-      setSaving(false);
-    }
+  function removeMember(id: string) {
+    const member=data?.members.find(m=>m.id===id);if(member)setHandoffTarget({mode:"REMOVE",sourceUserId:member.user.id,memberId:member.id,active:member.active});
   }
 
   async function resetMemberMfa(
@@ -672,6 +645,7 @@ export default function ConfiguracoesPage() {
                   onChange={(event) => setSearch(event.currentTarget.value)}
                   leftSection={<IconSearch size={16} />}
                 />
+                {data.currentUser.canAdminister&&<Button variant="light" onClick={()=>setHandoffTarget({mode:"TRANSFER"})}>Transferir carteira</Button>}
                 <Button
                   leftSection={<IconPlus size={16} />}
                   onClick={openInvite}
@@ -733,7 +707,7 @@ export default function ConfiguracoesPage() {
                            <Text size="sm" c="dimmed">Sem líder definido</Text>
                          )}
                        </Table.Td>
-                       <Table.Td><Switch checked={member.active!==false} label={member.active===false?"Inativo":"Ativo"} aria-label={`${member.active===false?"Ativar":"Inativar"} colaborador ${member.user.name}`} color="teal" disabled={!data.currentUser.canAdminister||member.role==="MASTER"||member.user.id===data.currentUser.id||accessBusy} onChange={()=>{setAccessError("");setAccessTarget(member);}}/></Table.Td>
+                       <Table.Td><Switch checked={member.active!==false} label={member.active===false?"Inativo":"Ativo"} aria-label={`${member.active===false?"Ativar":"Inativar"} colaborador ${member.user.name}`} color="teal" disabled={!data.currentUser.canAdminister||member.role==="MASTER"||member.user.id===data.currentUser.id||accessBusy} onChange={()=>{if(member.active!==false)setHandoffTarget({mode:"DEACTIVATE",sourceUserId:member.user.id,memberId:member.id,active:member.active});else{setAccessError("");setAccessTarget(member);}}}/></Table.Td>
                        <Table.Td>
                          <Stack gap={2}>
                            <Badge
@@ -910,6 +884,7 @@ export default function ConfiguracoesPage() {
         </Tabs.Panel>
       </Tabs>
 
+      {handoffTarget&&<MemberHandoffDialog target={handoffTarget} onClose={()=>setHandoffTarget(null)} onDone={message=>{setHandoffTarget(null);void load().then(()=>setSuccess(message));}}/>}
       <Modal opened={Boolean(accessTarget)} onClose={()=>{if(!accessBusy)setAccessTarget(null);}} title={accessTarget?.active===false?"Ativar colaborador":"Inativar colaborador"} centered closeOnClickOutside={!accessBusy} closeOnEscape={!accessBusy}>
         <Stack>{accessError&&<Alert color="red">{accessError}</Alert>}<Text fw={600}>{accessTarget?.user.name}</Text><Text size="sm">{accessTarget?.active===false?"O colaborador voltará a ter acesso ao Hub, com o perfil e os vínculos já cadastrados.":"O acesso ao Hub será bloqueado, inclusive nas próximas requisições de sessões abertas. Cadastro, tarefas, vínculos e histórico serão mantidos."}</Text><Group justify="flex-end"><Button variant="default" disabled={accessBusy} onClick={()=>setAccessTarget(null)}>Cancelar</Button><Button color={accessTarget?.active===false?"teal":"orange"} loading={accessBusy} onClick={()=>void changeMemberAccess()}>{accessTarget?.active===false?"Ativar":"Inativar"}</Button></Group></Stack>
       </Modal>

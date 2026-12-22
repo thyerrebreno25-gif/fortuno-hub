@@ -39,7 +39,7 @@ export async function syncNotionClients(organizationId: string, force = false) {
     const rows = readRows(entries), aliases = readAliases(object(connection.clientSyncConfig).aliases);
     const [clients, memberships] = await Promise.all([
       prisma.client.findMany({ where: { organizationId, active: true }, include: { management: { select: { notionPageId: true } } } }),
-      prisma.organizationMember.findMany({ where: { organizationId, role: { not: "CLIENT" } }, select: { user: { select: { id: true, name: true, email: true } } } }),
+      prisma.organizationMember.findMany({ where: { organizationId, active: true, role: { not: "CLIENT" } }, select: { user: { select: { id: true, name: true, email: true } } } }),
     ]);
     const people = memberships.map((member) => member.user), previous = object(connection.clientSyncState), next = { ...previous };
     const results: Array<{ clientId: string; client: string; pageId?: string; updated: boolean; issues: string[] }> = [];

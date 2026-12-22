@@ -1,13 +1,14 @@
 import {beforeEach,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
-const m=vi.hoisted(()=>({transaction:vi.fn(),lock:vi.fn(),find:vi.fn(),count:vi.fn(),update:vi.fn(),audit:vi.fn()}));
+const m=vi.hoisted(()=>({transaction:vi.fn(),lock:vi.fn(),find:vi.fn(),count:vi.fn(),update:vi.fn(),audit:vi.fn(),transfer:vi.fn()}));
 vi.mock("@/lib/prisma",()=>({prisma:{$transaction:m.transaction}}));
 vi.mock("./settings-auth",()=>({SETTINGS_ADMIN_ROLES:new Set(["MASTER","ADMIN"])}));
+vi.mock("./member-handoff",()=>({lockMemberWork:async(tx:{ $executeRaw: typeof m.lock })=>{await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"member-access-org"}))`;},transferMemberWork:m.transfer}));
 import {setMemberActive} from "./member-status";
 const current={id:"admin-member",userId:"admin",organizationId:"org",role:"MASTER"} as never;
-const target={id:"target",active:true,role:"OPERATOR"};
+const target={id:"target",userId:"old",active:true,role:"OPERATOR"};
 beforeEach(()=>{
- vi.resetAllMocks();m.find.mockImplementation(async args=>args.where.id==="admin-member"?{role:"MASTER"}:target);m.count.mockResolvedValue(1);m.update.mockResolvedValue({count:1});
+ vi.resetAllMocks();m.transfer.mockResolvedValue(null);m.find.mockImplementation(async args=>args.where.id==="admin-member"?{role:"MASTER"}:target);m.count.mockResolvedValue(1);m.update.mockResolvedValue({count:1});
  m.transaction.mockImplementation(async run=>run({$executeRaw:m.lock,$queryRaw:m.lock,organizationMember:{findFirst:m.find,count:m.count,updateMany:m.update},auditLog:{create:m.audit}}));
 });
 it("deactivates only the selected membership and records the change without touching tasks, history, profile, or Supabase",async()=>{
@@ -36,3 +37,5 @@ it("treats an unchanged state as idempotent and rolls back a conflicting update"
  expect(await setMemberActive(current,"target",true,true)).toEqual({active:true,changed:false});expect(m.update).not.toHaveBeenCalled();
  m.update.mockResolvedValue({count:0});await expect(setMemberActive(current,"target",false,true)).rejects.toMatchObject({status:409});expect(m.audit).not.toHaveBeenCalled();
 });
+
+it("blocks deactivation when the handoff fails, before changing access",async()=>{m.transfer.mockRejectedValue(Error("Escolha o substituto"));await expect(setMemberActive(current,"target",false,true)).rejects.toThrow("substituto");expect(m.update).not.toHaveBeenCalled();expect(m.audit).not.toHaveBeenCalled();});

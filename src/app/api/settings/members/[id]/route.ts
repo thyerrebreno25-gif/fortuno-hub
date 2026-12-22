@@ -1,3 +1,7 @@
+import {z} from "zod";
+import {removeMemberAccess} from "@/modules/settings/server/member-remove";
+import {MemberHandoffError} from "@/modules/settings/server/member-handoff";
+import {memberHandoffInput} from "@/modules/settings/member-handoff-model";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
@@ -148,85 +152,12 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
-  try {
-    const current = await getSettingsMember();
-
-    if (!current) {
-      return NextResponse.json({ error: "Sessão inválida." }, { status: 401 });
-    }
-
-    if (!SETTINGS_ADMIN_ROLES.has(current.role)) {
-      return NextResponse.json(
-        { error: "Você não possui permissão para remover usuários." },
-        { status: 403 },
-      );
-    }
-
-    const { id } = await context.params;
-
-    if (id === current.id) {
-      return NextResponse.json(
-        { error: "Você não pode remover o próprio acesso." },
-        { status: 400 },
-      );
-    }
-
-    const target = await prisma.organizationMember.findFirst({
-      where: {
-        id,
-        organizationId: current.organizationId,
-      },
-      select: {
-        id: true,
-        role: true,
-        user: {
-          select: {
-            name: true,
-            email: true,
-          },
-        },
-      },
-    });
-
-    if (!target) {
-      return NextResponse.json(
-        { error: "Usuário não encontrado na organização." },
-        { status: 404 },
-      );
-    }
-
-    if (target.role === "MASTER") {
-      return NextResponse.json(
-        { error: "O usuário MASTER não pode ser removido." },
-        { status: 400 },
-      );
-    }
-
-    await prisma.$transaction(async (transaction) => {
-      await transaction.organizationMember.delete({ where: { id } });
-
-      await transaction.auditLog.create({
-        data: {
-          userId: current.userId,
-          action: "ORGANIZATION_MEMBER_REMOVED",
-          entity: "OrganizationMember",
-          entityId: id,
-          beforeData: {
-            name: target.user.name,
-            email: target.user.email,
-            role: target.role,
-          },
-        },
-      });
-    });
-
-    return NextResponse.json({ message: "Acesso removido da organização." });
-  } catch (error) {
-    console.error("Erro ao remover usuário:", error);
-    return NextResponse.json(
-      { error: "Não foi possível remover o usuário." },
-      { status: 500 },
-    );
-  }
+export async function DELETE(request: Request, context: RouteContext) {
+ try {
+  const current=await getSettingsMember();if(!current)return NextResponse.json({error:"Sessão inválida."},{status:401});
+  if(!SETTINGS_ADMIN_ROLES.has(current.role))return NextResponse.json({error:"Sem permissão para remover usuários."},{status:403});
+  const body=z.object({handoff:memberHandoffInput.optional()}).strict().safeParse(await request.json().catch(()=>({})));
+  if(!body.success)return NextResponse.json({error:"Confira os dados da transferência."},{status:400});
+  const {id}=await context.params;return NextResponse.json(await removeMemberAccess(current,id,body.data.handoff));
+ }catch(error){return NextResponse.json({error:error instanceof MemberHandoffError?error.message:"Não foi possível remover o acesso. Tente novamente."},{status:error instanceof MemberHandoffError?error.status:500});}
 }
