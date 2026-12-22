@@ -1,3 +1,5 @@
+import {essentialFinancialResult} from "@/modules/audit/essential-review";
+import {statementControl} from "@/modules/audit/statement-policy";
 import {auditFindingSuggestion,ADJUSTMENT_SUGGESTION_LABEL} from "@/modules/audit/finding-suggestions";
 import {analyzeDirectorStandard} from "@/modules/audit/director-engine";
 import {directorFacts} from "@/modules/audit/director-facts";
@@ -116,7 +118,7 @@ export async function POST(request: Request) {
   if (!client||!(await auditBatchClients(member)).some(c=>c.id===clientId)) return NextResponse.json({ error: "Cliente inválido." }, { status: 400 });
   let programming;
   try{programming=await auditProgramming(member.organizationId,clientId,body.activityId);}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Programação inválida."},{status:400});}
-  const findings: AuditFindingInput[] = Array.isArray(body.findings) ? body.findings : [];
+  const findings: AuditFindingInput[] = []; // Recompute from exact source rows; never trust client-side legacy findings.
   const legacyFile = body.file ?? {};
   const receivedFiles: AuditFileInput[] = Array.isArray(body.files)
     ? body.files
@@ -136,13 +138,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Envie o Extrato de Movimentações." }, { status: 400 });
   }
 
-  const months:unknown=body.metrics?.months;
-  const compared=Array.isArray(months)?[...new Set(months.filter((month):month is string=>typeof month==="string"&&/^\d{4}-(0[1-9]|1[0-2])$/.test(month)))].sort():[];
-  const consecutive=compared.length>=3&&compared.every((month,index)=>!index||Number(month.slice(0,4))*12+Number(month.slice(5,7))===Number(compared[index-1].slice(0,4))*12+Number(compared[index-1].slice(5,7))+1);
-  if(!consecutive)return NextResponse.json({error:"A comparação por relatórios exige lançamentos de pelo menos três meses consecutivos. Amplie o extrato ou use a validação automática pelo Conta Azul."},{status:400});
-  let reading;try{reading=documentAuditReading(clientId,String(body.periodStart||""),String(body.periodEnd||""),{movements:body.movements,dre:body.dre});}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Base do PDF inválida."},{status:400});}
-  const director=analyzeDirectorStandard({rows:directorFacts(reading),start:reading.start,end:reading.end,historyStart:reading.start,clientName:client.name,source:"PDF_REPORTS"});
+  if(body.statementConfirmed!==true)return NextResponse.json({error:"Confira o cliente, período, quantidade de linhas e totais do extrato antes de iniciar."},{status:400});
+  let reading;try{reading=documentAuditReading(clientId,String(body.periodStart||""),String(body.periodEnd||""),{movements:body.movements,historyMovements:body.historyMovements,dre:body.dre});}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Base do PDF inválida."},{status:400});}
+  const control=statementControl(body.movements,body.historyMovements||[]);
+  if(Object.entries(control).some(([key,value])=>body.statementControl?.[key]!==value))return NextResponse.json({error:"Os totais ou a quantidade de linhas diferem da conferência do extrato."},{status:400});
+  const director=analyzeDirectorStandard({rows:directorFacts(reading),start:reading.start,end:reading.end,historyStart:reading.history.start,clientName:client.name,source:"PDF_REPORTS"});
   findings.push(...director.findings);
+  const essential=essentialFinancialResult(director.context.currentRecords,director.context.historyRecords,director.findings);
   for(const finding of findings){const evidence=Array.isArray(finding.evidence)?finding.evidence:[];finding.evidence=[...evidence.filter(e=>!e||typeof e!=="object"||e.label!==ADJUSTMENT_SUGGESTION_LABEL),{label:ADJUSTMENT_SUGGESTION_LABEL,value:auditFindingSuggestion({title:String(finding.title||"Apontamento"),ruleCode:optionalText(finding.ruleCode),description:optionalText(finding.description)||undefined,evidence})}];}
   reading.analysisContext={...reading.analysisContext as object,director:{version:director.version,coverage:director.coverage,context:director.context},directorCandidates:director.findings};
   const audit = await prisma.$transaction(async tx=>{await guardAuditGeneration(tx,member.organizationId,generation);const created=await tx.audit.create({
@@ -154,10 +156,10 @@ export async function POST(request: Request) {
       referenceLabel: body.referenceLabel || null,
       periodStart: body.periodStart ? new Date(`${body.periodStart}T12:00:00`) : null,
       periodEnd: body.periodEnd ? new Date(`${body.periodEnd}T12:00:00`) : null,
-      healthScore: Number(body.healthScore ?? 100),
-      totalChecks: Number(body.totalChecks ?? 0),
-      passedChecks: Number(body.passedChecks ?? 0),
-      summary: {directorAudit:{version:director.version,coverage:director.coverage,context:director.context} as unknown as Prisma.InputJsonValue,source:"PDF_REPORTS",...(programming?{programming}:{}),metrics:body.metrics??{},limitations:["Os relatórios PDF não confirmam o saldo de cada conta transitória nem a data de baixa de cada título. Essas conferências exigem a API ou revisão manual do gestor."]},
+      healthScore: essential.healthScore,
+      totalChecks: essential.totalChecks,
+      passedChecks: essential.passedChecks,
+      summary: {criteriaVersion:2,statementControl:body.statementControl??null,directorAudit:{version:director.version,coverage:director.coverage,context:director.context} as unknown as Prisma.InputJsonValue,source:"PDF_REPORTS",...(programming?{programming}:{}),metrics:essential.metrics,limitations:["Os relatórios PDF não confirmam o saldo de cada conta transitória nem a data de baixa de cada título. Essas conferências exigem a API ou revisão manual do gestor."]},
       files: { create: files.map((file) => ({
         type: file.type,
         name: file.name,

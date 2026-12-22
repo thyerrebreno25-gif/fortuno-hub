@@ -1,34 +1,13 @@
 import {expect,it} from "vitest";
 import {analyzeDirectorStandard,type DirectorFact} from "./director-engine";
-const row=(change:Partial<DirectorFact>={}):DirectorFact=>({ref:"one",date:"2026-11-10",competenceDate:"2026-11-01",dueDate:"2026-11-10",description:"Serviço",counterparty:"Fornecedor",amount:-100,categories:["Serviços"],...change});
-const analyze=(rows:DirectorFact[],historyStart="2026-01-01")=>analyzeDirectorStandard({rows,start:"2026-11-01",end:"2026-11-30",historyStart,source:"FINANCIAL_EXPORT",clientName:"Empresa Exemplo"});
-it("uses past months for comparison without reporting their isolated settled problems as current adjustments",()=>{
- const result=analyze([row({ref:"old-resgate",date:"2026-10-10",amount:50000,description:"Resgate CDB",categories:["Receitas"]}),row({ref:"future-resgate",date:"2026-12-01",amount:50000,description:"Resgate CDB",categories:["Receitas"]}),row({ref:"old-asset",date:"2026-10-15",amount:-90000,description:"Compra equipamento",categories:["Compra de Materiais"]}),row()]);
- expect(result.findings.some(f=>["DIRECTOR_TRANSFER","DIRECTOR_CAPEX"].includes(f.ruleCode))).toBe(false);
- expect(result.context.currentRecords).toBe(1);
-});
-it("detects investment rescaters in income while preserving legitimate small interest and never changing entries",()=>{
- const rows=[row({amount:197723.24,description:"REND.FACIL",categories:["Rendimentos de Aplicações"]}),row({ref:"interest",amount:.24,description:"Rendimento automático",categories:["Rendimentos de Aplicações"]})],before=JSON.stringify(rows),result=analyze(rows);
- expect(result.findings.find(f=>f.ruleCode==="DIRECTOR_TRANSFER")?.amount).toBe(197723.24);expect(JSON.stringify(rows)).toBe(before);
-});
-it("separates card credits, potential asset purchases and reserves without calling them confirmed errors",()=>{
- const result=analyze([row({amount:13473.48,accountName:"Cartão Itaú",accountType:"CARTAO_CREDITO",categories:["Receitas a Identificar"]}),row({ref:"asset",amount:-220000,description:"Compra equipamento",categories:["Compra de Materiais"]})]);
- expect(result.findings.map(f=>f.ruleCode)).toContain("DIRECTOR_CARD_CREDIT");expect(result.findings.find(f=>f.ruleCode==="DIRECTOR_CAPEX")?.amount).toBe(220000);expect(result.findings.every(f=>!f.description.includes("excluir automaticamente"))).toBe(true);
-});
-it("does not treat routine card/acquirer installments as duplicate bank payments",()=>{
- const rows=[row({ref:"a",accountName:"Cielo",accountType:"MEIOS_RECEBIMENTO",amount:249.25}),row({ref:"b",date:"2026-11-11",accountName:"Cielo",accountType:"MEIOS_RECEBIMENTO",amount:249.25})];expect(analyze(rows).findings.some(f=>f.ruleCode==="DIRECTOR_DUPLICATE")).toBe(false);
- expect(analyze(rows.map(r=>({...r,accountName:"Banco",accountType:"CONTA_CORRENTE"}))).findings.some(f=>f.ruleCode==="DIRECTOR_DUPLICATE")).toBe(true);
-});
-it("marks unreturned bank fields and missing competence as unavailable rather than empty or compliant",()=>{
- const result=analyze([row({competenceDate:null,accountProvided:false})]);expect(result.findings.some(f=>f.ruleCode==="DIRECTOR_BANK_ACCOUNT")).toBe(false);expect(result.coverage.find(c=>c.code==="BANK_ACCOUNT")?.status).toBe("REQUIRES_DATA");expect(result.coverage.find(c=>c.code==="COMPETENCE")?.status).toBe("REQUIRES_DATA");
- expect(analyze([row({accountProvided:true,accountName:null})]).findings.some(f=>f.ruleCode==="DIRECTOR_BANK_ACCOUNT")).toBe(true);
-});
-it("keeps split-category values separate and refuses to count a whole entry in every category",()=>{
- const historical=Array.from({length:6},(_,i)=>row({ref:`h${i}`,date:`2026-${String(i+5).padStart(2,"0")}-10`,amount:-10000,categories:["A","B"],categoryAllocations:[{name:"A",amount:-6000},{name:"B",amount:-4000}]}));
- const current=row({ref:"current",amount:-30000,categories:["A","B"],categoryAllocations:[{name:"A",amount:-18000},{name:"B",amount:-12000}]});
- const result=analyze([...historical,current]);expect(result.context.horizontal.find(c=>c.category==="A")?.current).toBe(18000);expect(result.context.horizontal.find(c=>c.category==="B")?.current).toBe(12000);
- const absent=analyze([...historical,{...current,categoryAllocations:undefined}]);expect(absent.context.horizontal.some(c=>c.current===30000)).toBe(false);
-});
-it("does not use three missing source months as zero in a six-month average",()=>{
- const result=analyze([row({ref:"h",date:"2026-10-01",amount:-1000}),row({amount:-50000})],"2026-10-01");expect(result.context.horizontal).toEqual([]);expect(result.coverage.find(c=>c.code==="HORIZONTAL")?.status).toBe("PARTIAL");
-});
+const row=(change:Partial<DirectorFact>={}):DirectorFact=>({ref:"current",date:"2026-12-10",competenceDate:"2026-12-01",dueDate:null,description:"Honorários contábeis",counterparty:"Escritório",amount:-2000,categories:["Consultoria"],...change});
+const analyze=(rows:DirectorFact[])=>analyzeDirectorStandard({rows,start:"2026-12-01",end:"2026-12-15",source:"FINANCIAL_EXPORT"});
+it("does not treat one G4 installment per month as duplication or an old competence as an adjustment",()=>{const rows=["09","10","11","12"].map(month=>row({ref:month,date:`2026-${month}-10`,description:`${Number(month)-2}/11 - Curso G4 Educação`,counterparty:"ESCOLA",competenceDate:"2026-04-10",categories:["Cursos"],amount:-1408.33}));expect(analyze(rows).findings).toEqual([]);});
+it("emits no accounting adjustment for one payment that follows the preceding month",()=>{expect(analyze([row({ref:"prior",date:"2026-11-10",competenceDate:"2026-11-12",description:"BPO Fortuno",counterparty:null,categories:["Honorários Consultoria"]}),row({description:"BPO Fortuno - 07.12",competenceDate:"2026-12-12",counterparty:null,categories:["Honorários Consultoria"]})]).findings).toEqual([]);});
+it("A IDENTIFICAR is the only category-pending condition; generic categories alone are accepted",()=>{for(const category of ["Outros","Ajustes financeiros","Receitas de Serviços"]){expect(analyze([row({categories:[category]})]).findings).toEqual([]);}expect(analyze([row({categories:["Receitas a identificar"]})]).findings[0].ruleCode).toBe("STATEMENT_UNIDENTIFIED_CATEGORY");});
+it("compares only the same payment from the immediately preceding month and consolidates category and competence into one adjustment",()=>{const result=analyze([row({ref:"prior",date:"2026-11-10",competenceDate:"2026-10-01",categories:["Honorários"]}),row({categories:["Serviços"],competenceDate:"2026-12-01"})]);expect(result.findings).toHaveLength(1);expect(result.findings[0].description).toContain("Categoria deste pagamento");expect(result.findings[0].description).toContain("Competência cadastrada");expect(result.findings[0].evidence.map(e=>e.label)).toEqual(["current","prior","Sugestão de ajuste"]);});
+it("never compares other months, other payments of the same supplier or another cash-flow direction",()=>{for(const previous of [row({ref:"prior",date:"2026-10-10",categories:["Outra"]}),row({ref:"prior",date:"2026-11-10",description:"Outro serviço",categories:["Outra"]}),row({ref:"prior",date:"2026-11-10",amount:2000,categories:["Outra"]})])expect(analyze([previous,row()]).findings).toEqual([]);});
+it("does not arbitrarily choose a comparison when the previous month contains two matching payments",()=>{expect(analyze([row({ref:"p1",date:"2026-11-10",categories:["A"]}),row({ref:"p2",date:"2026-11-20",categories:["B"]}),row()]).findings).toEqual([]);});
+it("requires two distinct matching rows within the period for a duplicate suggestion",()=>{expect(analyze([row(),row({ref:"another"})]).findings.filter(f=>f.ruleCode==="STATEMENT_DUPLICATE")).toHaveLength(1);expect(analyze([row(),row()]).findings).toEqual([]);expect(analyze([row(),row({ref:"another",date:"2026-12-11"})]).findings).toEqual([]);});
+it("does not turn history-only records, future records, cancelled records or owners into adjustments",()=>{expect(analyze([row({date:"2026-11-10",categories:["A identificar"]}),row({ref:"future",date:"2026-12-20",categories:["A identificar"]}),row({ref:"cancelled",status:"CANCELADO",categories:["A identificar"]}),row({ref:"owner",categories:["Retirada Sócios"]})]).findings).toEqual([]);});
+it("rejects the titles API as a replacement for the financial statement",()=>{const result=analyzeDirectorStandard({rows:[row({categories:["A identificar"]})],start:"2026-12-01",end:"2026-12-15",source:"CONTA_AZUL_API"});expect(result.findings).toEqual([]);expect(result.context.statementVerified).toBe(false);expect(result.coverage.find(c=>c.code==="UNIDENTIFIED_CATEGORY")?.status).toBe("REQUIRES_DATA");});

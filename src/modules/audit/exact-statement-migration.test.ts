@@ -1,0 +1,21 @@
+import {afterAll,beforeAll,expect,it} from "vitest";
+import {PGlite} from "@electric-sql/pglite";
+import {readFile} from "node:fs/promises";
+let db:PGlite;
+beforeAll(async()=>{db=new PGlite();await db.exec(`CREATE TABLE "Organization"(id text PRIMARY KEY);CREATE TABLE "User"(id text PRIMARY KEY);CREATE TABLE "Client"(id text PRIMARY KEY);INSERT INTO "Organization" VALUES ('o');INSERT INTO "User" VALUES ('u');INSERT INTO "Client" VALUES ('c');`);await db.exec(await readFile("prisma/migrations/20260809150000_add_audit_module/migration.sql","utf8"));await db.exec(`CREATE TABLE "AuditBatch"(id text PRIMARY KEY,mode text,status text,"leaseId" text,"leaseUntil" timestamptz,"updatedAt" timestamptz,"lastError" text);CREATE TABLE "AuditBatchItem"(id text,"batchId" text,status text,reading jsonb,"nextAttemptAt" timestamptz,"updatedAt" timestamptz,"lastError" text);`);},30000);
+afterAll(()=>db.close());
+it("retires unreviewed legacy proposals once, preserves their evidence, manual/assigned/completed findings and fences only unsupported workers",async()=>{
+ await db.exec(`INSERT INTO "Audit" (id,"organizationId","clientId","supervisorId",status,summary,"updatedAt") VALUES ('old','o','c','u','ANALYZED','{"batchAI":{"summaries":["old opinion"]}}',NOW()),('done','o','c','u','COMPLETED','{}',NOW()),('new','o','c','u','ANALYZED','{"criteriaVersion":2}',NOW());
+ INSERT INTO "AuditFinding" (id,"auditId",source,"ruleCode",status,title,description,severity,evidence,"operatorId","updatedAt") VALUES ('retire','old','AUTOMATIC','DIRECTOR_DUPLICATE','IDENTIFIED','Original title','Original detail','WARNING','[{"label":"source","value":"proof"}]',NULL,NOW()),('balance','old','AUTOMATIC','CA_TRANSITORY_BALANCE','IDENTIFIED','Balance','detail','WARNING','[]',NULL,NOW()),('manual','old','SUPERVISOR_CHECKLIST',NULL,'IDENTIFIED','Manual','detail','WARNING','[]',NULL,NOW()),('sent','old','AUTOMATIC','DIRECTOR_COMPETENCE','SENT','Assigned','detail','WARNING','[]','u',NOW()),('complete','done','AUTOMATIC','DIRECTOR_OWNERS','IDENTIFIED','Closed','detail','WARNING','[]',NULL,NOW()),('current','new','AUTOMATIC','STATEMENT_DUPLICATE','IDENTIFIED','Current','detail','WARNING','[]',NULL,NOW());
+ INSERT INTO "AuditBatch" VALUES ('old-batch','PORTFOLIO','RUNNING','lease',NOW()+INTERVAL '5 minutes',NOW(),NULL),('warm','WARM','RUNNING','warm-lease',NOW(),NOW(),NULL),('statement','SINGLE','RUNNING','statement-lease',NOW(),NOW(),NULL);
+ INSERT INTO "AuditBatchItem" VALUES ('i-old','old-batch','ANALYZING','{"basis":"vencimento","rows":[1]}',NULL,NOW(),NULL),('i-warm','warm','READING',NULL,NULL,NOW(),NULL),('i-statement','statement','ANALYZING','{"basis":"movimentacao"}',NULL,NOW(),NULL);`);
+ const migration=await readFile("prisma/migrations/20261222100000_audit_exact_statement/migration.sql","utf8");await db.exec(migration);await db.exec(migration);
+ const status=Object.fromEntries((await db.query<{id:string;status:string}>(`SELECT id,status FROM "AuditFinding"`)).rows.map(r=>[r.id,r.status]));
+ expect(status).toEqual({retire:"DISMISSED",balance:"IDENTIFIED",manual:"IDENTIFIED",sent:"SENT",complete:"IDENTIFIED",current:"IDENTIFIED"});
+ expect((await db.query(`SELECT title,description,evidence FROM "AuditFinding" WHERE id='retire'`)).rows[0]).toMatchObject({title:"Original title",description:"Original detail",evidence:[{label:"source",value:"proof"}]});
+ expect((await db.query(`SELECT action,metadata FROM "AuditInteraction"`)).rows).toEqual([{action:"CRITERIA_RETIRED",metadata:{automated:true,criteriaVersion:2,previousStatus:"IDENTIFIED",previousRule:"DIRECTOR_DUPLICATE"}}]);
+ expect((await db.query(`SELECT summary FROM "Audit" WHERE id='old'`)).rows[0]).toMatchObject({summary:{legacyAIReview:{summaries:["old opinion"]},criteriaUpgrade:{requiresStatement:true}}});
+ expect((await db.query(`SELECT status,"leaseId" FROM "AuditBatch" WHERE id='old-batch'`)).rows[0]).toEqual({status:"PARTIAL",leaseId:null});
+ expect((await db.query(`SELECT status,reading FROM "AuditBatchItem" WHERE id='i-old'`)).rows[0]).toEqual({status:"FAILED",reading:{basis:"vencimento",rows:[1]}});
+ expect((await db.query<{status:string}>(`SELECT status FROM "AuditBatch" WHERE id IN ('warm','statement')`)).rows.every(r=>r.status==="RUNNING")).toBe(true);
+});

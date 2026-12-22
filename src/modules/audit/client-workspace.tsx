@@ -4,6 +4,8 @@ import {ImportFileDropzone} from "@/components/files/import-file-dropzone";
 import {AuditReadingSummary,AuditWorkflowAside,AuditHistoryPanel,AuditBasePanel} from "./workspace-panels";
 import styles from "./portfolio.module.css";
 import {AuditPilotPanel} from "./pilot-panel";
+import {operatorClientGroups} from "./operator-groups";
+import {statementControl} from "./statement-policy";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import { useEffect, useMemo, useState } from "react";
@@ -16,10 +18,10 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   FileButton,
   Group,
   Modal,
-  NumberInput,
   Paper,
   Progress,
   Select,
@@ -306,8 +308,8 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
   const [assignment, setAssignment] = useState<AssignmentState | null>(null);
   const [actionModal, setActionModal] = useState<ActionModalState | null>(null);
   const [checklistReview, setChecklistReview] = useState<ChecklistReviewState | null>(null);
-  const [historyMonths,setHistoryMonths]=useState<number|string>(6);
-  const [variationPercent,setVariationPercent]=useState<number|string>(25);
+  const historyMonths=3;
+  const variationPercent=25;
   const [finalizeOpened,setFinalizeOpened]=useState(false);
   const [finalNote,setFinalNote]=useState("");
   const [reportBusy,setReportBusy]=useState(false);
@@ -353,18 +355,6 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
     [bootstrap?.clients, clientId],
   );
 
-  const [recheckingRecurring,setRecheckingRecurring]=useState(false);
-  async function recheckRecurring(){
-    if(!currentAudit)return;
-    setRecheckingRecurring(true);
-    try{
-      const response=await fetch(`/api/audit/${currentAudit.id}/recheck-recurring`,{method:"POST"});
-      const payload=await response.json();if(!response.ok)throw Error(payload.error||"Não foi possível revalidar as recorrências.");
-      await load(currentAudit.id);onAuditChange?.(currentAudit.id);
-      notifications.show({title:"Recorrências revalidadas",message:payload.message,color:"teal"});
-    }catch(error){notifications.show({title:"Revalidação",message:error instanceof Error?error.message:"Não foi possível revalidar.",color:"red"});}
-    finally{setRecheckingRecurring(false);}
-  }
   async function load(overrideAuditId=openedAuditId) {
     const [bootResponse, auditsResponse] = await Promise.all([
       fetch("/api/audit/bootstrap", { cache: "no-store" }),
@@ -416,14 +406,25 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Only bootstrap this keyed workspace once.
   }, []);
 
-  async function runAnalysis() {
+  const [statementPreview,setStatementPreview]=useState<(ReturnType<typeof statementControl>&{clientId:string;start:string;end:string;fileName:string;sourceRows:number})|null>(null);
+  const [statementAccepted,setStatementAccepted]=useState(false);
+  async function runAnalysis(confirmed=false) {
     if (!clientId || !file) return;
 
     setLoading(true);
     setFindingTypeFilter("ALL");
 
     try {
-      const movements = await parseContaAzulMovements(file);
+      const sourceMovements = await parseContaAzulMovements(file);
+      const start=periodStart,end=periodEnd;
+      const previousStart=new Date(Date.UTC(Number(start.slice(0,4)),Number(start.slice(5,7))-2,1,12)).toISOString().slice(0,10);
+      const movements=sourceMovements.filter(row=>row.date>=start&&row.date<=end);
+      const historyMovements=sourceMovements.filter(row=>row.date>=previousStart&&row.date<start);
+      if(!movements.length)throw Error("O extrato não tem movimentos no período selecionado.");
+      const control=statementControl(movements,historyMovements);
+      const preview={...control,clientId,start,end,fileName:file.name,sourceRows:sourceMovements.length};
+      if(!confirmed){setStatementAccepted(false);setStatementPreview(preview);return;}
+      if(!statementAccepted||JSON.stringify(preview)!==JSON.stringify(statementPreview))throw Error("O cliente, arquivo ou período mudou. Confira o extrato novamente antes de iniciar.");
       const movementAnalysis = analyzeAuditMovements(movements);
       const dreAnalysis = dreFile
         ? analyzeContaAzulDre(await parseContaAzulDre(dreFile))
@@ -442,12 +443,15 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
           activityId:clientId===initialClientId?activityId:undefined,
           findings: result.findings,
           movements,
+          historyMovements,
+          statementConfirmed:true,
+          statementControl:control,
           dre:dreAnalysis?{rows:dreAnalysis.rows,months:dreAnalysis.months,company:dreAnalysis.company}:null,
           healthScore: result.healthScore,
           totalChecks: result.totalChecks,
           passedChecks: result.passedChecks,
-          periodStart: result.periodStart,
-          periodEnd: result.periodEnd,
+          periodStart: start,
+          periodEnd: end,
           metrics: result.metrics,
           referenceLabel: [
             ...new Set([
@@ -482,7 +486,8 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
       }
 
       setJob(payload.job);setWorkspaceTab("result");
-      setSavedAudit(payload.audit);
+      setStatementPreview(null);
+      setAnalysis(null);setSavedAudit(payload.audit);
       setOpenedAuditId(payload.audit.id);onAuditChange?.(payload.audit.id);
 
       notifications.show({
@@ -712,7 +717,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
             Você não possui apontamentos de auditoria atribuídos.
           </Alert>
         ) : (
-          audits.map((audit) => (
+          <SimpleGrid cols={{base:1,md:2,xl:3}} style={{alignItems:"start"}}>{operatorClientGroups(audits).map(group=>({...group.audits[0],id:group.client.id,findings:group.findings})).map((audit) => (
             <Paper key={audit.id} withBorder radius="lg" p="lg">
               <Group justify="space-between" mb="md">
                 <div>
@@ -842,7 +847,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
                 ))}
               </Accordion>
             </Paper>
-          ))
+          ))}</SimpleGrid>
         )}
 
         <Modal
@@ -911,16 +916,15 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
         </Group>
       </Group>
 
-      {isSupervisor&&<Group justify="space-between"><Text size="xs" c="dimmed">Preparação automática semanal · mês anterior e seis meses de histórico. Bases com mais de 5 minutos são relidas ao auditar.</Text><Button variant="light" leftSection={<IconRefresh size={16}/>} disabled={!clientId||jobActive||pilotBusy||loading} loading={automaticLoading} onClick={()=>void runContaAzulAnalysis(true)}>Sincronizar agora</Button></Group>}
-      {job&&<Alert color={job.status==="PARTIAL"||job.status==="PAUSED_BUDGET"?"orange":"blue"} title={job.mode==="WARM"?"Sincronização dos dados":"Análise da auditoria com IA"}><Stack gap="xs"><Text size="sm">{job.status==="QUEUED"?"Na fila de processamento.":job.status==="RUNNING"?"Lendo e conferindo a base. O processamento continua em segundo plano.":job.status==="PAUSED_BUDGET"?"A IA aguarda a liberação da cota. A auditoria permanece pendente; não foi concluída sem IA.":job.status==="PARTIAL"?"A leitura ou a análise encontrou uma falha. Confira o motivo e tente retomar.":job.status==="CANCELLED"?"Processamento cancelado.":job.mode==="WARM"?"Sincronização concluída. A base está preparada para iniciar a auditoria com IA.":"Parecer da IA concluído. Revise os apontamentos e o checklist."}</Text>{job.items?.map((item,index)=><Text key={index} size="xs">{item.recordCount} registros · {item.segmentsDone}/{item.segmentCount} segmentos da IA{item.readAt?` · leitura em ${new Date(item.readAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}`:""}{item.lastError?` · ${item.lastError}`:""}</Text>)}{balanceCoverage&&<Text size="xs" mt={5}>Fechamento de {balanceCoverage.date.split("-").reverse().join("/")}: {balanceCoverage.confirmed} de {balanceCoverage.total} contas confirmadas{balanceCoverage.unavailable?` · ${balanceCoverage.unavailable} para conferir`:""}.</Text>}{jobError&&<Text size="xs" c="red">{jobError}</Text>}{["PARTIAL","PAUSED_BUDGET"].includes(job.status)&&<Button size="xs" variant="light" onClick={()=>void resumeJob()}>Retomar processamento</Button>}</Stack></Alert>}
+      {isSupervisor&&<Group justify="space-between"><Text size="xs" c="dimmed">Ajustes exigem o Extrato de Movimentações. A sincronização da API prepara saldos e dados de apoio; títulos não substituem o extrato.</Text><Button variant="light" leftSection={<IconRefresh size={16}/>} disabled={!clientId||jobActive||pilotBusy||loading} loading={automaticLoading} onClick={()=>void runContaAzulAnalysis(true)}>Sincronizar agora</Button></Group>}
+      {job&&<Alert color={job.status==="PARTIAL"||job.status==="PAUSED_BUDGET"?"orange":"blue"} title={job.mode==="WARM"?"Sincronização dos dados":"Análise da auditoria com IA"}><Stack gap="xs"><Text size="sm">{job.status==="QUEUED"?"Na fila de processamento.":job.status==="RUNNING"?"Lendo e conferindo a base. O processamento continua em segundo plano.":job.status==="PAUSED_BUDGET"?"A IA aguarda a liberação da cota. A auditoria permanece pendente; não foi concluída sem IA.":job.status==="PARTIAL"?"A leitura ou a análise encontrou uma falha. Confira o motivo e tente retomar.":job.status==="CANCELLED"?"Processamento cancelado.":job.mode==="WARM"?"Sincronização de saldos e dados de apoio concluída. Importe o Extrato de Movimentações correspondente antes de auditar.":"Parecer da IA concluído. Revise os apontamentos e o checklist."}</Text>{job.items?.map((item,index)=><Text key={index} size="xs">{item.recordCount} registros · {item.segmentsDone}/{item.segmentCount} segmentos da IA{item.readAt?` · leitura em ${new Date(item.readAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}`:""}{item.lastError?` · ${item.lastError}`:""}</Text>)}{balanceCoverage&&<Text size="xs" mt={5}>Fechamento de {balanceCoverage.date.split("-").reverse().join("/")}: {balanceCoverage.confirmed} de {balanceCoverage.total} contas confirmadas{balanceCoverage.unavailable?` · ${balanceCoverage.unavailable} para conferir`:""}.</Text>}{jobError&&<Text size="xs" c="red">{jobError}</Text>}{["PARTIAL","PAUSED_BUDGET"].includes(job.status)&&<Button size="xs" variant="light" onClick={()=>void resumeJob()}>Retomar processamento</Button>}</Stack></Alert>}
       <details className={styles.setup} open={!currentAudit}><summary>{currentAudit?"Nova leitura e critérios da análise":"Iniciar a leitura dos dados"}</summary><div className={styles.setupContent}>
       <Paper withBorder radius="lg" p="lg">
         <Group justify="space-between" align="flex-start" mb="md">
           <div>
-            <Text fw={800}>Validação automática pelo Conta Azul</Text>
+            <Text fw={800}>Análise do Extrato de Movimentações</Text>
             <Text size="sm" c="dimmed">
-              Compara no mínimo três meses anteriores completos e separa os
-              resultados entre Contas a Pagar e Contas a Receber.
+              Use a exportação original do período, incluindo o mês anterior para comparar o mesmo pagamento. O lote reutiliza os extratos conferidos já importados.
             </Text>
           </div>
           <Badge
@@ -973,13 +977,10 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
         </SimpleGrid>
 
         <div style={{marginTop:12}}><FilterPanel title="Critérios da comparação">
-          <SimpleGrid cols={{base:1,sm:2}}><NumberInput label="Meses anteriores para comparação" value={historyMonths} onChange={setHistoryMonths} min={3} max={12} allowDecimal={false}/><NumberInput label="Variação mínima de valor (%)" value={variationPercent} onChange={setVariationPercent} min={1} max={100}/></SimpleGrid>
-          <Text size="sm" c="dimmed" mt="sm">Serviços mensais: competência no mês anterior ao pagamento (ou vencimento, quando a data não estiver disponível). Compras e pagamentos avulsos: dia do pagamento. Variações exigem também diferença mínima de R$ 100. Saldo zero para adquirentes, cartões de crédito e contas transitórias; saldo indisponível exige conferência manual.</Text>
+
+          <Text size="sm" c="dimmed" mt="sm">Somente linhas do extrato no período selecionado geram ajustes. O mês imediatamente anterior serve para comparar o mesmo pagamento. Competência é sugerida apenas quando sustentada pelos registros; não há regra genérica de antiguidade. Saldo zero somente para adquirentes, cartões e contas transitórias.</Text>
         <Alert color="blue" mt="md" icon={<IconShieldCheck size={18} />}>
-          PIX, transferências, tarifas, estornos e descrições genéricas continuam
-          na conferência de títulos abertos ou vencidos, mas não criam padrão de
-          recorrência. O histórico aprende impostos, folha, aluguel, contas de
-          consumo, empréstimos e demais fornecedores ou clientes realmente recorrentes.
+          Somente categoria A IDENTIFICAR gera pendência de identificação. A comparação exige correspondência única com o mesmo pagamento do mês anterior. Não serão criados alertas genéricos sobre sócios, contratos de parcelamento ou antiguidade de competência.
         </Alert>
         </FilterPanel></div>
 
@@ -1001,7 +1002,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
       </Paper>
 
       <Paper withBorder radius="lg" p="lg">
-        <FilterPanel title="Análise complementar por relatórios">
+        <FilterPanel title="Auditoria pelo Extrato de Movimentações">
         <SimpleGrid cols={{ base: 1, md: 4 }}>
           <Select
             label="Cliente"
@@ -1021,7 +1022,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
               Extrato de Movimentações *
             </Text>
 
-            <ImportFileDropzone label="Adicionar extrato de movimentações da auditoria" accept=".pdf,application/pdf" formatsLabel="PDF" disabled={loading||pilotBusy} hint="Arraste o PDF aqui" onFiles={files=>setFile(files[0])}>{selectFiles=><FileButton onChange={selectFiles} accept=".pdf,application/pdf">
+            <ImportFileDropzone label="Adicionar extrato de movimentações da auditoria" accept=".pdf,.xls,.xlsx,.csv,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" formatsLabel="XLS, XLSX, CSV ou PDF" disabled={loading||pilotBusy} hint="Arraste a exportação do Extrato de Movimentações aqui" onFiles={files=>setFile(files[0])}>{selectFiles=><FileButton onChange={selectFiles} accept=".pdf,.xls,.xlsx,.csv">
               {(props) => (
                 <Button
                   {...props}
@@ -1029,7 +1030,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
                   variant="default"
                   leftSection={<IconUpload size={16} />}
                 >
-                  {file ? file.name : "Selecionar PDF"}
+                  {file ? file.name : "Selecionar extrato"}
                 </Button>
               )}
             </FileButton>}</ImportFileDropzone>
@@ -1040,7 +1041,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
               DRE Gerencial
             </Text>
 
-            <ImportFileDropzone label="Adicionar DRE da auditoria" accept=".pdf,application/pdf" formatsLabel="PDF" disabled={loading||pilotBusy} hint="Arraste o PDF aqui" onFiles={files=>setDreFile(files[0])}>{selectFiles=><FileButton onChange={selectFiles} accept=".pdf,application/pdf">
+            <ImportFileDropzone label="Adicionar DRE da auditoria" accept=".pdf,application/pdf" formatsLabel="PDF" disabled={loading||pilotBusy} hint="Arraste o PDF aqui" onFiles={files=>setDreFile(files[0])}>{selectFiles=><FileButton onChange={selectFiles} accept=".pdf">
               {(props) => (
                 <Button
                   {...props}
@@ -1061,14 +1062,14 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
             mt={25}
             disabled={!clientId || !file || pilotBusy || jobActive}
             loading={loading}
-            onClick={runAnalysis}
+            onClick={()=>void runAnalysis()}
             leftSection={<IconFileAnalytics size={18} />}
           >
             Executar auditoria
           </Button>
         </SimpleGrid>
 
-        <Text size="xs" c="dimmed" mt="sm">Use extratos com pelo menos três meses consecutivos para comparação.</Text>
+        <Text size="xs" c="dimmed" mt="sm">Exporte em Financeiro → Extrato de movimentações. Inclua o período auditado e o mês anterior; confira cliente, quantidade e totais antes de confirmar.</Text>
         {!dreFile && (
           <Alert color="yellow" icon={<IconAlertTriangle size={16} />} mt="md">
             Sem a DRE, a auditoria usa somente o extrato. Água, energia,
@@ -1412,9 +1413,12 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
         </>
       )}
 
-<AuditReadingSummary findings={currentAudit.findings}/>{isSupervisor&&currentAudit.status!=="COMPLETED"&&currentAudit.summary?.source==="CONTA_AZUL_API"&&<Paper withBorder p="sm"><Group justify="space-between"><div><Text size="sm" fw={600}>Conferência das recorrências</Text><Text size="xs" c="dimmed">Revalida avisos sobre a base integral já salva, sem nova chamada à IA. Preserva o histórico e as decisões do gestor.</Text></div><Button size="xs" variant="light" loading={recheckingRecurring} disabled={jobActive||pilotBusy} onClick={()=>void recheckRecurring()}>Revalidar recorrências</Button></Group></Paper>}{currentAudit.summary?.source==="CONTA_AZUL_API"&&<details><summary>Ferramentas de conferência do piloto</summary><AuditPilotPanel auditId={currentAudit.id} clientId={currentAudit.client.id} role={bootstrap.currentUser.role} completed={currentAudit.status==="COMPLETED"} onBusyChange={setPilotBusy}/></details>}<AuditBasePanel audit={currentAudit} movements={analysis?.movements}/></Stack></Tabs.Panel><Tabs.Panel value="history" pt="md"><AuditHistoryPanel findings={currentAudit.findings}/></Tabs.Panel></Tabs>
+<AuditReadingSummary findings={currentAudit.findings}/>{isSupervisor&&currentAudit.status!=="COMPLETED"&&currentAudit.summary?.source==="CONTA_AZUL_API"&&<Paper withBorder p="sm"><Group justify="space-between"><div><Text size="sm" fw={600}>Conferência do extrato</Text><Text size="xs" c="dimmed">A análise anterior por títulos deve ser refeita com o Extrato de Movimentações. O histórico fica preservado.</Text></div><Button size="xs" variant="light" disabled={jobActive||pilotBusy} onClick={()=>{setSavedAudit(null);setOpenedAuditId(null);setAnalysis(null);setAutomaticAnalysis(null);setFile(null);}}>Refazer com o extrato</Button></Group></Paper>}{currentAudit.summary?.source==="CONTA_AZUL_API"&&<details><summary>Ferramentas de conferência do piloto</summary><AuditPilotPanel auditId={currentAudit.id} clientId={currentAudit.client.id} role={bootstrap.currentUser.role} completed={currentAudit.status==="COMPLETED"} onBusyChange={setPilotBusy}/></details>}<AuditBasePanel audit={currentAudit} movements={analysis?.movements}/></Stack></Tabs.Panel><Tabs.Panel value="history" pt="md"><AuditHistoryPanel findings={currentAudit.findings}/></Tabs.Panel></Tabs>
       )}
 
+      <Modal opened={Boolean(statementPreview)} onClose={()=>setStatementPreview(null)} title="Conferir Extrato de Movimentações" centered size="lg">
+        {statementPreview&&<Stack><Text fw={700}>{bootstrap.clients.find(c=>c.id===statementPreview.clientId)?.name}</Text><Text size="sm">{statementPreview.fileName} · {statementPreview.start.split("-").reverse().join("/")} a {statementPreview.end.split("-").reverse().join("/")}</Text><SimpleGrid cols={2}><Metric title="Linhas do período" value={statementPreview.currentRows} color="blue"/><Metric title="Linhas do mês anterior" value={statementPreview.historyRows} color="gray"/><Metric title="Entradas no extrato" value={(statementPreview.incomingCents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"})} color="green"/><Metric title="Saídas no extrato" value={(statementPreview.outgoingCents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"})} color="orange"/></SimpleGrid><Text size="xs" c="dimmed">O arquivo contém {statementPreview.sourceRows} linhas. Somente o período indicado gera ajustes; o mês anterior é comparativo. Linhas iguais são preservadas. Confira estes totais com o relatório do CA.</Text><Checkbox checked={statementAccepted} onChange={event=>setStatementAccepted(event.currentTarget.checked)} label="Conferi o cliente, período, quantidade de linhas e totais com o extrato original."/><Button disabled={!statementAccepted} loading={loading} onClick={()=>void runAnalysis(true)}>Confirmar extrato e analisar</Button></Stack>}
+      </Modal>
       <Modal
         opened={!!checklistReview}
         onClose={() => setChecklistReview(null)}

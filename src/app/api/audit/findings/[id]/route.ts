@@ -1,4 +1,5 @@
 import {AuditConflict,lockAudit} from "@/modules/audit/server/workflow";
+import {retiredAutomaticFinding} from "@/modules/audit/statement-policy";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -19,6 +20,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     include: { audit: true },
   });
   if (!finding) return NextResponse.json({ error: "Apontamento não encontrado." }, { status: 404 });
+  if(action!=="DISMISS"&&retiredAutomaticFinding(finding))return NextResponse.json({error:"Este apontamento pertence aos critérios anteriores. O gestor deve reavaliar o Extrato de Movimentações antes de encaminhar ou executar uma correção."},{status:409});
 
   const administrator = isAuditAdministrator(member.role);
   const supervisor =

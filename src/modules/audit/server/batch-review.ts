@@ -6,6 +6,8 @@ import {auditDate} from "../period";
 import {getAccessibleBatch} from "./batch-access";
 import {lockAuditOrganization} from "./epoch";
 import {lockAudit} from "./workflow";
+import {requireExactStatement} from "../statement-policy";
+import type {PilotReading} from "./pilot-reading";
 import {batchReviewBlocker,type BatchMember,type BatchItemRow,type BatchRow,type BatchDecision} from "../batch-model";
 const input=z.object({itemId:z.string(),revision:z.number().int().positive(),reviewed:z.boolean(),note:z.string().max(3000).default(""),decisions:z.array(z.object({findingId:z.string(),action:z.enum(["SEND","DISMISS","HOLD"]),operatorId:z.string().nullable(),note:z.string().max(3000),dueAt:z.string().nullable()})).max(100)});
 async function allowedOperators(member:BatchMember){return prisma.organizationMember.findMany({where:{organizationId:member.organizationId,role:"OPERATOR",isTeamLeader:false,...(!isAuditAdministrator(member.role)&&member.isTeamLeader?{teamLeaderId:member.id}:{})},select:{userId:true}});}
@@ -17,6 +19,7 @@ export async function saveAuditBatchReview(member:BatchMember,batchId:string,val
   if(!batch||(batch.mode&&batch.mode!=="PORTFOLIO")||!["READY_REVIEW","PARTIAL"].includes(batch.status))throw Object.assign(Error("O lote ainda não está disponível para revisão ou já foi enviado."),{status:409});
   const [item]=await tx.$queryRaw<BatchItemRow[]>`SELECT * FROM "AuditBatchItem" WHERE id=${body.itemId} AND "batchId"=${batchId} FOR UPDATE`;
   if(!item||item.status!=="READY_REVIEW"||item.revision!==body.revision||!item.auditId)throw Object.assign(Error("O cliente foi atualizado. Reabra o parecer antes de salvar."),{status:409});
+  try{requireExactStatement(item.reading as PilotReading|null);}catch(error){throw Object.assign(error as Error,{status:409});}
   await lockAudit(tx,item.auditId,member.organizationId);
   const findings=await tx.auditFinding.findMany({where:{auditId:item.auditId},select:{id:true,status:true,updatedAt:true}}),ids=new Set(findings.map(f=>f.id));
   if(new Set(body.decisions.map(d=>d.findingId)).size!==body.decisions.length||body.decisions.some(d=>!ids.has(d.findingId)))throw Object.assign(Error("Apontamentos inválidos ou repetidos nesta revisão."),{status:400});
@@ -43,6 +46,7 @@ export async function sendAuditBatch(member:BatchMember,batchId:string){
   if(!batch||batch.mode&&batch.mode!=="PORTFOLIO")throw Object.assign(Error("Lote indisponível para envio."),{status:404});if(batch.status==="SENT")return {sent:true,reused:true};
   if(batch.status!=="READY_REVIEW"||batch.leaseId)throw Object.assign(Error("Conclua as análises e a revisão antes de enviar."),{status:409});
   const items=await tx.$queryRaw<BatchItemRow[]>`SELECT * FROM "AuditBatchItem" WHERE "batchId"=${batchId} FOR UPDATE`;
+  for(const item of items){try{requireExactStatement(item.reading as PilotReading|null);}catch(error){throw Object.assign(error as Error,{status:409});}}
   const audited=[];for(const item of items){if(!item.auditId)throw Error("Cliente sem auditoria completa.");await lockAudit(tx,item.auditId,member.organizationId);const findings=await tx.auditFinding.findMany({where:{auditId:item.auditId},select:{id:true,status:true,updatedAt:true}});audited.push({...item,findingIds:findings.map(f=>f.id),findings});}
   const blocker=batchReviewBlocker(audited);if(blocker)throw Object.assign(Error(blocker),{status:409});
   let sent=0,dismissed=0;const changes:Array<{id:string;operatorId:string|null;note:string;dueAt:string|null;status:string;interactionId:string;action:string;metadata:unknown}>=[];

@@ -10,6 +10,10 @@ export type AuditFindingStatus =
   | "RETURNED";
 
 export type AuditMovement = {
+  competenceDate?: string | null;
+  accountName?: string | null;
+  categories?: string[];
+  categoryAllocations?: Array<{name:string;amount:number}>;
   id: string;
   date: string;
   description: string;

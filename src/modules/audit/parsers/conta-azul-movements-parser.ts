@@ -419,18 +419,19 @@ function buildMovement(
     cells.Data || full.match(DATE_RE)?.[0] || "",
   );
 
-  if (!date) return null;
+  if (!date) throw Error(`Data inválida no movimento da página ${pageNumber}. Envie a exportação XLS original para conferir sem omitir linhas.`);
 
   const description = cleanText(
     cells.Descrição ?? "",
   );
 
-  if (!description) return null;
+  if (!description) throw Error(`Movimento sem descrição na página ${pageNumber}. A leitura foi interrompida para não omitir linhas.`);
 
   const { amount, balance } = resolveAmountAndBalance(
     cells,
     full,
   );
+  if(amount===null)throw Error(`Valor do movimento não identificado na página ${pageNumber}. Envie a exportação XLS original.`);
 
   return {
     id: `${pageNumber}-${movementIndex}-${date}`,
@@ -442,7 +443,7 @@ function buildMovement(
       cleanText(cells.Categoria ?? "") || null,
     situation:
       cleanText(cells.Situação ?? "") || null,
-    amount: amount ?? 0,
+    amount,
     balance,
     monthKey: date.slice(0, 7),
     sourcePage: pageNumber,
@@ -450,23 +451,13 @@ function buildMovement(
   };
 }
 
-function movementKey(movement: AuditMovement) {
-  return [
-    movement.date,
-    normalize(movement.description),
-    normalize(movement.counterparty ?? ""),
-    normalize(movement.category ?? ""),
-    movement.amount.toFixed(2),
-    movement.balance?.toFixed(2) ?? "",
-  ].join("|");
-}
-
 export async function parseContaAzulMovements(
   file: File,
 ): Promise<AuditMovement[]> {
+  if(/\.(xlsx?|csv)$/i.test(file?.name||"")){const {parseStatementSpreadsheet}=await import("./statement-spreadsheet");return parseStatementSpreadsheet(file);}
   if (!file?.name?.toLowerCase().endsWith(".pdf")) {
     throw new Error(
-      "O Extrato de Movimentações deve ser importado em PDF.",
+      "Envie o Extrato de Movimentações original do CA em XLS, XLSX, CSV ou PDF.",
     );
   }
 
@@ -530,19 +521,7 @@ export async function parseContaAzulMovements(
     );
 
     if (!starts) {
-      console.warn(
-        `[AUDITORIA V3] Cabeçalho do Extrato Conta Azul não identificado na página ${pageNumber}.`,
-      );
-
-      console.warn(
-        "[AUDITORIA V3] Itens encontrados:",
-        positioned.map((item) => ({
-          x: Math.round(item.x),
-          y: Math.round(item.y),
-          text: item.text,
-        })),
-      );
-
+      if(rows.some(row=>DATE_RE.test(rowText(row))&&!isNoiseRow(rowText(row))))throw Error(`A página ${pageNumber} contém dados, mas o layout não foi reconhecido. Envie a exportação XLS original; nenhuma página será omitida silenciosamente.`);
       continue;
     }
 
@@ -565,17 +544,8 @@ export async function parseContaAzulMovements(
     }
   }
 
-  const unique = new Map<string, AuditMovement>();
-
-  for (const movement of movements) {
-    const key = movementKey(movement);
-
-    if (!unique.has(key)) {
-      unique.set(key, movement);
-    }
-  }
-
-  const result = [...unique.values()].sort((a, b) => {
+  // Preserve distinct source lines, even when their financial values match.
+  const result = [...movements].sort((a, b) => {
     const byDate = a.date.localeCompare(b.date);
 
     if (byDate !== 0) return byDate;
@@ -584,7 +554,7 @@ export async function parseContaAzulMovements(
   });
 
   console.info(
-    `[AUDITORIA V3] ${result.length} movimentações únicas identificadas.`,
+    `[AUDITORIA V3] ${result.length} linhas de movimentação identificadas.`,
   );
 
   if (!result.length) {

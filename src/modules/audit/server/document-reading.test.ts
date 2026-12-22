@@ -3,9 +3,9 @@ vi.mock("@/lib/prisma",()=>({prisma:{}}));
 import {documentAuditReading} from "./document-reading";
 import {auditReadingSegments} from "../batch-model";
 const movement={id:"1",date:"2026-11-10",description:"Aluguel",counterparty:null,category:"Locação",situation:null,amount:-1000,balance:null,monthKey:"2026-11",sourcePage:2,sourceText:"10/11 Aluguel -1.000,00"};
-it("preserves signed PDF amounts, page evidence and DRE values without inventing settlement facts",()=>{
+it("preserves signed statement amounts and page evidence without turning DRE aggregates into movements",()=>{
  const reading=documentAuditReading("client","2026-09-01","2026-11-30",{movements:[movement],dre:{rows:[{category:"Aluguel",values:{"2026-09":1000,"2026-10":1000,"2026-11":1000},level:1,sourcePage:1,sourceText:"Aluguel 1000 1000 1000"}],months:["2026-09","2026-10","2026-11"],company:"Cliente"}});
- expect(reading.basis).toBe("movimentacao");expect(reading.documentEntries).toHaveLength(2);expect(reading.documentEntries?.[0]).toMatchObject({amount:-1000,sourcePage:2});expect(reading.documentEntries?.[0]).not.toHaveProperty("paid");expect(reading.documentEntries?.[0]).not.toHaveProperty("dueDate");expect(new Set(reading.rows.map(r=>r.ref)).size).toBe(2);expect(auditReadingSegments(reading.rows).flat()).toHaveLength(2);
+ expect(reading.basis).toBe("movimentacao");expect(reading.documentEntries).toHaveLength(1);expect(reading.documentEntries?.[0]).toMatchObject({amount:-1000,sourcePage:2});expect(reading.documentEntries?.[0]).not.toHaveProperty("paid");expect(reading.documentEntries?.[0]).not.toHaveProperty("dueDate");expect(new Set(reading.rows.map(r=>r.ref)).size).toBe(1);expect(auditReadingSegments(reading.rows).flat()).toHaveLength(1);
 });
 it("rejects absent, truncated or invalid source data instead of producing an empty AI approval",()=>{
  for(const body of [{movements:[]},{movements:[{...movement,amount:"1000"}]},{movements:[{...movement,date:"2026-02-31"}]}])expect(()=>documentAuditReading("c","2026-11-01","2026-11-30",body)).toThrow();
