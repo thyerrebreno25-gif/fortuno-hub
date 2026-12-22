@@ -1,9 +1,10 @@
+import {textAIKey} from "@/modules/api-usage/provider-config";
 import {aiProviderPolicy,openAIFetch} from "@/modules/api-usage/server";
 import type {AIUsageScope} from "@/modules/api-usage/model";
 import {meetingAIError} from "./ai-error";
 import {reportSummarySchema,type ReportSummary} from "./report-model";
 export async function summarizeMeetingPart(text:string,merging:boolean,scope:AIUsageScope):Promise<ReportSummary>{
- const key=process.env.OPENAI_API_KEY?.trim();if(!key)throw new Error("A síntese automática depende da configuração da IA.");
+ const key=await textAIKey(scope.organizationId);if(!key)throw new Error("A síntese automática depende da configuração da IA.");
  const {z}=await import("zod");
  const model=(await aiProviderPolicy(scope.organizationId)).model;
  const response=await openAIFetch(scope,"responses",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({model,store:false,max_output_tokens:3500,

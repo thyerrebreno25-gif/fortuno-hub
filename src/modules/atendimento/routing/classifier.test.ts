@@ -1,3 +1,4 @@
+vi.mock("@/modules/api-usage/provider-config",()=>({textAIKey:async()=>process.env.OPENAI_API_KEY?.trim(),selectedTextProvider:async()=>"OPENAI",claudePublicConfig:async()=>({configured:false,enabled:false,model:"claude-sonnet-5-6",models:[],checkedAt:null,dailyLimitUSD:.25,dailyUsedUSD:0,revision:0,workspaceId:null})}));
 const ai=vi.hoisted(()=>({refine:vi.fn()}));
 vi.mock("./ai",()=>({refineEmailRouting:ai.refine}));
 vi.mock("../spam",()=>({emailSenderIsSpam:async()=>false}));

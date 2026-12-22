@@ -1,3 +1,4 @@
+import {textAIKey} from "@/modules/api-usage/provider-config";
 import {z} from "zod";
 import {aiProviderPolicy} from "@/modules/api-usage/server";
 import {requestAIJSON} from "@/modules/ai/json";
@@ -6,7 +7,7 @@ import {emailAIRouteSchema,routingEvidence,validatedAIRoute,type AIClient} from 
 import type {RoutingDecision} from "./classifier";
 type Input={organizationId:string;senderEmail:string;recipientEmails?:string[];subject:string;textBody:string;htmlBody?:string;attachmentNames?:string[]};
 export async function refineEmailRouting(input:Input,decision:RoutingDecision,clients:AIClient[]):Promise<{clientId:string;area:RoutingDecision["area"];confidence:number}|null>{
- if(!process.env.OPENAI_API_KEY?.trim()||decision.isSpam||decision.clientId&&["ACCOUNTS_PAYABLE","ACCOUNTS_RECEIVABLE"].includes(decision.area))return null;
+ if(!(await textAIKey(input.organizationId))||decision.isSpam||decision.clientId&&["ACCOUNTS_PAYABLE","ACCOUNTS_RECEIVABLE"].includes(decision.area))return null;
  const policy=await aiProviderPolicy(input.organizationId);if(!policy.enabled)return null;
  const text=[input.subject,input.senderEmail,...(input.recipientEmails||[]),input.textBody||input.htmlBody?.replace(/<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>|<[^>]+>/gi," ")||"",(input.attachmentNames||[]).join(" ")].join("\n").slice(0,9000);
  if(/\b(?:senha|password|api[_ -]?key|access[_ -]?token|refresh[_ -]?token)\s*[:=]\s*\S+/i.test(text))return null;

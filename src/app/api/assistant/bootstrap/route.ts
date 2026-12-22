@@ -1,3 +1,4 @@
+import {textAIKey,claudeConfig} from "@/modules/api-usage/provider-config";
 import {deletedAssistantIds} from "@/modules/assistant/history";
 import {aiProviderPolicy} from "@/modules/api-usage/server";
 import {assistantDailyLimit} from "@/modules/assistant/ai-budget";
@@ -50,8 +51,9 @@ export async function GET() {
 
   const aiPolicy=await aiProviderPolicy(member.organizationId);
   return NextResponse.json({
-    configured: aiPolicy.enabled&&Boolean(process.env.OPENAI_API_KEY?.trim()),
-    model:aiPolicy.model,
+    configured: aiPolicy.enabled&&Boolean(await textAIKey(member.organizationId)),
+    model:aiPolicy.selectedProvider==="ANTHROPIC"?(await claudeConfig(member.organizationId)).model:aiPolicy.model,
+    provider:aiPolicy.selectedProvider||"OPENAI",
     dailyAiLimit:assistantDailyLimit(),
     canLearnCategories: permissions.ASSISTANT.canEdit && permissions.CLIENTS.canEdit,
     currentUser: {

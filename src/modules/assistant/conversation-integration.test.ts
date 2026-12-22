@@ -1,3 +1,4 @@
+vi.mock("@/modules/api-usage/provider-config",()=>({textAIKey:async()=>process.env.OPENAI_API_KEY?.trim(),selectedTextProvider:async()=>"OPENAI",claudePublicConfig:async()=>({configured:false,enabled:false,model:"claude-sonnet-5-6",models:[],checkedAt:null,dailyLimitUSD:.25,dailyUsedUSD:0,revision:0,workspaceId:null})}));
 vi.mock("@/modules/api-usage/server",()=>({aiProviderPolicy:vi.fn(async()=>({enabled:true,model:"gpt-6-luna"})),openAIFetch:vi.fn((_s:unknown,_p:string,init:RequestInit)=>fetch("https://example.invalid/responses",init))}));
 vi.mock("./tools",()=>({ASSISTANT_TOOL_DEFINITIONS:[{name:"query_hub"}],executeAssistantTool:vi.fn()}));
 import {afterEach,beforeEach,it,expect,vi} from "vitest";

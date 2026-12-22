@@ -1,3 +1,4 @@
+vi.mock("@/modules/api-usage/provider-config",()=>({textAIKey:async()=>process.env.OPENAI_API_KEY?.trim(),selectedTextProvider:async()=>"OPENAI",claudePublicConfig:async()=>({configured:false,enabled:false,model:"claude-sonnet-5-6",models:[],checkedAt:null,dailyLimitUSD:.25,dailyUsedUSD:0,revision:0,workspaceId:null})}));
 import {beforeEach,describe,it,expect,vi} from "vitest";
 const m=vi.hoisted(()=>({access:vi.fn(),meeting:vi.fn(),fathom:vi.fn(),manual:vi.fn(),cache:vi.fn(),summary:vi.fn()}));
 vi.mock("@/lib/prisma",()=>({prisma:{fathomRecording:{findFirst:m.fathom},meetingRecording:{findFirst:m.manual}}}));

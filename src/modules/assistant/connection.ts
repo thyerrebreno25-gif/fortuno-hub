@@ -1,8 +1,16 @@
+import {selectedTextProvider,claudeConfig,claudeKey,claudeHeaders} from "@/modules/api-usage/provider-config";
 import {aiProviderPolicy,openAIFetch} from "@/modules/api-usage/server";
 import {DEFAULT_AI_MODEL,selectComplimentaryModel,type AIUsageScope} from "@/modules/api-usage/model";
 import {prisma} from "@/lib/prisma";
 import {openAIRequestError} from "./openai-errors";
 export async function checkAssistantOpenAI(scope:AIUsageScope){
+ if(await selectedTextProvider(scope.organizationId)==="ANTHROPIC"){
+  const config=await claudeConfig(scope.organizationId),key=claudeKey(config);if(!key||!config.enabled)throw Error("A chave do Claude ainda não está configurada e ativa.");
+  const response=await fetch("https://api.anthropic.com/v1/models?limit=1000",{headers:claudeHeaders(key,config.workspaceId),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)}),body=await response.json().catch(()=>({}));
+  if(!response.ok||!Array.isArray(body.data)||!body.data.some((m:{id?:string})=>m.id===config.model))throw Error("O Claude não confirmou o modelo selecionado. Revalide a chave em Configurações > APIs de IA.");
+  return {configured:true,apiReachable:true,modelAvailable:true,model:config.model,complimentaryModel:null,availableModels:config.modelAvailability,billingVerified:false,message:"Claude conectado. Modelo confirmado: "+config.model+". Consulta sem geração de texto; saldo e créditos são definidos no console da Anthropic."};
+ }
+
  const key=process.env.OPENAI_API_KEY?.trim(),policy=await aiProviderPolicy(scope.organizationId);
  if(!key)throw new Error("A chave da OpenAI ainda não está configurada no ambiente do Hub.");
  const response=await openAIFetch({...scope,feature:"CONNECTION_CHECK"},"models",{headers:{Authorization:"Bearer "+key},cache:"no-store",signal:AbortSignal.timeout(10000)});

@@ -160,7 +160,7 @@ function formatDate(value: string) {
 
 export default function ConfiguracoesPage() {
   const [settingsTab,setSettingsTab]=useState<string|null>("organization");
-  useEffect(()=>{const tab=new URLSearchParams(window.location.search).get("tab");if(tab==="connections"||tab==="apis")setSettingsTab(tab);},[]);
+  useEffect(()=>{const tab=new URLSearchParams(window.location.search).get("tab");if(tab==="connections"||tab==="apis"||tab==="team")setSettingsTab(tab);},[]);
   const [data, setData] = useState<SettingsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -638,6 +638,7 @@ export default function ConfiguracoesPage() {
                 </Text>
               </Stack>
 
+              {data.currentUser.canAdminister&&<Button variant="light" onClick={()=>setHandoffTarget({mode:"TRANSFER"})}>Transferir carteira</Button>}
               <FilterPanel title="Filtros de perfis"><Group>
                 <TextInput
                   placeholder="Buscar usuário"
@@ -645,7 +646,6 @@ export default function ConfiguracoesPage() {
                   onChange={(event) => setSearch(event.currentTarget.value)}
                   leftSection={<IconSearch size={16} />}
                 />
-                {data.currentUser.canAdminister&&<Button variant="light" onClick={()=>setHandoffTarget({mode:"TRANSFER"})}>Transferir carteira</Button>}
                 <Button
                   leftSection={<IconPlus size={16} />}
                   onClick={openInvite}

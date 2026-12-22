@@ -1,3 +1,4 @@
+import {textAIKey} from "@/modules/api-usage/provider-config";
 import {aiProviderPolicy,openAIFetch} from "@/modules/api-usage/server";
 import type {AIUsageScope} from "@/modules/api-usage/model";
 import { z } from "zod";
@@ -17,7 +18,7 @@ export function parseOrganizedFlow(value: unknown) {
   return { graph, questions: z.array(z.string().max(1000)).max(30).parse(data.questions), improvements: z.string().max(10000).parse(data.improvements) };
 }
 export async function organizeMapping(input: z.infer<typeof organizeSchema>,scope:AIUsageScope): Promise<{ graph: FlowGraph; questions: string[]; improvements: string }> {
-  const key = process.env.OPENAI_API_KEY?.trim();
+  const key = await textAIKey(scope.organizationId);
   if (!key) throw new MappingError("A IA ainda não está configurada. Você pode montar e salvar o fluxo manualmente.", 503);
   const model=(await aiProviderPolicy(scope.organizationId)).model;
   const response = await openAIFetch(scope,"responses", {

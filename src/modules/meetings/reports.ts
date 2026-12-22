@@ -1,3 +1,4 @@
+import {textAIKey} from "@/modules/api-usage/provider-config";
 import {OpenAIRequestError} from "@/modules/assistant/openai-errors";
 import "server-only";
 import {randomUUID} from "node:crypto";
@@ -80,7 +81,7 @@ export async function processMeetingReport(meetingId:string){
   }
   const hash=reportFingerprint(meeting,report.includeRecordings);
   let summary:ReportSummary|null=null,mode="BASIC";
-  if(report.includeRecordings&&process.env.OPENAI_API_KEY?.trim()){
+  if(report.includeRecordings&&await textAIKey(meeting.organizationId)){
    mode="AI";const saved=workSchema.safeParse(report.work);
    let work=saved.success&&saved.data.hash===hash?saved.data:{hash,inputs:splitReportText(JSON.stringify({referenceAt:now.toISOString(),...reportSource(meeting,report.includeRecordings)},null,2),40000),outputs:[] as ReportSummary[],index:0,level:0,retryCount:0};
    for(let step=0;step<2;step++){

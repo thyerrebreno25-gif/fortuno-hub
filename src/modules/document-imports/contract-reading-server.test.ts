@@ -1,3 +1,4 @@
+vi.mock("@/modules/api-usage/provider-config",()=>({textAIKey:async()=>process.env.OPENAI_API_KEY?.trim(),selectedTextProvider:async()=>"OPENAI",claudePublicConfig:async()=>({configured:false,enabled:false,model:"claude-sonnet-5-6",models:[],checkedAt:null,dailyLimitUSD:.25,dailyUsedUSD:0,revision:0,workspaceId:null})}));
 import {it,expect,vi} from "vitest";
 vi.mock("server-only",()=>({}));
 const m=vi.hoisted(()=>({json:vi.fn()}));vi.mock("@/modules/ai/json",()=>({requestAIJSON:m.json}));

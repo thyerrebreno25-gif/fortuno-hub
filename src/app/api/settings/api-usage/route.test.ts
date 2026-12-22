@@ -1,3 +1,4 @@
+vi.mock("@/modules/api-usage/provider-config",()=>({textAIKey:async()=>process.env.OPENAI_API_KEY?.trim(),selectedTextProvider:async()=>"OPENAI",claudePublicConfig:async()=>({configured:false,enabled:false,model:"claude-sonnet-5-6",models:[],checkedAt:null,dailyLimitUSD:.25,dailyUsedUSD:0,revision:0,workspaceId:null})}));
 import {beforeEach,describe,it,expect,vi} from "vitest";
 const m=vi.hoisted(()=>({member:vi.fn(),query:vi.fn(),execute:vi.fn(),transaction:vi.fn(),policy:vi.fn()}));
 vi.mock("@/modules/api-usage/access",()=>({apiUsageMember:m.member}));
@@ -23,7 +24,7 @@ describe("configuração e privacidade do painel de APIs",()=>{
   const response=await GET(new Request("http://localhost/api/settings/api-usage?day=2026-12-14"));const body=await response.json();
   expect(body.availableInternalRequests).toBe(50);expect(body.latestLimits).toBeNull();
   expect(body.notice).toContain("saldo financeiro não é inferido");
-  expect(body.providers.filter((p:{implemented:boolean})=>p.implemented)).toHaveLength(1);
+  expect(body.providers.filter((p:{implemented:boolean})=>p.implemented)).toHaveLength(2);
   expect(body.groups).toEqual([]);expect(body.history).toEqual([]);
   const query=JSON.stringify(m.query.mock.calls);expect(query).not.toMatch(/encryptedAccessToken|encryptedRefreshToken|textBody|htmlBody/);expect(query).toContain("org");
  });

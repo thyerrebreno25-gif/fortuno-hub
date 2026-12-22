@@ -1,3 +1,4 @@
+import {claudePublicConfig} from "@/modules/api-usage/provider-config";
 import {openAISharedBudget} from "@/modules/api-usage/budget";
 import {NextResponse} from "next/server";
 import {z} from "zod";
@@ -13,20 +14,20 @@ export async function GET(request:Request){
  let range;try{range=aiDayRange(day);}catch{return NextResponse.json({error:"Selecione uma data válida."},{status:400});}
  const org=member.organizationId,freeRange=complimentaryDayRange(),paidRange=aiDayRange(aiDay());
  try{
- const [policy,groups,history,latest,legacy,budgetRows]=await Promise.all([
+ const [policy,groups,history,latest,legacy,budgetRows,claude]=await Promise.all([
  aiProviderPolicy(org),
  prisma.$queryRaw<Array<Record<string,unknown>>>`SELECT provider,feature,model,"billingRoute",COUNT(*)::int AS requests,COUNT(*) FILTER (WHERE state='FAILED' OR state='NETWORK_ERROR')::int AS errors,COUNT(*) FILTER (WHERE state='PENDING')::int AS pending,SUM("inputTokens")::text AS "inputTokens",SUM("outputTokens")::text AS "outputTokens",SUM("cachedInputTokens")::text AS "cachedInputTokens",SUM("audioSeconds")::text AS "audioSeconds",SUM("standardCostUSD")::text AS "standardCostUSD" FROM "HubAIRequest" WHERE "organizationId"=${org} AND "startedAt">=${range.start} AND "startedAt"<${range.end} GROUP BY provider,feature,model,"billingRoute" ORDER BY requests DESC`,
  prisma.$queryRaw<Array<Record<string,unknown>>>`SELECT id,provider,feature,model,endpoint,"billingRoute",state,"httpStatus","requestId","startedAt","durationMs","standardCostUSD"::text AS "standardCostUSD","inputTokens"::text AS "inputTokens","outputTokens"::text AS "outputTokens","cachedInputTokens"::text AS "cachedInputTokens" FROM "HubAIRequest" WHERE "organizationId"=${org} AND "startedAt">=${range.start} AND "startedAt"<${range.end} AND (${feature}='' OR feature=${feature}) ORDER BY "startedAt" DESC,id DESC LIMIT 51 OFFSET ${(page-1)*50}`,
  prisma.$queryRaw<Array<{limits:unknown;startedAt:Date;model:string|null;feature:string}>>`SELECT limits,"startedAt",model,feature FROM "HubAIRequest" WHERE "organizationId"=${org} AND provider='OPENAI' AND limits<>'{}'::jsonb ORDER BY "startedAt" DESC LIMIT 1`,
  prisma.$queryRaw<Array<Record<string,unknown>>>`SELECT COALESCE(SUM((m.metadata->'openAiUsage'->>'requests')::int),0)::int AS requests,SUM((m.metadata->'openAiUsage'->>'inputTokens')::bigint)::text AS "inputTokens",SUM((m.metadata->'openAiUsage'->>'outputTokens')::bigint)::text AS "outputTokens" FROM "AssistantMessage" m JOIN "AssistantConversation" c ON c.id=m."conversationId" WHERE c."organizationId"=${org} AND m.role='ASSISTANT' AND m."createdAt">=${range.start} AND m."createdAt"<${range.end} AND m.metadata?'openAiUsage' AND COALESCE(m.metadata->>'centralUsageTracked','false')<>'true'`,
- openAISharedBudget(prisma)
+ openAISharedBudget(prisma),claudePublicConfig(org)
  ]);
  const normalize=(row:Record<string,unknown>):Record<string,unknown>&{inputTokens:number|null;outputTokens:number|null;cachedInputTokens:number|null;audioSeconds:number|null}=>({...row,inputTokens:numeric(row.inputTokens),outputTokens:numeric(row.outputTokens),cachedInputTokens:numeric(row.cachedInputTokens),audioSeconds:numeric(row.audioSeconds),standardCostUSD:numeric(row.standardCostUSD)});
  const usage=groups.map(normalize),prior=legacy[0]?normalize(legacy[0]):null;
  const used=usage.filter(row=>row.feature!=="CONNECTION_CHECK").reduce((sum,row)=>sum+Number(row.requests||0),0);
  return NextResponse.json({day,page,history:history.slice(0,50).map(normalize),hasMore:history.length>50,groups:usage,legacy:prior,
-  budget:{asOf:new Date().toISOString(),resetAt:freeRange.end.toISOString(),paidResetAt:paidRange.end.toISOString(),primaryModel:policy.complimentaryModel||"",secondaryModel:DEFAULT_AI_MODEL,quota:COMPLIMENTARY_QUOTAS,margin:QUOTA_MARGIN,dailyTokenLimit:HUB_DAILY_TOKEN_LIMIT,totalUsed:budgetRows.totalTokens,largeUsed:budgetRows.LARGE,smallUsed:budgetRows.SMALL,paidUsedUSD:budgetRows.paidUSD},policy,providers:AI_PROVIDERS.map(row=>({...row,configured:row.id==="OPENAI"&&Boolean(process.env.OPENAI_API_KEY?.trim()),enabled:row.id==="OPENAI"&&policy.enabled})),
-  activeProvider:policy.enabled&&process.env.OPENAI_API_KEY?.trim()?"OPENAI":null,
+  budget:{asOf:new Date().toISOString(),resetAt:freeRange.end.toISOString(),paidResetAt:paidRange.end.toISOString(),primaryModel:policy.complimentaryModel||"",secondaryModel:DEFAULT_AI_MODEL,quota:COMPLIMENTARY_QUOTAS,margin:QUOTA_MARGIN,dailyTokenLimit:HUB_DAILY_TOKEN_LIMIT,totalUsed:budgetRows.totalTokens,largeUsed:budgetRows.LARGE,smallUsed:budgetRows.SMALL,paidUsedUSD:budgetRows.paidUSD},policy,claude,providers:AI_PROVIDERS.map(row=>({...row,configured:row.id==="OPENAI"?Boolean(process.env.OPENAI_API_KEY?.trim()):row.id==="ANTHROPIC"&&claude.configured,enabled:row.id==="OPENAI"?policy.enabled:row.id==="ANTHROPIC"&&claude.enabled})),
+  activeProvider:!policy.enabled?null:policy.selectedProvider==="ANTHROPIC"?(claude.configured&&claude.enabled?"ANTHROPIC":null):process.env.OPENAI_API_KEY?.trim()?"OPENAI":null,
   availableInternalRequests:Math.max(0,policy.dailyRequestLimit-used-Number(prior?.requests||0)),latestLimits:latest[0]||null,
   notice:"Registros novos representam chamadas reais instrumentadas no Hub. Dados anteriores disponíveis abrangem somente o consumo que a Assistente já registrava. Cotas do provedor podem incluir outras aplicações; o saldo financeiro não é inferido por limites de requisições."
  },{headers:{"Cache-Control":"private, no-store"}});

@@ -1,3 +1,4 @@
+import {textAIKey,selectedTextProvider} from "@/modules/api-usage/provider-config";
 import {isQueryContinuation,lastHubQuery,normalizeHubQuery,queryMemory} from "./query-context";
 import {ASSISTANT_AREAS,findAssistantArea} from "./capabilities";
 import {internalText} from "./internal-plan";
@@ -95,10 +96,11 @@ export async function runFortunoAssistant(input: {
   /** Compatibilidade: cadeias de conversas antigas nunca são reutilizadas. */
   previousResponseId?: string | null;
 }) {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  const apiKey = await textAIKey(input.context.member.organizationId);
   if (!apiKey) throw new Error("OPENAI_API_KEY não configurada no ambiente.");
   const policy=await aiProviderPolicy(input.context.member.organizationId);
   const model = policy.model;
+  const provider=await selectedTextProvider(input.context.member.organizationId);
   const fileContext = input.files
     .filter((file) => file.analysis)
     .map((file) => `${file.name.slice(0, 180)}: ${serializeAssistantData(file.analysis, 2000)}`)
@@ -139,7 +141,7 @@ export async function runFortunoAssistant(input: {
   const requestResponse = async (payload: Record<string, unknown>) => {
     usage.requests += 1;
     try {
-      const response = await createResponse(apiKey, payload,{organizationId:input.context.member.organizationId,userId:input.context.member.userId,feature:"ASSISTANT"});
+      const response = await createResponse(apiKey, payload,{organizationId:input.context.member.organizationId,userId:input.context.member.userId,feature:"ASSISTANT",provider});
       usage.model=response.model||usage.model;
       const count = (value?: number) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
       usage.inputTokens += count(response.usage?.input_tokens);
@@ -163,9 +165,10 @@ export async function runFortunoAssistant(input: {
   const cachedTools = new Map<string, { ok: boolean }>();
   let remainingToolChars = 24_000;
   // Nova raiz a cada pergunta: previous_response_id só continua as ferramentas desta solicitação.
+  const fullInput:unknown[]=[...buildAssistantHistory(input.history || []), { role: "user", content }];
   let response = await requestResponse({
     ...basePayload,
-    input: [...buildAssistantHistory(input.history || []), { role: "user", content }],
+    input: fullInput,
     ...(needsDataTool?{tool_choice:"required"}:{}),
   });
 
@@ -235,10 +238,10 @@ export async function runFortunoAssistant(input: {
         toolEvents.push({ name: call.name!, arguments: args, ok: false });
       }
     }
+    if(provider==="ANTHROPIC")fullInput.push(...(response.output||[]),...outputs);
     response = await requestResponse({
       ...basePayload,
-      previous_response_id: response.id,
-      input: outputs,
+      ...(provider==="ANTHROPIC"?{input:fullInput}:{previous_response_id:response.id,input:outputs}),
       ...(round === 3 || toolCalls >= 8 || remainingToolChars < 2000 || reusedCalls === calls.length ? { tool_choice: "none" } : needsDataTool&&!dataRead?{tool_choice:"required"}:{}),
     });
   }
@@ -249,7 +252,7 @@ export async function runFortunoAssistant(input: {
 export async function formatFortunoAnswer(text:string,context:AssistantToolContext){
  const source=JSON.stringify({respostaConsultada:text});
  if(source.length>14000)throw new Error("A resposta é longa demais para elaborar com IA sem cortes. Consulte um período menor; a resposta original permanece disponível.");
- const key=process.env.OPENAI_API_KEY?.trim();if(!key)throw new Error("A conexão OpenAI ainda não está configurada.");
+ const key=await textAIKey(context.member.organizationId);if(!key)throw new Error("A conexão OpenAI ainda não está configurada.");
  const model=(await aiProviderPolicy(context.member.organizationId)).model;
  const response=await createResponse(key,{model,store:false,max_output_tokens:1200,
   ...(/^gpt-(?:5\.[456]|6)/.test(model)?{reasoning:{effort:"none"}}:{}),

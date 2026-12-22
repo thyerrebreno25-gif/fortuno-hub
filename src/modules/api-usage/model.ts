@@ -9,10 +9,10 @@ export const AI_FEATURES={
  CONTRACT_READING:"Contratos · leitura e organização",PROCESS_MAPPING:"Mapeamento operacional",CONNECTION_CHECK:"Verificação de conexão"
 } as const;
 export type AIFeature=keyof typeof AI_FEATURES;
-export type AIUsageScope={organizationId:string;userId?:string;feature:AIFeature};
-export type AIProviderPolicy={provider:"OPENAI";enabled:boolean;model:string;dailyRequestLimit:number;fallbackToInternal:boolean;automaticSwitch:boolean;revision:number;disabledFeatures?:AIFeature[];complimentaryEnabled?:boolean;paidFallbackEnabled?:boolean;dailyPaidTextLimitUSD?:number|string;complimentaryModel?:string;modelAvailability?:string[];modelsCheckedAt?:string|null;offerConfirmedAt?:string|null};
+export type AIUsageScope={organizationId:string;userId?:string;feature:AIFeature;provider?:"OPENAI"|"ANTHROPIC"};
+export type AIProviderPolicy={selectedProvider?:"OPENAI"|"ANTHROPIC";provider:"OPENAI";enabled:boolean;model:string;dailyRequestLimit:number;fallbackToInternal:boolean;automaticSwitch:boolean;revision:number;disabledFeatures?:AIFeature[];complimentaryEnabled?:boolean;paidFallbackEnabled?:boolean;dailyPaidTextLimitUSD?:number|string;complimentaryModel?:string;modelAvailability?:string[];modelsCheckedAt?:string|null;offerConfirmedAt?:string|null};
 export const DEFAULT_AI_POLICY:AIProviderPolicy={provider:"OPENAI",enabled:true,model:DEFAULT_AI_MODEL,dailyRequestLimit:50,fallbackToInternal:true,automaticSwitch:false,revision:0,complimentaryEnabled:false,paidFallbackEnabled:false,dailyPaidTextLimitUSD:0.25,disabledFeatures:[]};
-export const AI_PROVIDERS=[{id:"OPENAI",name:"OpenAI",implemented:true},{id:"GEMINI",name:"Google Gemini",implemented:false},{id:"ANTHROPIC",name:"Anthropic Claude",implemented:false}] as const;
+export const AI_PROVIDERS=[{id:"OPENAI",name:"OpenAI",implemented:true},{id:"GEMINI",name:"Google Gemini",implemented:false},{id:"ANTHROPIC",name:"Anthropic Claude",implemented:true}] as const;
 export function aiDayRange(day:string){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(day))throw Error("Selecione uma data válida.");
  const start=new Date(day+"T00:00:00-03:00");

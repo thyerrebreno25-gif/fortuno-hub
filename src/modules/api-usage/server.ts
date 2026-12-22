@@ -1,8 +1,9 @@
 import {openAISharedBudget} from "./budget";
+import {selectedTextProvider} from "./provider-config";
 import {prisma} from "@/lib/prisma";
 import {DEFAULT_AI_POLICY,aiDay,aiDayRange,openAIUsage,safeRateLimits,chooseAIRoute,estimatedTokenUSD,type AIProviderPolicy,type AIUsageScope} from "./model";
 export async function aiProviderPolicy(organizationId:string):Promise<AIProviderPolicy>{
- const [row]=await prisma.$queryRaw<AIProviderPolicy[]>`SELECT provider,enabled,model,"dailyRequestLimit","fallbackToInternal","automaticSwitch",revision,"disabledFeatures","complimentaryModel","modelAvailability","modelsCheckedAt","complimentaryEnabled","paidFallbackEnabled","dailyPaidTextLimitUSD","offerConfirmedAt" FROM "HubAIProvider" WHERE "organizationId"=${organizationId} AND provider='OPENAI'`;
+ const [row]=await prisma.$queryRaw<AIProviderPolicy[]>`SELECT "selectedProvider",provider,enabled,model,"dailyRequestLimit","fallbackToInternal","automaticSwitch",revision,"disabledFeatures","complimentaryModel","modelAvailability","modelsCheckedAt","complimentaryEnabled","paidFallbackEnabled","dailyPaidTextLimitUSD","offerConfirmedAt" FROM "HubAIProvider" WHERE "organizationId"=${organizationId} AND provider='OPENAI'`;
  return row?{...DEFAULT_AI_POLICY,...row,provider:"OPENAI"}:{...DEFAULT_AI_POLICY,disabledFeatures:[]};
 }
 type Payload=Record<string,unknown>;
@@ -21,7 +22,7 @@ async function reserve(scope:AIUsageScope,endpoint:string,requestedModel:string|
   if(!policy.enabled&&scope.feature!=="CONNECTION_CHECK")throw new Error("OpenAI desativada em Configurações > APIs de IA. As consultas internas continuam disponíveis.");
   if(policy.disabledFeatures?.includes(scope.feature))throw Error("A IA desta funcionalidade está pausada em Configurações > APIs de IA. Reative-a para liberar novas consultas.");
   if(scope.feature!=="CONNECTION_CHECK"){
-   const [usage]=await tx.$queryRaw<Array<{count:number}>>`SELECT ((SELECT COUNT(*) FROM "HubAIRequest" WHERE "organizationId"=${scope.organizationId} AND provider='OPENAI' AND feature<>'CONNECTION_CHECK' AND "startedAt">=${range.start} AND "startedAt"<${range.end}) + (SELECT COALESCE(SUM((m.metadata->'openAiUsage'->>'requests')::int),0) FROM "AssistantMessage" m JOIN "AssistantConversation" c ON c.id=m."conversationId" WHERE c."organizationId"=${scope.organizationId} AND m.role='ASSISTANT' AND m."createdAt">=${range.start} AND m."createdAt"<${range.end} AND m.metadata?'openAiUsage' AND COALESCE(m.metadata->>'centralUsageTracked','false')<>'true'))::int AS count`;
+   const [usage]=await tx.$queryRaw<Array<{count:number}>>`SELECT ((SELECT COUNT(*) FROM "HubAIRequest" WHERE "organizationId"=${scope.organizationId} AND feature<>'CONNECTION_CHECK' AND "startedAt">=${range.start} AND "startedAt"<${range.end}) + (SELECT COALESCE(SUM((m.metadata->'openAiUsage'->>'requests')::int),0) FROM "AssistantMessage" m JOIN "AssistantConversation" c ON c.id=m."conversationId" WHERE c."organizationId"=${scope.organizationId} AND m.role='ASSISTANT' AND m."createdAt">=${range.start} AND m."createdAt"<${range.end} AND m.metadata?'openAiUsage' AND COALESCE(m.metadata->>'centralUsageTracked','false')<>'true'))::int AS count`;
    if((usage?.count||0)>=policy.dailyRequestLimit)throw new Error("O limite diário de chamadas OpenAI definido no Hub foi atingido. As consultas internas continuam disponíveis.");
   }
   if(scope.feature==="EMAIL_ROUTING"){
@@ -56,6 +57,9 @@ export async function openAIFetch(scope:AIUsageScope,path:string,init:RequestIni
  if(path==="responses"&&(!payload||typeof payload!=="object"||Array.isArray(payload)))throw Error("Informe um corpo JSON válido para reservar os tokens da IA.");
  if(path==="audio/transcriptions")throw Error("Transcrição de áudio usa cobrança separada e está bloqueada no modo sem uso pago.");
  if(path==="responses"&&payload&&Array.isArray(payload.tools)&&payload.tools.some(tool=>!tool||typeof tool!=="object"||(tool as Record<string,unknown>).type!=="function"))throw Error("Este recurso da IA tem cobrança separada e está bloqueado no modo sem uso pago.");
+ if(["responses","files"].includes(path)&&(scope.provider||await selectedTextProvider(scope.organizationId))==="ANTHROPIC"){
+  const {claudeFetch}=await import("./claude-server");return claudeFetch(scope,path,init,payload);
+ }
  const reservation=await reserve(scope,path==="models"||path.startsWith("models/")?"models":path,model,payload),started=Date.now();
  if(path==="responses"&&payload)init={...init,body:JSON.stringify({...payload,model:reservation.model,service_tier:"default"})};
  try{

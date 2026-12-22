@@ -1,3 +1,5 @@
+vi.mock("@/modules/api-usage/provider-config",()=>({textAIKey:async()=>process.env.OPENAI_API_KEY?.trim(),selectedTextProvider:async()=>"OPENAI",claudePublicConfig:async()=>({configured:false,enabled:false,model:"claude-sonnet-5-6",models:[],checkedAt:null,dailyLimitUSD:.25,dailyUsedUSD:0,revision:0,workspaceId:null})}));
+import {ContaAzulRateLimitError} from "@/modules/purchase-invoices/server/conta-azul-throttle";
 import {beforeEach,expect,it,vi} from "vitest";
 import type {PilotReading} from "./pilot-reading";
 import type {BatchItemRow,BatchRow} from "../batch-model";
@@ -59,3 +61,7 @@ it("starts reading after a slow queue claim instead of discarding a usable three
 
 it("executes a Master-created portfolio using that authorized initiator when the supervisor lacks module permission",async()=>{m.items=[item("one",3)];m.batch.createdById="master";m.member.mockImplementation(async({where})=>where.userId==="master"?{role:"MASTER",isTeamLeader:false}:{role:"OPERATOR",isTeamLeader:true});m.permissions.mockImplementation(async(_org,role)=>({AUDIT:{canView:role==="MASTER",canEdit:role==="MASTER"}}));await runAuditBatchWorker();expect(m.items[0].status).toBe("READY_REVIEW");expect(m.analyze.mock.calls[0][0]).toEqual({organizationId:"org",userId:"master"});expect(m.batch.reviewerId).toBe("manager");expect(m.finding.mock.calls.every(c=>!c[0].data.operatorId)).toBe(true);});
 it("refuses execution when neither reviewer nor initiating administrator has active permission",async()=>{m.batch.createdById="operator";m.member.mockResolvedValue({role:"OPERATOR",isTeamLeader:true});m.permissions.mockResolvedValue({AUDIT:{canView:false,canEdit:false}});expect(await runAuditBatchWorker()).toMatchObject({error:true});expect(m.analyze).not.toHaveBeenCalled();expect(m.auditCreate).not.toHaveBeenCalled();});
+
+it("defers a CA rate limit without starting AI, creating an audit or treating it as a token budget failure",async()=>{
+ m.items=[{...item("one",2),phase:"READ",status:"QUEUED",auditId:null,reading:null}];m.client.mockResolvedValue({id:"one",contaAzulConnection:{id:"c",active:true,status:"CONNECTED"}});const retryAt=new Date(Date.now()+60000);m.read.mockRejectedValue(new ContaAzulRateLimitError(retryAt));await runAuditBatchWorker();const updates=m.execute.mock.calls.filter(c=>c[0].join("?").includes("status='QUEUED'")&&c[0].join("?").includes('"nextAttemptAt"='));expect(updates).toHaveLength(1);expect(updates[0][1]).toEqual(retryAt);expect(m.analyze).not.toHaveBeenCalled();expect(m.auditCreate).not.toHaveBeenCalled();
+});

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./crypto";
+import {reserveContaAzulSlot,postponeContaAzul} from "./conta-azul-throttle";
 
 const API_URL = "https://api-v2.contaazul.com";
 const TOKEN_URL = `${API_URL}/oauth/token`;
@@ -223,6 +224,8 @@ export async function contaAzulRequest<T>(
   transientAttempt = 0,
 ): Promise<T> {
   const connection = await getValidConnection(clientId);
+  const tenantKey=connection.externalTenantId||connection.id;
+  await reserveContaAzulSlot(tenantKey,init.signal);
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${decryptIntegrationSecret(connection.encryptedAccessToken)}`);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
@@ -243,6 +246,7 @@ export async function contaAzulRequest<T>(
     body = {} as T & { message?: string; error?: string };
   }
   if (!response.ok) {
+    if(response.status===429)throw await postponeContaAzul(tenantKey,response.headers.get("retry-after"));
     const error = contaAzulApiError(response, body, text);
     const method = (init.method || "GET").toUpperCase();
     const safeToRepeat = method === "GET" || method === "HEAD";

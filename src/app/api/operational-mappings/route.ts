@@ -1,3 +1,4 @@
+import {textAIKey} from "@/modules/api-usage/provider-config";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
       prisma.operationalMapping.findMany({ where: mappingScope(member), orderBy: { updatedAt: "desc" }, take: 200, select: { id: true, title: true, clientId: true, owner: true, status: true, updatedAt: true, revision: true, client: { select: { name: true } } } }),
       prisma.client.findMany({ where: { organizationId: member.organizationId, active: true, ...assistantClientAccessWhere(member) }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     ]);
-    return NextResponse.json({ mappings, clients, permissions, aiConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()) });
+    return NextResponse.json({ mappings, clients, permissions, aiConfigured: Boolean(await textAIKey(member.organizationId)) });
   } catch (error) { return mappingFailure(error); }
 }
 export async function POST(request: Request) {

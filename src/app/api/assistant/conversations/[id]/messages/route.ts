@@ -1,3 +1,4 @@
+import {textAIKey} from "@/modules/api-usage/provider-config";
 import {privateSafeHistory} from "@/modules/assistant/private-reading";
 import {assistantExecution,type AssistantMode} from "@/modules/assistant/execution";
 import {assistantIsDeleted} from "@/modules/assistant/history";
@@ -92,7 +93,7 @@ export async function POST(request: Request, context: Context) {
   // Automático prioriza a base. Arquivos reconhecidos nunca são enviados à OpenAI.
   const aiPolicy=await aiProviderPolicy(member.organizationId);
   if(formatSource&&historyUsesNotion([formatSource]))return NextResponse.json({error:"Acessos do Notion ficam na resposta interna; esse conteúdo não é encaminhado à IA compartilhada."},{status:400});
-  const apiKey = aiPolicy.enabled&&mode !== "INTERNAL" ? process.env.OPENAI_API_KEY?.trim() : undefined;
+  const apiKey = aiPolicy.enabled&&mode !== "INTERNAL" ? await textAIKey(member.organizationId) : undefined;
   const inspected: AssistantUploadedFile[] = [];
   const ticketCodes: string[] = [];
   for (const file of files) {

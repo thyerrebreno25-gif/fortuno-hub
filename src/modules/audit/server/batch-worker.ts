@@ -1,3 +1,4 @@
+import {ContaAzulRateLimitError} from "@/modules/purchase-invoices/server/conta-azul-throttle";
 import {auditFindingSuggestion,ADJUSTMENT_SUGGESTION_LABEL} from "../finding-suggestions";
 import {analyzeDirectorStandard} from "../director-engine";
 import {directorFacts} from "../director-facts";
@@ -118,7 +119,9 @@ export async function runAuditBatchWorker(options:{batchId?:string;organizationI
    if(!item)break;if(item.phase==="AI"&&until-Date.now()<100000)break;
    await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${item.phase==="READ"?"READING":"ANALYZING"},attempts=attempts+1,"updatedAt"=NOW() WHERE id=${item.id}`;});
    try{if(item.phase==="READ")await readItem(batch,item,Math.min(until-5000,Date.now()+210000));else await analyzeItem(batch,item,executionUserId);processed++;}
-   catch(error){if(error instanceof BatchLeaseLost)throw error;const message=error instanceof Error?error.message:"Não foi possível concluir este cliente.",budget=item.phase==="AI"&&budgetFailure(message),retryAt=budget?(/tokens|cota|margem/i.test(message)?complimentaryDayRange().end:aiDayRange(aiDay()).end):null;await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${budget?"BUDGET_WAIT":"FAILED"},"nextAttemptAt"=${retryAt},"lastError"=${message.slice(0,900)},"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;});if(budget)break;}
+   catch(error){if(error instanceof BatchLeaseLost)throw error;
+    if(item.phase==="READ"&&error instanceof ContaAzulRateLimitError){await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status='QUEUED',"nextAttemptAt"=${error.retryAt},"lastError"=${error.message},"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;});break;}
+    const message=error instanceof Error?error.message:"Não foi possível concluir este cliente.",budget=item.phase==="AI"&&budgetFailure(message),retryAt=budget?(/tokens|cota|margem/i.test(message)?complimentaryDayRange().end:aiDayRange(aiDay()).end):null;await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${budget?"BUDGET_WAIT":"FAILED"},"nextAttemptAt"=${retryAt},"lastError"=${message.slice(0,900)},"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;});if(budget)break;}
   }
   await refreshBatchState(batch);return {processed};
  }catch(error){
