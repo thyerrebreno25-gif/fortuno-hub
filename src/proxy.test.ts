@@ -161,3 +161,5 @@ it.each([false,true])("bloqueia links antigos dos e-mails sem abrir login ou Hub
  expect(response.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
  expect(await response.text()).not.toContain("<script");
 });
+
+it("lets only the exact audit cron POST reach its own service authentication",async()=>{const cron=await proxy(new NextRequest("https://example.test/api/cron/audit",{method:"POST"}));expect(cron.headers.get("location")).toBeNull();expect(cron.headers.get("x-middleware-next")).toBe("1");for(const [path,method] of [["/api/cron/audit","GET"],["/api/cron/audit/extra","POST"],["/api/audit/batches","POST"],["/auditoria/lotes","GET"]]){const response=await proxy(new NextRequest("https://example.test"+path,{method}));expect(response.headers.get("location")).toBe("https://example.test/login");}});
