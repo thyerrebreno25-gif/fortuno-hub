@@ -11,6 +11,7 @@ vi.mock("./preparation",()=>({getPreparedReading:vi.fn().mockResolvedValue(null)
 vi.mock("./epoch",()=>({lockAuditOrganization:async()=>undefined}));
 vi.mock("@/modules/permissions/permissions",()=>({getRolePermissions:async()=>({AUDIT:{canView:true,canEdit:true}})}));
 vi.mock("../auth",()=>({canSuperviseAudit:()=>true,isAuditAdministrator:()=>true}));
+vi.mock("./batch-queue",()=>({claimAuditBatch:async()=>{m.batch.leaseId="test-lease";return m.batch;}}));
 import {runAuditBatchWorker} from "./batch-worker";
 function reading(clientId:string,count:number):PilotReading{return {clientId,hash:clientId,rows:Array.from({length:count},(_,i)=>({ref:`CURRENT:PAYABLE:${i}`,id:String(i),period:"CURRENT",flow:"PAYABLE",description:"Despesa",counterparty:null,categories:[],costCenters:[],dueDate:"2026-11-01",competenceDate:null,paymentDate:null,status:"OPEN",total:1,paid:0,outstanding:1})),limitations:[]} as unknown as PilotReading;}
 function item(id:string,count=130){return {id,clientId:id,batchId:"batch",auditId:"audit-"+id,status:"ANALYZING",phase:"AI",reading:reading(id,count),reviews:[],decisions:[],revision:1} as unknown as BatchItemRow;}
@@ -41,3 +42,5 @@ it("individual audits always finish the AI stage before becoming analyzed",async
  m.read.mockResolvedValue({...reading("one",2),start:"2026-11-01",end:"2026-11-30",history:{start:"2026-08-01",end:"2026-10-31",months:3},readAt:new Date().toISOString(),verified:true});
  await runAuditBatchWorker();expect(m.auditCreate).toHaveBeenCalledOnce();expect(m.auditCreate.mock.calls[0][0].data).toMatchObject({status:"DRAFT",summary:{batch:{aiComplete:false}}});expect(m.analyze).toHaveBeenCalledOnce();expect(m.auditUpdate.mock.calls[0][0].data).toMatchObject({status:"ANALYZED",summary:{batch:{aiComplete:true,analyzedRows:2}}});
 });
+
+it("starts reading after a slow queue claim instead of discarding a usable three-minute window",async()=>{const now=vi.spyOn(Date,"now").mockReturnValue(30000).mockReturnValueOnce(0);try{m.batch.mode="SINGLE";m.batch.historyMonths=3;m.batch.periodStart="2026-11-01";m.batch.periodEnd="2026-11-30";m.items=[{...item("one",2),phase:"READ",status:"QUEUED",auditId:null,reading:null}];m.client.mockResolvedValue({id:"one",contaAzulConnection:{id:"c",externalTenantId:"tenant",active:true,status:"CONNECTED"}});m.read.mockResolvedValue({...reading("one",2),start:"2026-11-01",end:"2026-11-30",history:{start:"2026-08-01",end:"2026-10-31",months:3}});await runAuditBatchWorker();expect(m.read).toHaveBeenCalledOnce();expect(m.items[0].status).toBe("READY_REVIEW");}finally{now.mockRestore();}});

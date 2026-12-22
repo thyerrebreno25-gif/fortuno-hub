@@ -43,6 +43,11 @@ export async function setupManagementSchedule(client) {
     await saveSecret(healthJob + "-url", origin + "/api/cron/integration-health");
     const healthCommand = command.replaceAll(jobName + "-url", healthJob + "-url");
     await client.query("SELECT cron.schedule($1::text, '*/5 * * * *', $2::text)", [healthJob, healthCommand]);
+    // Only invoke Vercel while durable audit work exists. No idle HTTP polling.
+    const auditJob="fortuno-audit-"+suffix;
+    await saveSecret(auditJob+"-url",origin+"/api/cron/audit");
+    const auditCommand=command.replaceAll(jobName+"-url",auditJob+"-url").replace("timeout_milliseconds := 10000);",`timeout_milliseconds := 10000) WHERE EXISTS(SELECT 1 FROM "public"."AuditBatch" b WHERE (b.status IN ('QUEUED','RUNNING') OR b.status='PAUSED_BUDGET' AND EXISTS(SELECT 1 FROM "public"."AuditBatchItem" i WHERE i."batchId"=b.id AND i.status='BUDGET_WAIT' AND i."nextAttemptAt"<=NOW())) AND NOT EXISTS(SELECT 1 FROM "public"."AuditBatch" live WHERE live."organizationId"=b."organizationId" AND live.status='RUNNING' AND live."leaseId" IS NOT NULL AND live."leaseUntil">NOW()));`);
+    await client.query("SELECT cron.schedule($1::text, '* * * * *', $2::text)",[auditJob,auditCommand]);
     await client.query("COMMIT");
     console.log("Management: one canonical cloud schedule configured; audited duplicate schedules retired.");
   } catch (error) {

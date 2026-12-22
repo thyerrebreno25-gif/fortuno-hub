@@ -35,7 +35,7 @@ it("accepts the valid cloud trigger and defers the batch until after the respons
   expect((await POST(new Request("https://hub.test/api/cron/management", { method: "POST", headers: { authorization: "Bearer test-secret" } }))).status).toBe(202);
   expect(mocks.sync).not.toHaveBeenCalled(); expect(mocks.calendar).not.toHaveBeenCalled();
   await mocks.after.mock.calls[0][0](); expect(mocks.sync).toHaveBeenCalledOnce(); expect(mocks.calendar).toHaveBeenCalledOnce(); expect(mocks.recovery).toHaveBeenCalledOnce();
-  expect(mocks.batch).toHaveBeenCalledOnce();
+  expect(mocks.batch).not.toHaveBeenCalled();
 });
 it("fails closed if the secret is missing from the environment", async () => {
   vi.stubEnv("CRON_SECRET", "");

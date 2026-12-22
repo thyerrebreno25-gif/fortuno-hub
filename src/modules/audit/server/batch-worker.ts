@@ -2,6 +2,8 @@ import {auditFindingSuggestion,ADJUSTMENT_SUGGESTION_LABEL} from "../finding-sug
 import {analyzeDirectorStandard} from "../director-engine";
 import {directorFacts} from "../director-facts";
 import {randomUUID} from "node:crypto";
+import {claimAuditBatch} from "./batch-queue";
+import type {AuditReadProgress} from "../batch-progress";
 import {prisma} from "@/lib/prisma";
 import type {Prisma} from "@/generated/prisma/client";
 import {aiFingerprint,withAIArtifact} from "@/modules/ai/artifacts";
@@ -27,18 +29,27 @@ async function leasedTransaction<T>(batch:BatchRow,work:(tx:Prisma.TransactionCl
 }
 export async function refreshBatchState(batch:BatchRow){
  const items=await prisma.$queryRaw<Array<{status:string}>>`SELECT status FROM "AuditBatchItem" WHERE "batchId"=${batch.id}`;
- const status=batchState(items);await prisma.$executeRaw`UPDATE "AuditBatch" SET status=${status},"updatedAt"=NOW(),"leaseId"=NULL,"leaseUntil"=NULL WHERE id=${batch.id} AND "leaseId"=${batch.leaseId} AND status='RUNNING'`;return status;
+ const state=batchState(items),status=state==="RUNNING"?"QUEUED":state;await prisma.$executeRaw`UPDATE "AuditBatch" SET status=${status},"updatedAt"=NOW(),"leaseId"=NULL,"leaseUntil"=NULL WHERE id=${batch.id} AND "leaseId"=${batch.leaseId} AND status='RUNNING'`;return status;
 }
 async function readItem(batch:BatchRow,item:BatchItemRow,deadline:number){
+ let lastProgressAt=0,lastStage="",lastPercent=-1;
+ const onProgress=async(progress:AuditReadProgress)=>{
+  if(progress.stage===lastStage&&(progress.percent===lastPercent||Date.now()-lastProgressAt<3000))return;
+  await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET progress=${JSON.stringify(progress)}::jsonb,"updatedAt"=NOW() WHERE id=${item.id} AND "batchId"=${batch.id} AND phase='READ'`;});
+  lastProgressAt=Date.now();lastStage=progress.stage;lastPercent=progress.percent;
+ };
+ await onProgress({stage:"CONNECTING",percent:0,detail:"Validando conexão com o Conta Azul"});
  const client=await prisma.client.findFirst({where:{id:item.clientId,organizationId:batch.organizationId,active:true},select:{id:true,name:true,contaAzulConnection:{select:{id:true,active:true,status:true,externalTenantName:true,externalTenantId:true}}}});
  if(!client?.contaAzulConnection?.active||client.contaAzulConnection.status!=="CONNECTED")throw Error("Cliente sem conexão ativa com o Conta Azul. Conecte e tente novamente.");
  const sourceIdentity=aiFingerprint({id:client.contaAzulConnection.id,tenant:client.contaAzulConnection.externalTenantId});
  const prepared=batch.mode!=="WARM"&&client.contaAzulConnection.externalTenantId?await getPreparedReading(batch.organizationId,client.id,batch.periodStart,batch.periodEnd,batch.historyMonths,sourceIdentity):null;
- const reading=prepared||await readAuditPilot(client.id,batch.periodStart,batch.periodEnd,batch.historyMonths,{maxRows:25000,maxBytes:32000000,controlPageSize:500,deadline});
+ const reading=prepared||await readAuditPilot(client.id,batch.periodStart,batch.periodEnd,batch.historyMonths,{maxRows:25000,maxBytes:32000000,controlPageSize:500,deadline:Math.min(deadline-30000,Date.now()+140000),onProgress});
  const history=reading.rows.filter(r=>r.period==="HISTORY"),current=reading.rows.filter(r=>r.period==="CURRENT");
  const financial=analyzeFinancialHistory({history,current,historyStart:reading.history.start,historyEnd:reading.history.end,periodStart:reading.start,periodEnd:reading.end,overdueEntries:history.filter(r=>r.outstanding>0),variationPercent:item.programming&&typeof item.programming==="object"&&"variationPercent" in item.programming?Number(item.programming.variationPercent):25});
  let balances:AuditAccountBalance[]=[],balanceUnavailable=false;
- try{if(deadline-Date.now()<12000)throw Error("Sem tempo para saldos.");balances=await auditAccountBalances(client.id,reading.end,Math.min(deadline,Date.now()+90000));}catch{balanceUnavailable=true;}
+ await onProgress({stage:"BALANCES",percent:65,detail:"Conferindo saldos no fechamento selecionado"});
+ try{if(deadline-Date.now()<12000)throw Error("Sem tempo para saldos.");balances=await auditAccountBalances(client.id,reading.end,Math.min(deadline,Date.now()+60000));}catch{balanceUnavailable=true;}
+ await onProgress({stage:"RULES",percent:74,detail:"Organizando evidências para análise da IA"});
  const director=analyzeDirectorStandard({rows:directorFacts(reading,balances),start:reading.start,end:reading.end,historyStart:reading.history.start,clientName:client.name,source:"CONTA_AZUL_API"});
  const findings:AuditFindingDraft[]=[...financial.findings,...director.findings,...transitoryBalanceFindings(balances)].map(f=>({...f,evidence:[...f.evidence,{label:ADJUSTMENT_SUGGESTION_LABEL,value:auditFindingSuggestion(f)}]}));
  if(balanceUnavailable)findings.push({localId:"BATCH_BALANCES_UNAVAILABLE",ruleCode:"CA_TRANSITORY_BALANCE_UNAVAILABLE",flow:"GENERAL",severity:"WARNING",title:"Conferir contas transitórias e saldos",description:"A leitura dos títulos foi concluída, mas o saldo das contas transitórias não pôde ser confirmado neste ciclo. O gestor deve conferir os saldos antes de finalizar.",evidence:[{label:"Fechamento",value:reading.end}]});
@@ -78,26 +89,26 @@ async function analyzeItem(batch:BatchRow,item:BatchItemRow){
  });
 }
 export async function runAuditBatchWorker(options:{batchId?:string;organizationId?:string;maxMs?:number}={}){
- const until=Date.now()+Math.min(options.maxMs??235000,235000),leaseId=randomUUID();
+ const until=Date.now()+Math.min(options.maxMs??235000,235000);
  await prisma.$executeRaw`UPDATE "AuditBatchItem" i SET status='ANALYZING',"nextAttemptAt"=NULL,"updatedAt"=NOW() FROM "AuditBatch" b WHERE b.id=i."batchId" AND b.status='PAUSED_BUDGET' AND i.status='BUDGET_WAIT' AND i."nextAttemptAt"<=NOW()`;
  await prisma.$executeRaw`UPDATE "AuditBatch" b SET status='QUEUED',"updatedAt"=NOW() WHERE b.status='PAUSED_BUDGET' AND NOT EXISTS(SELECT 1 FROM "AuditBatchItem" i WHERE i."batchId"=b.id AND i.status='BUDGET_WAIT')`;
- const [batch]=await prisma.$queryRaw<BatchRow[]>`UPDATE "AuditBatch" SET "leaseId"=${leaseId},"leaseUntil"=NOW()+INTERVAL '5 minutes',status='RUNNING',"updatedAt"=NOW() WHERE id=(SELECT b.id FROM "AuditBatch" b WHERE b.status IN ('QUEUED','RUNNING') AND (b."leaseUntil" IS NULL OR b."leaseUntil"<NOW()) AND NOT EXISTS(SELECT 1 FROM "AuditBatch" other WHERE other."organizationId"=b."organizationId" AND other.status='RUNNING' AND other.id<>b.id) AND (${options.batchId||null}::text IS NULL OR id=${options.batchId||null}) AND (${options.organizationId||null}::text IS NULL OR "organizationId"=${options.organizationId||null}) ORDER BY CASE WHEN b.status='RUNNING' THEN 0 WHEN b.mode='WARM' THEN 2 ELSE 1 END,b."createdAt" FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`.catch((error:{meta?:{code?:string}})=>{if(error.meta?.code==="23505")return [] as BatchRow[];throw error;});
+ const batch=await claimAuditBatch(options);
  if(!batch)return {processed:0};
  let processed=0;
  try{
   const member=await prisma.organizationMember.findFirst({where:{organizationId:batch.organizationId,userId:batch.reviewerId,active:true},select:{id:true,role:true,isTeamLeader:true,teamMembers:{select:{userId:true}}}}),permissions=member?await getRolePermissions(batch.organizationId,member.role):null;
   if(!member||!canSuperviseAudit(member.role,member.isTeamLeader)||!permissions?.AUDIT.canView||!permissions.AUDIT.canEdit)throw Error("O gestor responsável não possui mais acesso à Auditoria.");
   if(!isAuditAdministrator(member.role)){const permitted=new Set((await auditBatchClients({...member,userId:batch.reviewerId,organizationId:batch.organizationId})).map(c=>c.id)),items=await prisma.$queryRaw<Array<{clientId:string}>>`SELECT "clientId" FROM "AuditBatchItem" WHERE "batchId"=${batch.id}`;if(items.some(i=>!permitted.has(i.clientId)))throw Error("A carteira do gestor mudou. O administrador deve revisar o acesso antes da retomada.");}
-  while(until-Date.now()>95000){
+  while(until-Date.now()>75000){
    const [item]=await prisma.$queryRaw<BatchItemRow[]>`SELECT * FROM "AuditBatchItem" WHERE "batchId"=${batch.id} AND status IN ('QUEUED','READING','ANALYZING') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt"<=NOW()) ORDER BY CASE WHEN phase='AI' THEN 0 ELSE 1 END,"createdAt" LIMIT 1`;
-   if(!item)break;if(item.phase==="READ"&&until-Date.now()<215000)break;
+   if(!item)break;if(item.phase==="AI"&&until-Date.now()<100000)break;
    await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${item.phase==="READ"?"READING":"ANALYZING"},attempts=attempts+1,"updatedAt"=NOW() WHERE id=${item.id}`;});
    try{if(item.phase==="READ")await readItem(batch,item,Math.min(until-5000,Date.now()+210000));else await analyzeItem(batch,item);processed++;}
    catch(error){if(error instanceof BatchLeaseLost)throw error;const message=error instanceof Error?error.message:"Não foi possível concluir este cliente.",budget=item.phase==="AI"&&budgetFailure(message),retryAt=budget?aiDayRange(aiDay()).end:null;await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${budget?"BUDGET_WAIT":"FAILED"},"nextAttemptAt"=${retryAt},"lastError"=${message.slice(0,900)},"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;});if(budget)break;}
   }
   await refreshBatchState(batch);return {processed};
  }catch(error){
-  if(!(error instanceof BatchLeaseLost))await prisma.$executeRaw`UPDATE "AuditBatch" SET status='PARTIAL',"lastError"=${error instanceof Error?error.message.slice(0,500):"Falha no processamento do lote."},"leaseId"=NULL,"leaseUntil"=NULL,"updatedAt"=NOW() WHERE id=${batch.id} AND "leaseId"=${leaseId} AND status='RUNNING'`;
+  if(!(error instanceof BatchLeaseLost))await prisma.$executeRaw`UPDATE "AuditBatch" SET status='PARTIAL',"lastError"=${error instanceof Error?error.message.slice(0,500):"Falha no processamento do lote."},"leaseId"=NULL,"leaseUntil"=NULL,"updatedAt"=NOW() WHERE id=${batch.id} AND "leaseId"=${batch.leaseId} AND status='RUNNING'`;
   return {processed,error:true};
- }finally{await prisma.$executeRaw`UPDATE "AuditBatch" SET "leaseId"=NULL,"leaseUntil"=NULL WHERE id=${batch.id} AND "leaseId"=${leaseId}`;}
+ }finally{await prisma.$executeRaw`UPDATE "AuditBatch" SET "leaseId"=NULL,"leaseUntil"=NULL WHERE id=${batch.id} AND "leaseId"=${batch.leaseId}`;}
 }

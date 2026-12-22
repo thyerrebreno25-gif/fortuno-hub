@@ -1,3 +1,4 @@
+import type {AuditReadProgress} from "./batch-progress";
 import type {PilotReading} from "./server/pilot-reading";
 import type {PilotAIReview,PilotSourceRow} from "./pilot-model";
 export type AuditBatchState="QUEUED"|"RUNNING"|"PAUSED_BUDGET"|"READY_REVIEW"|"PARTIAL"|"SENT"|"CANCELLED";
@@ -5,7 +6,7 @@ export type AuditBatchItemState="QUEUED"|"READING"|"ANALYZING"|"READY_REVIEW"|"F
 export type BatchDecision={findingId:string;action:"SEND"|"DISMISS"|"HOLD";operatorId:string|null;note:string;dueAt:string|null;findingUpdatedAt?:string};
 export type BatchMember={id:string;userId:string;organizationId:string;role:string;isTeamLeader:boolean;teamMembers?:Array<{userId:string}>};
 export type BatchRow={mode?:"PORTFOLIO"|"SINGLE"|"WARM";id:string;organizationId:string;createdById:string;reviewerId:string;team:string|null;ownerId:string|null;periodStart:string;periodEnd:string;historyMonths:number;testMode:boolean;status:AuditBatchState;leaseId:string|null;leaseUntil:Date|null;createdAt:Date;updatedAt:Date;lastError:string|null;sentAt:Date|null};
-export type BatchItemRow={programming?:unknown;id:string;batchId:string;clientId:string;auditId:string|null;status:AuditBatchItemState;phase:"READ"|"AI";attempts:number;nextAttemptAt:Date|null;lastError:string|null;reading:PilotReading|null;reviews:PilotAIReview[];decisions:BatchDecision[];reviewedAt:Date|null;reviewedById:string|null;reviewNote:string|null;revision:number;recordCount:number;segmentCount:number;segmentsDone:number};
+export type BatchItemRow={progress?:AuditReadProgress;updatedAt?:Date;programming?:unknown;id:string;batchId:string;clientId:string;auditId:string|null;status:AuditBatchItemState;phase:"READ"|"AI";attempts:number;nextAttemptAt:Date|null;lastError:string|null;reading:PilotReading|null;reviews:PilotAIReview[];decisions:BatchDecision[];reviewedAt:Date|null;reviewedById:string|null;reviewNote:string|null;revision:number;recordCount:number;segmentCount:number;segmentsDone:number};
 export function batchState(items:Array<{status:string}>,cancelled=false):AuditBatchState{
  if(cancelled)return "CANCELLED";
  if(items.some(i=>i.status==="BUDGET_WAIT"))return "PAUSED_BUDGET";

@@ -4,7 +4,7 @@ import type { ContaAzulAuditEntry } from "../financial-history-engine";
 
 type ApiRecord = Record<string, unknown>;
 export type AuditPageTrace={flow:ContaAzulAuditEntry["flow"];start:string;end:string;page:number;pageSize:number;received:number;expected:number;totalCents:number;paidCents:number;outstandingCents:number};
-export type AuditReadOptions={pageSize?:number;onPage?:(page:AuditPageTrace)=>void;strict?:boolean};
+export type AuditReadOptions={pageSize?:number;onPage?:(page:AuditPageTrace)=>void|Promise<void>;strict?:boolean};
 
 function apiItems(body: unknown): ApiRecord[] {
   if (Array.isArray(body)) {if(!body.every(isRecord))throw new Error("O CA retornou um lançamento inválido.");return body;}
@@ -128,7 +128,7 @@ async function fetchFlow(
     const total=isRecord(body)?body.itens_totais:null;
     if(typeof total!=="number"||!Number.isInteger(total)||total<0||expectedTotal!==null&&expectedTotal!==total)throw new Error("O CA não confirmou uma paginação financeira estável.");
     expectedTotal=total;
-    options.onPage?.({flow,start,end,page,pageSize,received:items.length,expected:total,totalCents:pageEntries.reduce((n,e)=>n+Math.round(e.total*100),0),paidCents:pageEntries.reduce((n,e)=>n+Math.round(e.paid*100),0),outstandingCents:pageEntries.reduce((n,e)=>n+Math.round(e.outstanding*100),0)});
+    await options.onPage?.({flow,start,end,page,pageSize,received:items.length,expected:total,totalCents:pageEntries.reduce((n,e)=>n+Math.round(e.total*100),0),paidCents:pageEntries.reduce((n,e)=>n+Math.round(e.paid*100),0),outstandingCents:pageEntries.reduce((n,e)=>n+Math.round(e.outstanding*100),0)});
     if(entries.length>=total){const unique=[...new Map(entries.map(entry=>[entry.id,entry])).values()];if(unique.length!==total)throw new Error("A consulta retornou parcelas duplicadas ou incompletas.");return unique;}
     if(!items.length)throw new Error("O CA retornou uma página incompleta.");
   }

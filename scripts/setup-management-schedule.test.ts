@@ -29,3 +29,5 @@ it("installs one independent five-minute health job using Vault without exposing
  expect(scheduled).toBeDefined();expect(scheduled?.[1][1]).toContain("vault.decrypted_secrets");expect(scheduled?.[1][1]).not.toContain("unit-test-only");
  expect(query.mock.calls.some(([sql,args])=>sql.includes("vault.create_secret")&&args[0]==="https://app.hubsuporte.shop/api/cron/integration-health")).toBe(true);
 });
+
+it("runs audits in an independent window only while a durable queue needs work",async()=>{await setupManagementSchedule({query});const call=query.mock.calls.find(([sql,args])=>sql.includes("cron.schedule($1")&&args[0].startsWith("fortuno-audit-"));expect(call).toBeDefined();expect(call?.[1][1]).toContain('WHERE EXISTS(SELECT 1 FROM "public"."AuditBatch"');expect(call?.[1][1]).toContain("PAUSED_BUDGET");expect(call?.[1][1]).toContain("nextAttemptAt");expect(call?.[1][1]).not.toContain("unit-test-only");});

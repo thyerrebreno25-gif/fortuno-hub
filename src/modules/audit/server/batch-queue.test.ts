@@ -1,0 +1,26 @@
+import {beforeAll,afterAll,beforeEach,expect,it,vi} from "vitest";
+import {PGlite} from "@electric-sql/pglite";
+import {readFile} from "node:fs/promises";
+const m=vi.hoisted(()=>({db:null as unknown as PGlite}));
+const sql=(parts:TemplateStringsArray)=>parts.reduce((s,p,i)=>s+(i?"$"+i:"")+p,"");
+vi.mock("@/lib/prisma",()=>{const tx={$queryRaw:async(parts:TemplateStringsArray,...v:unknown[])=>(await m.db.query(sql(parts),v)).rows,$executeRaw:async(parts:TemplateStringsArray,...v:unknown[])=>(await m.db.query(sql(parts),v)).affectedRows};return {prisma:{...tx,$transaction:async(fn:(db:unknown)=>Promise<unknown>)=>{await m.db.exec("BEGIN");try{const value=await fn(tx);await m.db.exec("COMMIT");return value;}catch(e){await m.db.exec("ROLLBACK");throw e;}}}};});
+vi.mock("./epoch",()=>({lockAuditOrganization:async()=>undefined}));
+import {claimAuditBatch} from "./batch-queue";
+beforeAll(async()=>{m.db=new PGlite();await m.db.exec("CREATE ROLE anon;CREATE ROLE authenticated;CREATE TABLE \"Organization\"(id text PRIMARY KEY);CREATE TABLE \"User\"(id text PRIMARY KEY);CREATE TABLE \"Client\"(id text PRIMARY KEY);CREATE TABLE \"Audit\"(id text PRIMARY KEY);INSERT INTO \"Organization\" VALUES ('org'),('other');INSERT INTO \"User\" VALUES ('u');");for(const migration of ["20261221000000_audit_batches","20261221150000_audit_always_ai","20261222000000_audit_batch_progress"]){await m.db.exec(await readFile("prisma/migrations/"+migration+"/migration.sql","utf8"));}},30000);
+afterAll(()=>m.db.close());beforeEach(async()=>{await m.db.exec("DELETE FROM \"AuditBatch\";DELETE FROM \"AuditResetState\";");});
+const add=(id:string,mode="PORTFOLIO",org="org")=>m.db.query("INSERT INTO \"AuditBatch\" (id,\"organizationId\",\"createdById\",\"reviewerId\",\"periodStart\",\"periodEnd\",\"requestKey\",mode) VALUES ($1,$2,'u','u','2026-11-01','2026-11-30',$1,$3)",[id,org,mode]);
+it("recovers an abandoned hidden preparation even when resuming a specific portfolio batch",async()=>{await add("warm","WARM");await add("manual");await m.db.exec("UPDATE \"AuditBatch\" SET status='RUNNING',\"leaseId\"='abandoned',\"leaseUntil\"=NOW()-INTERVAL '30 minutes' WHERE id='warm'");const batch=await claimAuditBatch({batchId:"manual",organizationId:"org"});expect(batch).toMatchObject({id:"manual",status:"RUNNING"});expect((await m.db.query("SELECT status,\"leaseId\" FROM \"AuditBatch\" WHERE id='warm'")).rows[0]).toMatchObject({status:"QUEUED",leaseId:null});});
+it("never steals a live lease or starts two workers in one organization",async()=>{await add("live");await add("manual");await m.db.exec("UPDATE \"AuditBatch\" SET status='RUNNING',\"leaseId\"='active',\"leaseUntil\"=NOW()+INTERVAL '4 minutes' WHERE id='live'");expect(await claimAuditBatch({batchId:"manual"})).toBeNull();expect((await m.db.query("SELECT \"leaseId\" FROM \"AuditBatch\" WHERE id='live'")).rows[0]).toEqual({leaseId:"active"});});
+it("prioritizes requested audits over background preparation and prevents a duplicate claim",async()=>{await add("warm","WARM");await add("manual");expect(await claimAuditBatch()).toMatchObject({id:"manual"});expect(await claimAuditBatch()).toBeNull();});
+it("isolates organizations and honors reset pauses",async()=>{await add("elsewhere","PORTFOLIO","other");expect(await claimAuditBatch({batchId:"elsewhere",organizationId:"org"})).toBeNull();await add("manual");await m.db.exec("INSERT INTO \"AuditResetState\" (\"organizationId\",generation,\"preparingUntil\") VALUES ('org',1,NOW()+INTERVAL '20 minutes')");expect(await claimAuditBatch({batchId:"manual",organizationId:"org"})).toBeNull();});
+it("recovers a RUNNING record whose worker exited without a lease, without removing data",async()=>{await add("manual");await m.db.exec("UPDATE \"AuditBatch\" SET status='RUNNING' WHERE id='manual'");expect(await claimAuditBatch({batchId:"manual"})).toMatchObject({id:"manual",status:"RUNNING"});expect((await m.db.query("SELECT id FROM \"AuditBatch\"")).rows).toHaveLength(1);});
+
+it("executes the installed conditional cron SQL only for eligible work, with no idle HTTP calls",async()=>{
+ // @ts-expect-error Native deployment bootstrap.
+ const {setupManagementSchedule}=await import("../../../../scripts/setup-management-schedule.mjs");
+ vi.stubEnv("VERCEL_ENV","production");vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL","fortuno-hub-7fvh.vercel.app");vi.stubEnv("CRON_SECRET","unit-test-only");
+ try{const query=vi.fn().mockResolvedValue({rows:[]});await setupManagementSchedule({query});const command=query.mock.calls.find(([text,args])=>text.includes("cron.schedule($1")&&args[0].startsWith("fortuno-audit-"))?.[1][1];expect(command).toBeTruthy();
+ await m.db.exec(`CREATE SCHEMA net;CREATE SCHEMA vault;CREATE TABLE vault.decrypted_secrets(name text,decrypted_secret text);CREATE FUNCTION net.http_post(url text,headers jsonb,body jsonb,timeout_milliseconds integer) RETURNS integer LANGUAGE SQL AS 'SELECT 42';`);
+ expect((await m.db.query(command)).rows).toHaveLength(0);await add("eligible");expect((await m.db.query(command)).rows).toEqual([{http_post:42}]);await claimAuditBatch({batchId:"eligible"});expect((await m.db.query(command)).rows).toHaveLength(0);
+ }finally{vi.unstubAllEnvs();}
+});

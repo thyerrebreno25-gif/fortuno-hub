@@ -1,6 +1,6 @@
 import {processWhatsAppMediaArchives} from "@/modules/whatsapp/media-archive";
 import {scheduleAuditPreparation} from "@/modules/audit/server/preparation";
-import {runAuditBatchWorker} from "@/modules/audit/server/batch-worker";
+
 import {workerHeartbeatId} from "@/modules/integrations/health-server";
 import {processObligationDiscovery} from "@/modules/obligations/history";
 import {processObligationNotices} from "@/modules/obligations/notices";
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     pollGmailConnections(),
     processWhatsAppHistory(),
     processWhatsAppMediaArchives(),
-    (async()=>{await scheduleAuditPreparation();await runAuditBatchWorker();})(),
+    scheduleAuditPreparation(),
     runBackgroundMaintenance(async () => {
       const results = await Promise.allSettled([
         processDailyActivities(),

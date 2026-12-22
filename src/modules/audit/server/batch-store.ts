@@ -6,7 +6,7 @@ import {auditDate} from "../period";
 import {auditBatchClients,getAccessibleBatch} from "./batch-access";
 import {auditGeneration,guardAuditGeneration} from "./epoch";
 import type {BatchMember,BatchRow,BatchItemRow} from "../batch-model";
-export const batchItemColumns=Prisma.raw('i.id,i."batchId",i."clientId",i."auditId",i.status,i.phase,i.attempts,i."nextAttemptAt",i."lastError",i.decisions,i."reviewedAt",i."reviewedById",i."reviewNote",i.revision,i."recordCount",i."segmentCount",i."segmentsDone"');
+export const batchItemColumns=Prisma.raw('i.progress,i."updatedAt",i.id,i."batchId",i."clientId",i."auditId",i.status,i.phase,i.attempts,i."nextAttemptAt",i."lastError",i.decisions,i."reviewedAt",i."reviewedById",i."reviewNote",i.revision,i."recordCount",i."segmentCount",i."segmentsDone"');
 export async function createAuditBatch(member:BatchMember,body:Record<string,unknown>,options:{clientId?:string;mode?:"SINGLE"|"WARM";programming?:unknown}={}){
  const generation=await auditGeneration(member.organizationId);
  const start=auditDate(body.periodStart),end=auditDate(body.periodEnd),months=Number(body.historyMonths??6),team=typeof body.team==="string"&&body.team!=="ALL"?body.team:null,ownerId=typeof body.ownerId==="string"&&body.ownerId?body.ownerId:null;
@@ -41,5 +41,7 @@ export async function auditBatchDetail(member:BatchMember,id:string,itemId?:stri
  let audit=null;if(selected?.auditId)audit=await prisma.audit.findFirst({where:{id:selected.auditId,organizationId:member.organizationId},select:{id:true,status:true,summary:true,client:{select:{name:true}},findings:{orderBy:[{createdAt:"asc"},{id:"asc"}],skip:(page-1)*20,take:20,select:{id:true,title:true,description:true,flow:true,source:true,ruleCode:true,severity:true,status:true,evidence:true,operatorId:true,supervisorNote:true,dueAt:true}}}});
  const operators=await prisma.organizationMember.findMany({where:{organizationId:member.organizationId,role:"OPERATOR",isTeamLeader:false,...(!isAuditAdministrator(member.role)&&member.isTeamLeader?{teamLeaderId:member.id}:{})},select:{userId:true,user:{select:{name:true,email:true}}},orderBy:{user:{name:"asc"}}});
  const findingIds=new Set(audit?.findings.map(f=>f.id)||[]);
- return {batch,items:items.map(i=>({...i,decisionCount:i.decisions.length,decisions:i.id===itemId?i.decisions.filter(d=>findingIds.has(d.findingId)):[],reviewCount:i.reviews.length,reviews:i.id===itemId?i.reviews.slice((reviewPage-1)*5,reviewPage*5):[]})),audit,page,pageSize:20,reviewPage,operators:operators.map(o=>({id:o.userId,name:o.user.name||o.user.email}))};
+ const [blocking]=await prisma.$queryRaw<Array<{mode:string;active:boolean}>>`SELECT mode,("leaseId" IS NOT NULL AND "leaseUntil">NOW()) AS active FROM "AuditBatch" WHERE "organizationId"=${member.organizationId} AND status='RUNNING' AND id<>${id} ORDER BY "updatedAt" LIMIT 1`;
+ const queue=blocking?{state:blocking.active?"WAITING":"RECOVERY",message:blocking.active?"Outro processamento da organização está em andamento. Este lote será retomado automaticamente.":"Uma execução anterior foi interrompida. A retomada automática vai recuperar a fila, preservando o progresso."}:null;
+ return {batch,queue,items:items.map(i=>({...i,decisionCount:i.decisions.length,decisions:i.id===itemId?i.decisions.filter(d=>findingIds.has(d.findingId)):[],reviewCount:i.reviews.length,reviews:i.id===itemId?i.reviews.slice((reviewPage-1)*5,reviewPage*5):[]})),audit,page,pageSize:20,reviewPage,operators:operators.map(o=>({id:o.userId,name:o.user.name||o.user.email}))};
 }
