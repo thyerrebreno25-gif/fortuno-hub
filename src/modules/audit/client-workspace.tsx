@@ -6,7 +6,7 @@ import styles from "./portfolio.module.css";
 import {AuditPilotPanel} from "./pilot-panel";
 import {operatorClientGroups} from "./operator-groups";
 import {statementControl} from "./statement-policy";
-import {AuditJobNotice,jobAwaitsStatement,type AuditJob} from "./job-notice";
+import {AuditJobNotice,type AuditJob} from "./job-notice";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -348,7 +348,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
    void fetch(`/api/audit/jobs?clientId=${encodeURIComponent(clientId)}`,{cache:"no-store",signal:controller.signal}).then(r=>r.ok?r.json():null).then(payload=>{if(!controller.signal.aborted&&payload?.job&&["QUEUED","RUNNING","PAUSED_BUDGET","PARTIAL"].includes(payload.job.status))setJob(payload.job);}).catch(()=>undefined);
    return()=>controller.abort();
   },[clientId,bootstrap?.currentUser.canSupervise]);
-  async function resumeJob(){if(!job)return;if(jobAwaitsStatement(job)){openStatementImport();return;}const response=await fetch(`/api/audit/batches/${job.id}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"RETRY"})});const payload=await response.json();if(!response.ok){setJobError(payload.error||"Não foi possível retomar.");return;}setJob({...job,status:"QUEUED"});}
+  async function resumeJob(){if(!job)return;const response=await fetch(`/api/audit/batches/${job.id}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"RETRY"})});const payload=await response.json();if(!response.ok){setJobError(payload.error||"Não foi possível retomar.");return;}setJob({...job,status:"QUEUED"});}
 
   useEffect(()=>{onBusyChange?.(loading||automaticLoading||reportBusy||pilotBusy);return()=>onBusyChange?.(false);},[loading,automaticLoading,reportBusy,pilotBusy,onBusyChange]);
 
@@ -920,7 +920,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
         </Group>
       </Group>
 
-      {isSupervisor&&<Group justify="space-between"><Text size="xs" c="dimmed">Ajustes exigem o Extrato de Movimentações. A sincronização da API prepara saldos e dados de apoio; títulos não substituem o extrato.</Text><Button variant="light" leftSection={<IconRefresh size={16}/>} disabled={!clientId||jobActive||pilotBusy||loading} loading={automaticLoading} onClick={()=>void runContaAzulAnalysis(true)}>Sincronizar agora</Button></Group>}
+      {isSupervisor&&<Group justify="space-between"><Text size="xs" c="dimmed">Coleta direta do Conta Azul por data efetiva: baixas, parcelas em aberto e transferências. Sincronize para preparar a base e os saldos antes de auditar.</Text><Button variant="light" leftSection={<IconRefresh size={16}/>} disabled={!clientId||jobActive||pilotBusy||loading} loading={automaticLoading} onClick={()=>void runContaAzulAnalysis(true)}>Sincronizar agora</Button></Group>}
       <AuditJobNotice job={job} statementRequested={statementRequested} error={jobError} onImport={openStatementImport} onResume={()=>void resumeJob()}/>
       <details className={styles.setup} open={!currentAudit||importOpened}><summary>{currentAudit?"Nova leitura e critérios da análise":"Iniciar a leitura dos dados"}</summary><div className={styles.setupContent}>
       <Paper withBorder radius="lg" p="lg">
@@ -928,7 +928,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
           <div>
             <Text fw={800}>Análise do Extrato de Movimentações</Text>
             <Text size="sm" c="dimmed">
-              Use a exportação original do período, incluindo o mês anterior para comparar o mesmo pagamento. O lote reutiliza os extratos conferidos já importados.
+              A conexão busca as movimentações do período e o mês anterior, conferindo a paginação e as baixas. A importação do relatório é opcional, para apoio ou conferência.
             </Text>
           </div>
           <Badge

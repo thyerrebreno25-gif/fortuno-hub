@@ -9,14 +9,15 @@ import type {BatchMember} from "../batch-model";
 import {auditDate} from "../period";
 import {saveStatement} from "./stored-statement";
 import {statementControl} from "../statement-policy";
-const movement=z.object({id:z.string(),date:z.iso.date(),description:z.string().max(10000),counterparty:z.string().nullable(),category:z.string().nullable(),categories:z.array(z.string()).optional(),categoryAllocations:z.array(z.object({name:z.string(),amount:z.number().finite()})).optional(),competenceDate:z.iso.date().nullable().optional(),accountName:z.string().nullable().optional(),situation:z.string().nullable(),amount:z.number().finite(),balance:z.number().finite().nullable(),monthKey:z.string(),sourcePage:z.number().int().positive(),sourceText:z.string().max(20000)});
+const movement=z.object({id:z.string(),date:z.iso.date(),description:z.string().max(10000),sourceDescription:z.string().optional(),sourceKind:z.enum(["SETTLEMENT","OPEN","TRANSFER"]).optional(),sourceId:z.string().optional(),parcelId:z.string().nullable().optional(),accountId:z.string().nullable().optional(),counterparty:z.string().nullable(),category:z.string().nullable(),categories:z.array(z.string()).optional(),categoryAllocations:z.array(z.object({name:z.string(),amount:z.number().finite()})).optional(),competenceDate:z.iso.date().nullable().optional(),accountName:z.string().nullable().optional(),situation:z.string().nullable(),amount:z.number().finite(),balance:z.number().finite().nullable(),monthKey:z.string(),sourcePage:z.number().int().positive(),sourceText:z.string().max(20000)});
 const dreRow=z.object({category:z.string(),values:z.record(z.string(),z.number().finite()),level:z.number(),sourcePage:z.number(),sourceText:z.string()});
-const input=z.object({movements:z.array(movement).min(1).max(25000),historyMovements:z.array(movement).max(25000).optional().default([]),dre:z.object({rows:z.array(dreRow).max(5000),months:z.array(z.string()),company:z.string().nullable()}).nullable().optional()});
-export function documentAuditReading(clientId:string,start:string,end:string,body:unknown):PilotReading{
+const input=z.object({movements:z.array(movement).max(25000),historyMovements:z.array(movement).max(25000).optional().default([]),dre:z.object({rows:z.array(dreRow).max(5000),months:z.array(z.string()),company:z.string().nullable()}).nullable().optional()});
+export function documentAuditReading(clientId:string,start:string,end:string,body:unknown,options:{allowEmpty?:boolean}={}):PilotReading{
  if(!auditDate(start)||!auditDate(end)||start>end)throw Error("Confira o início e o fim do período da auditoria.");
  if(Buffer.byteLength(JSON.stringify(body))>3500000)throw Error("Os dados excedem o limite da análise por PDF. Divida o período sem omitir arquivos.");
  const validation=input.safeParse(body);if(!validation.success)throw Error("Não foi possível confirmar a base completa do relatório. Atualize a tela e envie novamente o extrato com as movimentações e valores válidos.");
  const parsed=validation.data;
+ if(!parsed.movements.length&&!options.allowEmpty)throw Error("O extrato não informou movimentos no período selecionado.");
  if(parsed.movements.some(r=>r.date<start||r.date>end))throw Error("O extrato contém movimentações fora do período informado. Ajuste o intervalo ou envie o extrato correspondente antes de auditar.");
  const previousStart=new Date(Date.UTC(Number(start.slice(0,4)),Number(start.slice(5,7))-2,1,12)).toISOString().slice(0,10);
  const historyEnd=new Date(+new Date(start+"T12:00:00Z")-86400000).toISOString().slice(0,10);

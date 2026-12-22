@@ -1,7 +1,7 @@
 import {essentialStatementReview} from "./essential-review";
 import {DIRECTOR_AUDIT_STANDARD,DIRECTOR_STANDARD_VERSION} from "./director-standard";
 export type DirectorFact={ref:string;date:string;competenceDate:string|null;dueDate:string|null;description:string;counterparty:string|null;amount:number|null;cashAmount?:number|null;paymentDate?:string|null;status?:string;categories:string[];categoryAllocations?:Array<{name:string;amount:number}>;costCenters?:string[];accountId?:string|null;accountName?:string|null;accountType?:string;accountProvided?:boolean;installment?:string|null;outstanding?:number|null;isTransfer?:boolean;sourcePage?:number};
-export function analyzeDirectorStandard(input:{rows:DirectorFact[];start:string;end:string;clientName?:string;source:"CONTA_AZUL_API"|"PDF_REPORTS"|"FINANCIAL_EXPORT";historyStart?:string;usesCostCenter?:boolean|null}){
+export function analyzeDirectorStandard(input:{rows:DirectorFact[];start:string;end:string;clientName?:string;source:"CONTA_AZUL_API"|"CONTA_AZUL_MOVEMENTS"|"PDF_REPORTS"|"FINANCIAL_EXPORT";historyStart?:string;usesCostCenter?:boolean|null}){
  const statement=input.source!=="CONTA_AZUL_API";
  const result=essentialStatementReview({...input,rows:statement?input.rows:[]});
  const coverage=DIRECTOR_AUDIT_STANDARD.map(([code,title,criterion,mode])=>({code,title,criterion,mode,status:mode==="MANUAL"?"MANUAL":statement?"ASSISTED":"REQUIRES_DATA",findings:result.findings.filter(f=>f.ruleCode===`STATEMENT_${code}`).length}));

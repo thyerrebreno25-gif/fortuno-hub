@@ -71,8 +71,10 @@ if (!connectionString) {
     await client.query(await readFile(new URL("../prisma/migrations/20261221000000_audit_batches/migration.sql", import.meta.url), "utf8"));
     await client.query(await readFile(new URL("../prisma/migrations/20261221150000_audit_always_ai/migration.sql", import.meta.url), "utf8"));
     await client.query(await readFile(new URL("../prisma/migrations/20261222000000_audit_batch_progress/migration.sql", import.meta.url), "utf8"));
-    await client.query(await readFile(new URL("../prisma/migrations/20261222010000_ai_daily_token_cap/migration.sql", import.meta.url), "utf8"));
+    const controls=await client.query(`SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='HubAIProvider' AND column_name='disabledFeatures'`);
+    if(!controls.rowCount)await client.query(await readFile(new URL("../prisma/migrations/20261222010000_ai_daily_token_cap/migration.sql", import.meta.url), "utf8"));
     await client.query(await readFile(new URL("../prisma/migrations/20261222100000_audit_exact_statement/migration.sql", import.meta.url), "utf8"));
+    await client.query(await readFile(new URL("../prisma/migrations/20261222123000_ai_feature_controls/migration.sql", import.meta.url), "utf8"));
     });
     console.log("Management storage ready.");
     try { await setupManagementSchedule(client); }

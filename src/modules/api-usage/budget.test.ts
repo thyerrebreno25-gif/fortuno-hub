@@ -38,3 +38,5 @@ it("migrates existing paid fallback to zero and is safe to apply again",async()=
  await db.exec(migration);await db.exec(migration);
  expect((await db.query(`SELECT "paidFallbackEnabled","dailyPaidTextLimitUSD"::text AS amount FROM "HubAIProvider"`)).rows).toEqual([{paidFallbackEnabled:false,amount:"0.000000"},{paidFallbackEnabled:false,amount:"0.000000"}]);
 });
+
+it("initializes feature controls once and preserves later feature/paid choices on redeploy",async()=>{const sql=await readFile("prisma/migrations/20261222123000_ai_feature_controls/migration.sql","utf8");await db.exec(sql);await db.exec(`UPDATE "HubAIProvider" SET "paidFallbackEnabled"=true,"dailyPaidTextLimitUSD"=.4,"disabledFeatures"='["EMAIL_WRITING"]' WHERE "organizationId"='a'`);await db.exec(sql);expect((await db.query(`SELECT "paidFallbackEnabled","dailyPaidTextLimitUSD"::text amount,"disabledFeatures" FROM "HubAIProvider" WHERE "organizationId"='a'`)).rows[0]).toEqual({paidFallbackEnabled:true,amount:"0.400000",disabledFeatures:["EMAIL_WRITING"]});});

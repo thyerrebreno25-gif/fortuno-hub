@@ -20,6 +20,7 @@ export function essentialStatementReview(input:{rows:DirectorFact[];start:string
  for(const row of input.rows)if(!/CANCELAD|PERDID/.test(foldAudit(row.status||""))&&row.amount!==null&&Number.isFinite(row.amount)&&row.date<=input.end)unique.set(row.ref,row);
  const rows=[...unique.values()],current=rows.filter(row=>row.date>=input.start),findings:AuditFindingDraft[]=[];
  for(const row of current){
+  if(row.isTransfer)continue;
   if(/\bSOCIOS?\b|PRO LABORE|DISTRIBUICAO DE LUCROS/.test(foldAudit(row.categories.join(" "))))continue;
   const key=identity(row),previousMonth=monthAt(monthIndex(row.date)-1);
   const prior=key?rows.filter(other=>other.date.slice(0,7)===previousMonth&&identity(other)===key):[];

@@ -1,26 +1,21 @@
 import {describe,it,expect} from "vitest";
 import {chooseAIRoute,complimentaryDayRange,DEFAULT_AI_POLICY,estimatedTokenUSD,selectComplimentaryModel} from "./model";
 const policy={...DEFAULT_AI_POLICY,complimentaryEnabled:true,complimentaryModel:"gpt-5.6-terra"};
-describe("cotas separadas e custos",()=>{
- it("usa apenas cotas elegíveis e nunca passa para crédito",()=>{
-  expect(chooseAIRoute(policy,{LARGE:0,SMALL:0,paidUSD:0},4000,500)).toMatchObject({model:"gpt-5.6-terra",group:"LARGE",reservedUSD:0});
-  expect(chooseAIRoute({...policy,complimentaryModel:""},{LARGE:0,SMALL:0,paidUSD:0},4000,500)).toMatchObject({model:"gpt-6-luna",group:"SMALL"});
-  expect(()=>chooseAIRoute({...policy,complimentaryModel:"",paidFallbackEnabled:true},{LARGE:0,SMALL:225000,paidUSD:0},4000,500)).toThrow("uso pago");
+describe("free quotas and explicit paid release",()=>{
+ it("uses the entire eligible pool without a 2.2m Hub ceiling",()=>{
+  expect(chooseAIRoute(policy,{LARGE:2400000,SMALL:0,paidUSD:0,totalTokens:2400000},4000,500)).toMatchObject({group:"LARGE",reservedUSD:0});
+  expect(chooseAIRoute(policy,{LARGE:2500000,SMALL:0,paidUSD:0},4000,500)).toMatchObject({group:"SMALL"});
+  expect(()=>chooseAIRoute(policy,{LARGE:2500000,SMALL:250000,paidUSD:0},1,1)).toThrow("uso pago");
  });
- it("reserva entrada e saída e aceita somente chamadas inteiras até 2,2 milhões",()=>{
-  expect(chooseAIRoute(policy,{LARGE:2195500,SMALL:0,paidUSD:0},4000,500)).toMatchObject({reservedTokens:4500,billingRoute:"COMPLIMENTARY_ESTIMATE"});
-  expect(()=>chooseAIRoute(policy,{LARGE:2195501,SMALL:0,paidUSD:0},4000,500)).toThrow("2.200.000");
-  expect(()=>chooseAIRoute(policy,{LARGE:2100000,SMALL:100000,paidUSD:0},1,1)).toThrow("2.200.000");
-  expect(()=>chooseAIRoute(policy,{LARGE:0,SMALL:0,paidUSD:0,totalTokens:2200000},1,1)).toThrow("2.200.000");
-  expect(()=>chooseAIRoute({...policy,complimentaryEnabled:false,paidFallbackEnabled:true},{LARGE:0,SMALL:0,paidUSD:0},1,1)).toThrow("uso pago");
+ it("uses credits only after explicit release and reserves the whole estimated charge",()=>{
+  const paid={...policy,paidFallbackEnabled:true,dailyPaidTextLimitUSD:.25},used={LARGE:2500000,SMALL:250000,paidUSD:0};
+  const route=chooseAIRoute(paid,used,2000,500);expect(route).toMatchObject({billingRoute:"PAID",model:"gpt-6-luna",group:null,reservedTokens:2500});expect(route.reservedUSD).toBeCloseTo(.00045);
+  expect(()=>chooseAIRoute(paid,{...used,paidUSD:.2499},2000,500)).toThrow("teto diário");
+  expect(()=>chooseAIRoute({...paid,dailyPaidTextLimitUSD:0},used,1,1)).toThrow("teto diário");
+  expect(chooseAIRoute(paid,{...used,LARGE:0},2000,500).billingRoute).toBe("COMPLIMENTARY_ESTIMATE");
  });
- it("zera a cota às 00h UTC, 21h em Brasília",()=>{
-  expect(complimentaryDayRange(new Date("2026-12-15T00:01:00Z")).start.toISOString()).toBe("2026-12-15T00:00:00.000Z");
- });
- it("300 requisições de 2000/500 tokens equivalem a US$0,135 no fallback",()=>{
-  expect(estimatedTokenUSD("gpt-6-luna",300*2000,300*500,0)).toBeCloseTo(.135);
-  expect(300*(2000+500)).toBe(750000);
- });
+ it("accounts for current long-context pricing when reserving paid Luna calls",()=>{expect(estimatedTokenUSD("gpt-6-luna",300000,1000,0)).toBeCloseTo(.06075);});
+ it("resets the offer at 00h UTC",()=>{expect(complimentaryDayRange(new Date("2026-12-15T00:01:00Z")).start.toISOString()).toBe("2026-12-15T00:00:00.000Z");});
 });
 
 describe("catálogo elegível por capacidade",()=>{

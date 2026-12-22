@@ -4,7 +4,8 @@ export function statementControl(movements:AuditMovement[],history:AuditMovement
 export const EXACT_STATEMENT_REQUIRED="Aguardando o Extrato de Movimentações deste cliente e período. A consulta de títulos por vencimento não substitui o extrato; nenhum ajuste ou consumo de IA foi liberado sobre essa base.";
 export function statementRequiredMessage(value:unknown){return typeof value==="string"&&value.startsWith("Aguardando o Extrato de Movimentações");}
 export function isExactStatement(reading:PilotReading|null|undefined){
- if(!reading?.verified||reading.basis!=="movimentacao"||!reading.documentEntries?.length)return false;
+ if(!reading?.verified||reading.basis!=="movimentacao"||!Array.isArray(reading.documentEntries))return false;
+ if(!reading.documentEntries.length){const context=reading.analysisContext as {source?:string;sourceProof?:{verified?:boolean;rows?:number;streams?:number;controls?:number}}|null,proof=context?.sourceProof;return !reading.rows.length&&context?.source==="CONTA_AZUL_MOVEMENTS"&&proof?.verified===true&&proof.rows===0&&typeof proof.streams==="number"&&proof.streams>=5&&proof.controls===proof.streams;}
  const movements=reading.documentEntries.filter(r=>r.kind==="MOVEMENT");
  const refs=new Set(movements.map(r=>r.ref));
  const segment=reading.segment;

@@ -73,6 +73,8 @@ export async function retryAuditBatch(member:BatchMember,id:string){
   await lockAuditOrganization(tx,member.organizationId);
   const [batch]=await tx.$queryRaw<BatchRow[]>`SELECT * FROM "AuditBatch" WHERE id=${id} AND "organizationId"=${member.organizationId} FOR UPDATE`;
   if(!batch||["SENT","CANCELLED"].includes(batch.status))throw Object.assign(Error("O lote não pode ser retomado neste momento."),{status:409});
+  // Preserve the previous audit as history; unsupported title snapshots restart as a fresh movement reading.
+  await tx.$executeRaw`UPDATE "AuditBatchItem" SET phase='READ',"auditId"=NULL,reading=NULL,reviews='[]',decisions='[]',"reviewedAt"=NULL,"reviewedById"=NULL,"segmentsDone"=0,"segmentCount"=0 WHERE "batchId"=${id} AND status IN ('FAILED','BUDGET_WAIT') AND phase='AI' AND (COALESCE(reading->>'basis','vencimento')<>'movimentacao' OR reading->'documentEntries' IS NULL)`;
   await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=CASE WHEN phase='READ' THEN 'QUEUED' ELSE 'ANALYZING' END,"lastError"=NULL,"nextAttemptAt"=NULL,"updatedAt"=NOW(),revision=revision+1 WHERE "batchId"=${id} AND status IN ('FAILED','BUDGET_WAIT')`;
   const active=batch.status==="RUNNING"&&batch.leaseId&&batch.leaseUntil&&new Date(batch.leaseUntil).getTime()>Date.now();
   if(active)await tx.$executeRaw`UPDATE "AuditBatch" SET "lastError"=NULL,"updatedAt"=NOW() WHERE id=${id}`;

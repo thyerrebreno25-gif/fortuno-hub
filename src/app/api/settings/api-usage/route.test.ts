@@ -14,7 +14,7 @@ describe("configuração e privacidade do painel de APIs",()=>{
   expect(m.query).not.toHaveBeenCalled();expect(m.transaction).not.toHaveBeenCalled();
  });
  it("rejeita modelo não solicitado, provedor não implementado e alternância fictícia",async()=>{
-  for(const change of [{model:"other"},{provider:"GEMINI"},{automaticSwitch:true},{dailyRequestLimit:0},{paidFallbackEnabled:true},{dailyPaidTextLimitUSD:.01}]){
+  for(const change of [{model:"other"},{provider:"GEMINI"},{automaticSwitch:true},{dailyRequestLimit:0},{paidFallbackEnabled:true,dailyPaidTextLimitUSD:0},{dailyPaidTextLimitUSD:-1},{disabledFeatures:["UNKNOWN"]}]){
    const result=await PUT(new Request("http://localhost/api/settings/api-usage",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({...policy,...change})}));expect(result.status).toBe(400);
   }
   expect(m.transaction).not.toHaveBeenCalled();
@@ -36,3 +36,5 @@ describe("configuração e privacidade do painel de APIs",()=>{
   const result=await PUT(new Request("http://localhost/api/settings/api-usage",{method:"PUT",body:JSON.stringify(policy)}));expect(result.status).toBe(409);
  });
 });
+
+it("persists scoped feature switches and explicit paid authorization with an audit record",async()=>{const log=vi.fn();m.transaction.mockImplementation(fn=>fn({$executeRaw:m.execute,$queryRaw:vi.fn().mockResolvedValue([{revision:1}]),auditLog:{create:log}}));const result=await PUT(new Request("http://localhost/api/settings/api-usage",{method:"PUT",body:JSON.stringify({...policy,paidFallbackEnabled:true,dailyPaidTextLimitUSD:.25,disabledFeatures:["EMAIL_WRITING","WHATSAPP_WRITING"]})}));expect(result.status).toBe(200);expect(log.mock.calls[0][0].data.afterData).toMatchObject({paidFallbackEnabled:true,dailyPaidTextLimitUSD:.25,disabledFeatures:["EMAIL_WRITING","WHATSAPP_WRITING"]});expect(JSON.stringify(m.execute.mock.calls)).toContain('disabledFeatures');});
