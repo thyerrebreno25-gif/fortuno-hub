@@ -21,7 +21,12 @@ export async function collectDirectMovements(clientId:string,start:string,end:st
  if(end>today||+new Date(end)-+new Date(start)>366*86400000)throw Error("Selecione um período encerrado de até 12 meses.");
  const from=new Date(Date.UTC(Number(start.slice(0,4)),Number(start.slice(5,7))-2,1,12)).toISOString().slice(0,10),deadline=options.deadline??Date.now()+230000;
  const request=options.request||contaAzulRequest,trace:Array<{path:string;page:number;received:number;total:number;control:boolean}>=[],streams:Array<{path:string;filters:Record<string,string>;signature:string}>=[];
- async function get(path:string){if(Date.now()>=deadline)throw Error("Tempo de coleta esgotado; a base ficou pendente de conferência.");return request<unknown>(clientId,path,{signal:AbortSignal.timeout(Math.max(1,Math.min(20000,deadline-Date.now())))});}
+ const controller=new AbortController();let firstFailure:unknown=null;
+ async function get(path:string){
+  if(firstFailure)throw firstFailure;
+  if(Date.now()>=deadline)throw Error("Tempo de coleta esgotado; a base ficou pendente de conferência.");
+  return request<unknown>(clientId,path,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(Math.max(1,Math.min(20000,deadline-Date.now())))])});
+ }
  async function pages(path:string,filters:Record<string,string>,control=false){const result:Row[]=[],ids=new Set<string>(),pageSize=control?37:1000;let expected:number|null=null;for(let page=1;page<=200;page++){
   const body=record(await get(path+"?"+new URLSearchParams({...filters,pagina:String(page),tamanho_pagina:String(pageSize)}))),items=body.itens,total=body.itens_totais;
   if(!Array.isArray(items)||typeof total!=="number"||!Number.isInteger(total)||total<0||expected!==null&&expected!==total)throw Error("O CA não confirmou uma paginação estável dos movimentos.");expected=total;
@@ -40,7 +45,9 @@ export async function collectDirectMovements(clientId:string,start:string,end:st
   for(const [a,b] of windows(from,today))for(const [p,q] of windows(from,end))for(const item of await pages(path,{data_alteracao_de:a+"T00:00:00",data_alteracao_ate:b+"T23:59:59",data_pagamento_de:p,data_pagamento_ate:q}))candidates.set(String(item.id),item);
   if(candidates.size>1500)throw Error("Muitas parcelas para confirmar todas as baixas neste ciclo. Nenhuma amostra foi liberada à IA.");
   let index=0,finished=0;const entries=[...candidates.values()];
-  await Promise.all(Array.from({length:Math.min(3,entries.length)},async()=>{while(index<entries.length){
+  // Drain all in-flight reads before releasing the batch lease. Promise.all
+  // alone lets sibling readers keep issuing requests after the first 429.
+  await Promise.allSettled(Array.from({length:Math.min(3,entries.length)},async()=>{try{while(index<entries.length&&!firstFailure){
    const item=entries[index++];
    const parcelId=String(item.id),paid=value(item.pago,"o valor pago da parcela"),outstanding=value(item.nao_pago,"o saldo em aberto da parcela"),description=text(item.descricao);
    if(!description)throw Error("Parcela sem descrição na coleta direta do CA.");
@@ -58,7 +65,8 @@ export async function collectDirectMovements(clientId:string,start:string,end:st
    }
    if(outstanding>0&&!excluded(item)&&due>=from&&due<=end)push({...base,date:due,amount:sign*Math.abs(outstanding),accountName:text(account.nome),accountId:text(account.id)||text(detail.id_conta_financeira),situation:status(item),sourceKind:"OPEN",sourceId:parcelId});
    finished++;await options.onProgress?.({stage:"SOURCE_CURRENT",percent:5+20*flowIndex+Math.floor(20*finished/Math.max(1,entries.length)),detail:`${kind==="contas-a-pagar"?"Pagamentos":"Recebimentos"}: ${finished} de ${entries.length} parcelas com baixas conferidas`});
-  }}));
+  }}catch(error){if(!firstFailure)firstFailure=error;controller.abort();throw error;}}));
+  if(firstFailure)throw firstFailure;
   flowIndex++;
  }
  for(const [a,b] of windows(from,end))for(const transfer of await pages("/v1/financeiro/transferencias",{data_inicio:a,data_fim:b})){

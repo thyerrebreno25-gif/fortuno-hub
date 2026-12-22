@@ -114,13 +114,15 @@ export async function runAuditBatchWorker(options:{batchId?:string;organizationI
    executionUserId=batch.createdById;
   }
   if(!isAuditAdministrator(member.role)){const permitted=new Set((await auditBatchClients({...member,userId:batch.reviewerId,organizationId:batch.organizationId})).map(c=>c.id)),items=await prisma.$queryRaw<Array<{clientId:string}>>`SELECT "clientId" FROM "AuditBatchItem" WHERE "batchId"=${batch.id}`;if(items.some(i=>!permitted.has(i.clientId)))throw Error("A carteira do gestor mudou. O administrador deve revisar o acesso antes da retomada.");}
+  const deferredIds:string[]=[];
   while(until-Date.now()>75000){
-   const [item]=await prisma.$queryRaw<BatchItemRow[]>`SELECT * FROM "AuditBatchItem" WHERE "batchId"=${batch.id} AND status IN ('QUEUED','READING','ANALYZING') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt"<=NOW()) ORDER BY CASE WHEN phase='AI' THEN 0 ELSE 1 END,"createdAt" LIMIT 1`;
+   const [item]=await prisma.$queryRaw<BatchItemRow[]>`SELECT * FROM "AuditBatchItem" WHERE "batchId"=${batch.id} AND status IN ('QUEUED','READING','ANALYZING') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt"<=NOW()) AND NOT(id=ANY(${deferredIds}::text[])) ORDER BY CASE WHEN phase='AI' THEN 0 ELSE 1 END,"createdAt" LIMIT 1`;
+   if(item&&deferredIds.includes(item.id))break;
    if(!item)break;if(item.phase==="AI"&&until-Date.now()<100000)break;
-   await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${item.phase==="READ"?"READING":"ANALYZING"},attempts=attempts+1,"updatedAt"=NOW() WHERE id=${item.id}`;});
+   await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${item.phase==="READ"?"READING":"ANALYZING"},"lastError"=NULL,"nextAttemptAt"=NULL,attempts=attempts+1,"updatedAt"=NOW() WHERE id=${item.id}`;});
    try{if(item.phase==="READ")await readItem(batch,item,Math.min(until-5000,Date.now()+210000));else await analyzeItem(batch,item,executionUserId);processed++;}
    catch(error){if(error instanceof BatchLeaseLost)throw error;
-    if(item.phase==="READ"&&error instanceof ContaAzulRateLimitError){await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status='QUEUED',"nextAttemptAt"=${error.retryAt},"lastError"=${error.message},"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;});break;}
+    if(item.phase==="READ"&&error instanceof ContaAzulRateLimitError){await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status='QUEUED',"nextAttemptAt"=${error.retryAt},"lastError"=${error.message},"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;});deferredIds.push(item.id);continue;}
     const message=error instanceof Error?error.message:"Não foi possível concluir este cliente.",budget=item.phase==="AI"&&budgetFailure(message),retryAt=budget?(/tokens|cota|margem/i.test(message)?complimentaryDayRange().end:aiDayRange(aiDay()).end):null;await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${budget?"BUDGET_WAIT":"FAILED"},"nextAttemptAt"=${retryAt},"lastError"=${message.slice(0,900)},"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;});if(budget)break;}
   }
   await refreshBatchState(batch);return {processed};
