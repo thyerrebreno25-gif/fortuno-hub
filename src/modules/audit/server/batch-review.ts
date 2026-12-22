@@ -65,5 +65,14 @@ export async function sendAuditBatch(member:BatchMember,batchId:string){
 }
 export async function retryAuditBatch(member:BatchMember,id:string){
  await getAccessibleBatch(member,id);
- return prisma.$transaction(async tx=>{await lockAuditOrganization(tx,member.organizationId);const [batch]=await tx.$queryRaw<BatchRow[]>`SELECT * FROM "AuditBatch" WHERE id=${id} AND "organizationId"=${member.organizationId} FOR UPDATE`;if(!batch||["SENT","CANCELLED"].includes(batch.status)||batch.leaseId)throw Object.assign(Error("O lote não pode ser retomado neste momento."),{status:409});await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=CASE WHEN phase='READ' THEN 'QUEUED' ELSE 'ANALYZING' END,"lastError"=NULL,"nextAttemptAt"=NULL,"updatedAt"=NOW() WHERE "batchId"=${id} AND status IN ('FAILED','BUDGET_WAIT')`;await tx.$executeRaw`UPDATE "AuditBatch" SET status='QUEUED',"lastError"=NULL,"updatedAt"=NOW() WHERE id=${id}`;return {resumed:true};});
+ return prisma.$transaction(async tx=>{
+  await lockAuditOrganization(tx,member.organizationId);
+  const [batch]=await tx.$queryRaw<BatchRow[]>`SELECT * FROM "AuditBatch" WHERE id=${id} AND "organizationId"=${member.organizationId} FOR UPDATE`;
+  if(!batch||["SENT","CANCELLED"].includes(batch.status))throw Object.assign(Error("O lote não pode ser retomado neste momento."),{status:409});
+  await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=CASE WHEN phase='READ' THEN 'QUEUED' ELSE 'ANALYZING' END,"lastError"=NULL,"nextAttemptAt"=NULL,"updatedAt"=NOW(),revision=revision+1 WHERE "batchId"=${id} AND status IN ('FAILED','BUDGET_WAIT')`;
+  const active=batch.status==="RUNNING"&&batch.leaseId&&batch.leaseUntil&&new Date(batch.leaseUntil).getTime()>Date.now();
+  if(active)await tx.$executeRaw`UPDATE "AuditBatch" SET "lastError"=NULL,"updatedAt"=NOW() WHERE id=${id}`;
+  else await tx.$executeRaw`UPDATE "AuditBatch" SET status='QUEUED',"leaseId"=NULL,"leaseUntil"=NULL,"lastError"=NULL,"updatedAt"=NOW() WHERE id=${id}`;
+  return {resumed:true};
+ });
 }
