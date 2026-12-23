@@ -77,7 +77,7 @@ export async function GET() {
   const audits = await prisma.audit.findMany({
     where,
     orderBy: { createdAt: "desc" },
-    take: 40,
+    take: supervisor ? 40 : undefined,
     include: {
       client: {
         select: {

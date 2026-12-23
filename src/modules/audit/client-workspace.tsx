@@ -11,6 +11,7 @@ import {AuditJobNotice,type AuditJob} from "./job-notice";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import {AuditBulkAssignment} from "./bulk-assignment";
 import {AuditFindingSuggestion} from "./finding-suggestion";
 import {auditFindingSuggestion} from "./finding-suggestions";
 import Link from "next/link";
@@ -1109,6 +1110,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
               </Group>
             </Group>
 
+            {isSupervisor && currentAudit.status!=="COMPLETED" && <div style={{marginBottom:16}}><AuditBulkAssignment key={currentAudit.id+":"+findingTypeFilter} findings={filteredFindings} operators={bootstrap?.operators||[]} onChanged={async()=>{await load(currentAudit.id);onAuditChange?.(currentAudit.id);}}/></div>}
             <Stack gap="sm">
               {currentAudit.findings.length === 0 ? (
                 <Alert color="green" icon={<IconShieldCheck size={18} />}>

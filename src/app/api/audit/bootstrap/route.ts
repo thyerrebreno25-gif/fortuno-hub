@@ -29,6 +29,7 @@ export async function GET() {
     prisma.organizationMember.findMany({
       where: {
         organizationId: member.organizationId,
+        active: true,
         role: "OPERATOR",
         isTeamLeader: false,
         ...(administrator || (member.role === "MANAGER" && !member.isTeamLeader)

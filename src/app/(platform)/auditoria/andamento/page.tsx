@@ -226,7 +226,7 @@ export default function AuditoriasEmAndamentoPage() {
             const validation = unresolved.filter((f) => f.status === "PENDING_VALIDATION" && !overdue(f));
             const identified = unresolved.filter((f) => f.status === "IDENTIFIED" && !overdue(f));
             return (
-              <Accordion.Item key={audit.id} value={audit.id}>
+              <Accordion.Item key={audit.id} value={audit.id} style={{border:"1px solid var(--fortuno-line)",borderLeft:"4px solid var(--mantine-primary-color-filled)",borderBottomWidth:2,marginBottom:18,borderRadius:12,overflow:"hidden"}}>
                 <Accordion.Control>
                   <Stack gap={8} pr="md">
                     <Group justify="space-between">
