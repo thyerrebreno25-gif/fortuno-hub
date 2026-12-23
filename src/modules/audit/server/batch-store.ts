@@ -6,6 +6,7 @@ import {auditDate} from "../period";
 import {auditBatchClients,getAccessibleBatch} from "./batch-access";
 import {auditGeneration,guardAuditGeneration} from "./epoch";
 import type {BatchMember,BatchRow,BatchItemRow} from "../batch-model";
+import {auditProgrammingForClients} from "./programming";
 export const batchItemColumns=Prisma.raw('i.progress,i."updatedAt",i.id,i."batchId",i."clientId",i."auditId",i.status,i.phase,i.attempts,i."nextAttemptAt",i."lastError",i.decisions,i."reviewedAt",i."reviewedById",i."reviewNote",i.revision,i."recordCount",i."segmentCount",i."segmentsDone"');
 export async function createAuditBatch(member:BatchMember,body:Record<string,unknown>,options:{clientId?:string;mode?:"SINGLE"|"WARM";programming?:unknown}={}){
  const generation=await auditGeneration(member.organizationId);
@@ -24,11 +25,12 @@ export async function createAuditBatch(member:BatchMember,body:Record<string,unk
  }
  if(!clients.length)throw Object.assign(Error("A carteira selecionada não possui clientes ativos acessíveis."),{status:400});
  if(!isAuditAdministrator(reviewer.role)){const permitted=new Set((await auditBatchClients({...reviewer,userId:reviewerId,organizationId:member.organizationId})).map(c=>c.id));if(clients.some(c=>!permitted.has(c.id)))throw Object.assign(Error("O gestor escolhido não é responsável por toda essa carteira. Ajuste a equipe ou o gestor revisor."),{status:400});}
+ const programmingByClient=!options.mode?await auditProgrammingForClients(member.organizationId,clients.map(client=>client.id),today):new Map();
  return prisma.$transaction(async tx=>{
   await guardAuditGeneration(tx,member.organizationId,generation);
   const [old]=await tx.$queryRaw<BatchRow[]>`SELECT * FROM "AuditBatch" WHERE "organizationId"=${member.organizationId} AND "createdById"=${member.userId} AND "requestKey"=${body.requestKey as string}`;if(old)return old;
   const id=randomUUID();const [batch]=await tx.$queryRaw<BatchRow[]>`INSERT INTO "AuditBatch" (id,"organizationId","createdById","reviewerId",team,"ownerId","periodStart","periodEnd","historyMonths","testMode","requestKey",mode) VALUES (${id},${member.organizationId},${member.userId},${reviewerId},${team},${ownerId},${start},${end},${months},${testMode},${body.requestKey as string},${options.mode||"PORTFOLIO"}) RETURNING *`;
-  for(const client of clients){const connected=Boolean(client.contaAzulConnection?.active&&client.contaAzulConnection.status==="CONNECTED");await tx.$executeRaw`INSERT INTO "AuditBatchItem" (id,"batchId","clientId",status,"lastError",programming) VALUES (${randomUUID()},${id},${client.id},${connected?"QUEUED":"FAILED"},${connected?null:"Cliente sem conexão ativa com o Conta Azul. Conecte e tente novamente."},${JSON.stringify(options.programming||null)}::jsonb)`;}
+  for(const client of clients){const connected=Boolean(client.contaAzulConnection?.active&&client.contaAzulConnection.status==="CONNECTED");await tx.$executeRaw`INSERT INTO "AuditBatchItem" (id,"batchId","clientId",status,"lastError",programming) VALUES (${randomUUID()},${id},${client.id},${connected?"QUEUED":"FAILED"},${connected?null:"Cliente sem conexão ativa com o Conta Azul. Conecte e tente novamente."},${JSON.stringify(options.programming||programmingByClient.get(client.id)||null)}::jsonb)`;}
   return batch;
  },{timeout:20000});
 }
