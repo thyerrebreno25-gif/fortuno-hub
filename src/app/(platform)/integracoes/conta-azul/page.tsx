@@ -1,4 +1,5 @@
 "use client";
+import {ContaAzulMcpPanel} from "@/components/conta-azul/mcp-panel";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 /* eslint-disable react-hooks/set-state-in-effect */
 
@@ -211,6 +212,7 @@ export default function ContaAzulConnectionsPage() {
 
   return (
     <Stack gap="lg">
+      {data?.canManage&&<ContaAzulMcpPanel clients={data.clients}/>}
       <Group justify="space-between" align="flex-start">
         <Stack gap={3}>
           <Text size="xs" fw={700} c="blue" tt="uppercase" lts={0.8}>

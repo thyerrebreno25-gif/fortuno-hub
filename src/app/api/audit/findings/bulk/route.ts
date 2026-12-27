@@ -1,3 +1,4 @@
+import {auditAssigneeWhere} from "@/modules/audit/server/assignees";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getRolePermissions } from "@/modules/permissions/permissions";
@@ -27,8 +28,8 @@ export async function POST(request: Request) {
   try {
     await prisma.$transaction(async tx => {
       if (action === "ASSIGN") {
-        const destination = await tx.organizationMember.findFirst({ where: { organizationId: member.organizationId, userId: operatorId, active: true, role: "OPERATOR", isTeamLeader: false, ...(member.isTeamLeader && !administrator ? { teamLeaderId: member.id } : {}) }, select: { userId: true } });
-        if (!destination) throw new AuditConflict("O destino deve ser um operador ativo da equipe permitida.");
+        const destination = await tx.organizationMember.findFirst({ where: {...auditAssigneeWhere(member),userId:operatorId}, select: { userId: true } });
+        if (!destination) throw new AuditConflict("O destino deve ser um operador ou supervisor ativo da equipe permitida.");
       }
       const scoped = { id: { in: ids }, audit: { organizationId: member.organizationId, ...(action === "ASSIGN" && !administrator ? { OR: [{ supervisorId: member.userId }, { clientId: { in: clients } }] } : {}) }, ...(action === "COMPLETE" ? { operatorId: member.userId } : {}) };
       const initial = await tx.auditFinding.findMany({ where: scoped, select: { auditId: true } });

@@ -1,3 +1,4 @@
+import {auditAssigneeWhere} from "./assignees";
 import {randomUUID} from "node:crypto";
 import {prisma} from "@/lib/prisma";
 import {Prisma} from "@/generated/prisma/client";
@@ -20,6 +21,7 @@ export async function createAuditBatch(member:BatchMember,body:Record<string,unk
  if(!reviewer||!canSuperviseAudit(reviewer.role,reviewer.isTeamLeader))throw Object.assign(Error("Selecione um gestor da organização para revisar o lote."),{status:400});
  let clients=await auditBatchClients(member,team,ownerId);
  if(options.clientId)clients=clients.filter(c=>c.id===options.clientId);
+ if(options.mode==="WARM")clients=clients.filter(c=>c.contaAzulConnection?.active&&c.contaAzulConnection.status==="CONNECTED");
  if(testMode&&Array.isArray(body.testClientIds)){
   const ids=[...new Set(body.testClientIds.filter((id):id is string=>typeof id==="string"))];if(!ids.length||ids.length>5||ids.some(id=>!clients.some(c=>c.id===id)))throw Object.assign(Error("O teste aceita até cinco clientes da carteira escolhida."),{status:400});clients=clients.filter(c=>ids.includes(c.id));
  }
@@ -29,6 +31,7 @@ export async function createAuditBatch(member:BatchMember,body:Record<string,unk
  return prisma.$transaction(async tx=>{
   await guardAuditGeneration(tx,member.organizationId,generation);
   const [old]=await tx.$queryRaw<BatchRow[]>`SELECT * FROM "AuditBatch" WHERE "organizationId"=${member.organizationId} AND "createdById"=${member.userId} AND "requestKey"=${body.requestKey as string}`;if(old)return old;
+  if(options.mode==="WARM"&&options.clientId){const [active]=await tx.$queryRaw<BatchRow[]>`SELECT b.* FROM "AuditBatch" b JOIN "AuditBatchItem" i ON i."batchId"=b.id WHERE b."organizationId"=${member.organizationId} AND b.mode='WARM' AND b.status IN ('QUEUED','RUNNING') AND i."clientId"=${options.clientId} AND i.status IN ('QUEUED','READING') ORDER BY b."createdAt" LIMIT 1`;if(active)return active;}
   const id=randomUUID();const [batch]=await tx.$queryRaw<BatchRow[]>`INSERT INTO "AuditBatch" (id,"organizationId","createdById","reviewerId",team,"ownerId","periodStart","periodEnd","historyMonths","testMode","requestKey",mode) VALUES (${id},${member.organizationId},${member.userId},${reviewerId},${team},${ownerId},${start},${end},${months},${testMode},${body.requestKey as string},${options.mode||"PORTFOLIO"}) RETURNING *`;
   for(const client of clients){const connected=Boolean(client.contaAzulConnection?.active&&client.contaAzulConnection.status==="CONNECTED");await tx.$executeRaw`INSERT INTO "AuditBatchItem" (id,"batchId","clientId",status,"lastError",programming) VALUES (${randomUUID()},${id},${client.id},${connected?"QUEUED":"FAILED"},${connected?null:"Cliente sem conexão ativa com o Conta Azul. Conecte e tente novamente."},${JSON.stringify(options.programming||programmingByClient.get(client.id)||null)}::jsonb)`;}
   return batch;
@@ -41,7 +44,7 @@ export async function auditBatchDetail(member:BatchMember,id:string,itemId?:stri
  const items=await prisma.$queryRaw<Array<Omit<BatchItemRow,"reading">&{clientName:string;document:string|null;payableResponsibleId:string|null;receivableResponsibleId:string|null;generalResponsibleId:string|null;findings:number}>>`SELECT ${batchItemColumns},CASE WHEN i.id=${itemId||""} THEN i.reviews ELSE '[]'::jsonb END AS reviews,c.name AS "clientName",c.document,c."payableResponsibleId",c."receivableResponsibleId",c."generalResponsibleId",(SELECT COUNT(*)::int FROM "AuditFinding" f WHERE f."auditId"=i."auditId") AS findings FROM "AuditBatchItem" i JOIN "Client" c ON c.id=i."clientId" WHERE i."batchId"=${id} ORDER BY c.name`;
  const selected=itemId?items.find(i=>i.id===itemId):null;
  let audit=null;if(selected?.auditId)audit=await prisma.audit.findFirst({where:{id:selected.auditId,organizationId:member.organizationId},select:{id:true,status:true,summary:true,client:{select:{name:true}},findings:{orderBy:[{createdAt:"asc"},{id:"asc"}],skip:(page-1)*20,take:20,select:{id:true,title:true,description:true,flow:true,source:true,ruleCode:true,severity:true,status:true,evidence:true,operatorId:true,supervisorNote:true,dueAt:true}}}});
- const operators=await prisma.organizationMember.findMany({where:{organizationId:member.organizationId,role:"OPERATOR",isTeamLeader:false,...(!isAuditAdministrator(member.role)&&member.isTeamLeader?{teamLeaderId:member.id}:{})},select:{userId:true,user:{select:{name:true,email:true}}},orderBy:{user:{name:"asc"}}});
+ const operators=await prisma.organizationMember.findMany({where:auditAssigneeWhere(member),select:{userId:true,user:{select:{name:true,email:true}}},orderBy:{user:{name:"asc"}}});
  const findingIds=new Set(audit?.findings.map(f=>f.id)||[]);
  const [blocking]=await prisma.$queryRaw<Array<{mode:string;active:boolean}>>`SELECT mode,("leaseId" IS NOT NULL AND "leaseUntil">NOW()) AS active FROM "AuditBatch" WHERE "organizationId"=${member.organizationId} AND status='RUNNING' AND id<>${id} ORDER BY "updatedAt" LIMIT 1`;
  const queue=blocking?{state:blocking.active?"WAITING":"RECOVERY",message:blocking.active?"Outro processamento da organização está em andamento. Este lote será retomado automaticamente.":"Uma execução anterior foi interrompida. A retomada automática vai recuperar a fila, preservando o progresso."}:null;

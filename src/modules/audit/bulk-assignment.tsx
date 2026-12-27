@@ -28,7 +28,7 @@ export function AuditBulkAssignment({ findings, operators, onChanged }: { findin
     <Group justify="space-between"><Text size="xs" c="dimmed">Encerrados ficam preservados. Itens em conferência continuam em conferência após a transferência.</Text><Button size="xs" disabled={!ids.length} onClick={() => setOpened(true)}>Enviar / transferir {ids.length || ""} ajuste(s)</Button></Group>
   </Stack><Modal opened={opened} onClose={() => { if (!busy) setOpened(false); }} title="Encaminhar ajustes selecionados" centered><Stack>
     <Alert color="blue">{ids.length} ajuste(s) receberão o responsável, prazo e orientação abaixo. Confira a seleção antes de confirmar.</Alert>
-    <Select label="Operador responsável" searchable data={operators.map(o => ({ value: o.id, label: o.name }))} value={operatorId} onChange={setOperatorId} required />
+    <Select label="Responsável · operador ou supervisor" searchable data={operators.map(o => ({ value: o.id, label: o.name }))} value={operatorId} onChange={setOperatorId} required />
     <TextInput label="Prazo" type="date" required value={dueAt} onChange={e => setDueAt(e.currentTarget.value)} />
     <Textarea label="Orientação / motivo da transferência" required minRows={3} maxLength={10000} value={note} onChange={e => setNote(e.currentTarget.value)} />
     <Button loading={busy} disabled={!ids.length || !operatorId || !dueAt || !note.trim()} onClick={() => void send()}>Confirmar encaminhamento</Button>

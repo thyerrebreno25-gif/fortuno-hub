@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { decryptIntegrationSecret, encryptIntegrationSecret } from "./crypto";
 import {reserveContaAzulSlot,postponeContaAzul} from "./conta-azul-throttle";
+import {parseMcpResponse} from "@/modules/conta-azul/mcp-protocol";
 
 const API_URL = "https://api-v2.contaazul.com";
 const TOKEN_URL = `${API_URL}/oauth/token`;
@@ -262,6 +263,20 @@ export async function contaAzulRequest<T>(
     data: { lastSyncAt: new Date(), lastError: null, status: "CONNECTED" },
   });
   return body;
+}
+
+/** Official MCP, isolated to the selected client's existing OAuth connection. */
+export async function contaAzulMcpExchange(clientId:string,message:{jsonrpc:"2.0";id?:string|number;method:string;params?:unknown},session?:string|null,version?:string,retryAuth=true):Promise<{result:unknown;sessionId:string|null}>{
+ const connection=await getValidConnection(clientId),tenantKey=connection.externalTenantId||connection.id;
+ const signal=AbortSignal.timeout(25000);await reserveContaAzulSlot(tenantKey,signal);
+ const headers=new Headers({Authorization:`Bearer ${decryptIntegrationSecret(connection.encryptedAccessToken)}`,"Content-Type":"application/json",Accept:"application/json, text/event-stream"});
+ if(session)headers.set("Mcp-Session-Id",session);if(version)headers.set("MCP-Protocol-Version",version);
+ const response=await fetch(`${API_URL}/mcp`,{method:"POST",headers,body:JSON.stringify(message),signal,cache:"no-store"});
+ if(response.status===401&&retryAuth){await refreshContaAzulConnection(connection.id);return contaAzulMcpExchange(clientId,message,session,version,false);}
+ if(response.status===429)throw await postponeContaAzul(tenantKey,response.headers.get("retry-after"));
+ if(!response.ok)throw Error(response.status===403?"O Conta Azul não liberou este aplicativo para o MCP. Solicite a liberação do app de produção no Portal do Desenvolvedor.":`MCP indisponível (HTTP ${response.status}). Confira a conexão e a liberação do aplicativo.`);
+ const text=await response.text();if(text.length>4000000)throw Error("Resposta MCP acima do limite da consulta de conexão.");
+ return {result:parseMcpResponse(text,message.id),sessionId:response.headers.get("Mcp-Session-Id")||session||null};
 }
 
 export function decodeTokenProfile(accessToken: string) {

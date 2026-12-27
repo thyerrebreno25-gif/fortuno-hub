@@ -1,3 +1,4 @@
+import {attachDailyStatus} from "@/modules/audit/server/daily-collection";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
@@ -92,5 +93,5 @@ export async function GET(_request:Request,context:Context){
  if(!canSuperviseAudit(member.role,member.isTeamLeader))return NextResponse.json({error:"Sem permissão."},{status:403});
  const {id}=await context.params;const audit=await prisma.audit.findFirst({where:{id,organizationId:member.organizationId,...(!isAuditAdministrator(member.role)?{supervisorId:member.userId}:{})},include:{client:{select:{id:true,name:true,payableResponsibleId:true,receivableResponsibleId:true}},supervisor:{select:{name:true,email:true}},files:true,checklist:{orderBy:{position:"asc"}},findings:{orderBy:{createdAt:"asc"},include:{operator:{select:{name:true,email:true}},interactions:{orderBy:{createdAt:"asc"},include:{user:{select:{name:true,email:true}}}}}}}});
  if(!audit)return NextResponse.json({error:"Auditoria não encontrada."},{status:404});
- return NextResponse.json({audit},{headers:{"Cache-Control":"no-store"}});
+ return NextResponse.json({audit:(await attachDailyStatus(member.organizationId,[audit]))[0]},{headers:{"Cache-Control":"no-store"}});
 }

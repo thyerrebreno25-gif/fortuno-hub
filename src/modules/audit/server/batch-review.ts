@@ -1,7 +1,7 @@
+import {auditAssigneeWhere} from "./assignees";
 import {z} from "zod";
 import {randomUUID} from "node:crypto";
 import {prisma} from "@/lib/prisma";
-import {isAuditAdministrator} from "../auth";
 import {auditDate} from "../period";
 import {getAccessibleBatch} from "./batch-access";
 import {lockAuditOrganization} from "./epoch";
@@ -10,7 +10,7 @@ import {requireExactStatement} from "../statement-policy";
 import type {PilotReading} from "./pilot-reading";
 import {batchReviewBlocker,type BatchMember,type BatchItemRow,type BatchRow,type BatchDecision} from "../batch-model";
 const input=z.object({itemId:z.string(),revision:z.number().int().positive(),reviewed:z.boolean(),note:z.string().max(3000).default(""),decisions:z.array(z.object({findingId:z.string(),action:z.enum(["SEND","DISMISS","HOLD"]),operatorId:z.string().nullable(),note:z.string().max(3000),dueAt:z.string().nullable()})).max(100)});
-async function allowedOperators(member:BatchMember){return prisma.organizationMember.findMany({where:{organizationId:member.organizationId,role:"OPERATOR",isTeamLeader:false,...(!isAuditAdministrator(member.role)&&member.isTeamLeader?{teamLeaderId:member.id}:{})},select:{userId:true}});}
+async function allowedOperators(member:BatchMember){return prisma.organizationMember.findMany({where:auditAssigneeWhere(member),select:{userId:true}});}
 export async function saveAuditBatchReview(member:BatchMember,batchId:string,value:unknown){
  await getAccessibleBatch(member,batchId);const body=input.parse(value),operators=await allowedOperators(member),operatorIds=new Set(operators.map(o=>o.userId));
  return prisma.$transaction(async tx=>{

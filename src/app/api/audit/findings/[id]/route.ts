@@ -1,3 +1,4 @@
+import {auditAssigneeWhere} from "@/modules/audit/server/assignees";
 import {AuditConflict,lockAudit} from "@/modules/audit/server/workflow";
 import {retiredAutomaticFinding} from "@/modules/audit/statement-policy";
 import { NextResponse } from "next/server";
@@ -36,15 +37,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     const operatorId = String(body.operatorId || "");
     if (!operatorId || !note || !body.dueAt) return NextResponse.json({ error: "Selecione o operador, informe a orientação e defina o prazo." }, { status: 400 });
     const operator = await prisma.organizationMember.findFirst({
-      where: {
-        organizationId: member.organizationId,
-        userId: operatorId,
-        role: "OPERATOR",
-        isTeamLeader: false,
-        ...(member.isTeamLeader && !administrator
-          ? { teamLeaderId: member.id }
-          : {}),
-      },
+      where: {...auditAssigneeWhere(member),userId:operatorId},
       select: { userId: true },
     });
     if (!operator) return NextResponse.json({ error: "Selecione um operador vinculado à equipe deste líder." }, { status: 400 });

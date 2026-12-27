@@ -1,3 +1,4 @@
+import {auditAssigneeWhere} from "@/modules/audit/server/assignees";
 import {AuditConflict,lockAudit} from "@/modules/audit/server/workflow";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -123,16 +124,8 @@ export async function PATCH(
 
     const operator =
       await prisma.organizationMember.findFirst({
-        where: {
-          organizationId: member.organizationId,
-          userId: operatorId,
-          role: "OPERATOR",
-          isTeamLeader: false,
-          ...(member.isTeamLeader && !administrator
-            ? { teamLeaderId: member.id }
-            : {}),
-        },
-        select: {
+        where: {...auditAssigneeWhere(member),userId:operatorId},
+      select: {
           userId: true,
         },
       });

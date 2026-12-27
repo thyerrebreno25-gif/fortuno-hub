@@ -102,6 +102,7 @@ type AuditInteraction = {
 };
 
 type SavedFinding = AuditFindingDraft & {
+  currentStatus?:{status:string;checkedAt:string;settledAt:string|null};
   id: string;
   flow?: "PAYABLE" | "RECEIVABLE" | "GENERAL";
   status: string;
@@ -785,6 +786,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
                     <Accordion.Panel>
                       <Stack gap="sm">
                         <Text size="sm">{finding.description}</Text>
+                        {finding.currentStatus&&<Alert color={finding.currentStatus.status==="SETTLED"?"teal":"gray"} mt="xs" title="Situação posterior ao fechamento"><Text size="sm">Consulta de {finding.currentStatus.checkedAt.slice(0,10)}: {finding.currentStatus.status==="SETTLED"?`quitação informada${finding.currentStatus.settledAt?" em "+finding.currentStatus.settledAt:""}`:finding.currentStatus.status==="OPEN"?"continua em aberto":"não confirmada; conferir no CA"}. A situação histórica do período auditado foi preservada.</Text></Alert>}
                         <AuditFindingSuggestion finding={finding}/>
 
                         {finding.supervisorNote && (
@@ -1215,7 +1217,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
                               })
                             }
                           >
-                            Enviar para operador
+                            Enviar para responsável
                           </Button>
 
                           <Button
@@ -1487,8 +1489,8 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
             {checklistReview.status === "NON_COMPLIANT" && (
               <>
                 <Select
-                  label="Operador responsável"
-                  description="A não conformidade será criada na fila de correções deste operador."
+                  label="Responsável · operador ou supervisor"
+                  description="A não conformidade será criada na fila de correções deste responsável."
                   required
                   searchable
                   data={bootstrap.operators.map((operator) => ({
@@ -1529,7 +1531,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
                 <Alert color="blue">
                   Ao salvar como <b>Não conforme</b>, o sistema criará um
                   report com origem <b>Checklist do líder</b> e enviará
-                  a orientação diretamente para o operador selecionado.
+                  a orientação diretamente para o responsável selecionado.
                 </Alert>
               </>
             )}
@@ -1577,7 +1579,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
                 }}
               >
                 {checklistReview.status === "NON_COMPLIANT"
-                  ? "Salvar e enviar para operador"
+                  ? "Salvar e enviar para responsável"
                   : "Salvar revisão"}
               </Button>
             </Group>
@@ -1588,13 +1590,13 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
       <Modal
         opened={!!assignment}
         onClose={() => setAssignment(null)}
-        title="Enviar para operador"
+        title="Enviar para responsável"
         centered
       >
         {assignment && (
           <Stack>
             <Select
-              label="Operador responsável"
+              label="Responsável · operador ou supervisor"
               required
               searchable
               data={bootstrap.operators.map((operator) => ({
@@ -1668,7 +1670,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
         title={
           actionModal?.action === "DISMISS"
             ? "Descartar apontamento"
-            : "Devolver ao operador"
+            : "Devolver ao responsável"
         }
         centered
       >

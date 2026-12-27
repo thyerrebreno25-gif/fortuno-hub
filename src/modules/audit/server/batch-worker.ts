@@ -1,3 +1,4 @@
+import {dailyPreparedReading,prepareDailyCollection,saveDailyCollection} from "./daily-collection";
 import {ContaAzulRateLimitError} from "@/modules/purchase-invoices/server/conta-azul-throttle";
 import {closingPendingFrom,closingPendingFindings} from "../closing-pending";
 import {auditFindingSuggestion,ADJUSTMENT_SUGGESTION_LABEL} from "../finding-suggestions";
@@ -47,9 +48,18 @@ async function readItem(batch:BatchRow,item:BatchItemRow,deadline:number){
  const client=await prisma.client.findFirst({where:{id:item.clientId,organizationId:batch.organizationId,active:true},select:{id:true,name:true,contaAzulConnection:{select:{id:true,active:true,status:true,externalTenantName:true,externalTenantId:true}}}});
  if(!client?.contaAzulConnection?.active||client.contaAzulConnection.status!=="CONNECTED")throw Error("Cliente sem conexão ativa com o Conta Azul. Conecte e tente novamente.");
  const sourceIdentity=aiFingerprint({id:client.contaAzulConnection.id,tenant:client.contaAzulConnection.externalTenantId});
- const prepared=batch.mode!=="WARM"&&client.contaAzulConnection.externalTenantId?await getPreparedReading(batch.organizationId,client.id,batch.periodStart,batch.periodEnd,batch.historyMonths,sourceIdentity):null;
+ const prepared=batch.mode!=="WARM"&&client.contaAzulConnection.externalTenantId?(await getPreparedReading(batch.organizationId,client.id,batch.periodStart,batch.periodEnd,batch.historyMonths,sourceIdentity)||await dailyPreparedReading(batch.organizationId,client.id,batch.periodStart,batch.periodEnd,sourceIdentity,deadline)):null;
  const reading:PilotReading=prepared&&isExactStatement(prepared)?prepared:await readDirectAuditStatement(client.id,batch.periodStart,batch.periodEnd,{deadline:Math.min(deadline-30000,Date.now()+210000),onProgress});
  requireExactStatement(reading);
+ if(batch.mode==="WARM"){
+  const stored={...reading,sourceIdentity};
+  const snapshot=await prepareDailyCollection(batch.organizationId,stored,Math.min(deadline-5000,Date.now()+60000));
+  await leasedTransaction(batch,async tx=>{
+   if(!batch.requestKey?.startsWith("daily-ca-"))await savePreparedReading(tx,batch.organizationId,stored,batch.historyMonths);await saveDailyCollection(tx,batch.organizationId,snapshot);
+   const progress={stage:"COMPLETE",percent:100,detail:"Dados armazenados · sem análise de IA"};
+   await tx.$executeRaw`UPDATE "AuditBatchItem" SET reading=${JSON.stringify(stored)}::jsonb,progress=${JSON.stringify(progress)}::jsonb,"recordCount"=${reading.rows.length},status='READY_REVIEW',"lastError"=NULL,"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;
+  });return;
+ }
  const source=(reading.analysisContext as Record<string,unknown>|undefined)?.source==="CONTA_AZUL_MOVEMENTS"?"CONTA_AZUL_MOVEMENTS":reading.documentEntries?"PDF_REPORTS":"CONTA_AZUL_API";
  let balances:AuditAccountBalance[]=[],balanceUnavailable=false;
  await onProgress({stage:"BALANCES",percent:65,detail:"Conferindo saldos no fechamento selecionado"});
@@ -67,10 +77,6 @@ async function readItem(batch:BatchRow,item:BatchItemRow,deadline:number){
  const stored:PilotReading={...reading,sourceIdentity,analysisContext:{...reading.analysisContext as object,director:{version:director.version,coverage:director.coverage,context:director.context},directorCandidates:director.findings,metrics:financial.metrics,accountBalances:balances,balanceUnavailable,criteriaVersion:2,criteria:"Extrato de Movimentações: A IDENTIFICAR, comparação do mesmo pagamento com o mês anterior, competência sustentada e linhas realmente duplicadas no período."}};
  await leasedTransaction(batch,async tx=>{
   await savePreparedReading(tx,batch.organizationId,stored,batch.historyMonths);
-  if(batch.mode==="WARM"){
-   await tx.$executeRaw`UPDATE "AuditBatchItem" SET reading=${JSON.stringify(stored)}::jsonb,"recordCount"=${reading.rows.length},status='READY_REVIEW',"lastError"=NULL,"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;
-   return;
-  }
   const currentItem=await tx.$queryRaw<Array<{auditId:string|null;phase:string}>>`SELECT "auditId",phase FROM "AuditBatchItem" WHERE id=${item.id} AND "batchId"=${batch.id} FOR UPDATE`;if(!currentItem[0]||currentItem[0].phase!=="READ")throw new BatchLeaseLost("Etapa já processada.");
   const auditId=currentItem[0].auditId||randomUUID();
   if(!currentItem[0].auditId)await tx.audit.create({data:{id:auditId,organizationId:batch.organizationId,clientId:client.id,supervisorId:batch.reviewerId,status:"DRAFT",referenceLabel:`${batch.periodStart} → ${batch.periodEnd} · ${batch.mode==="SINGLE"?"Conta Azul + IA":"Lote"}`,periodStart:new Date(batch.periodStart+"T12:00:00Z"),periodEnd:new Date(batch.periodEnd+"T12:00:00Z"),healthScore:financial.healthScore,totalChecks:financial.totalChecks,passedChecks:financial.passedChecks,summary:{closingPending,statementControl:(reading.analysisContext as Record<string,unknown>|undefined)?.statementControl,criteriaVersion:2,source,...(item.programming?{programming:item.programming}:{}),batch:{id:batch.id,itemId:item.id,testMode:batch.testMode,aiComplete:false},tenant:client.contaAzulConnection!.externalTenantName,period:{start:reading.start,end:reading.end,basis:reading.basis},history:{...reading.history,months:reading.history.months??batch.historyMonths},sourceReading:{readAt:reading.readAt,verified:reading.verified,rows:reading.rows.length,totals:reading.totals,settlementCoverage:reading.settlementCoverage},metrics:{...financial.metrics,transitoryAccounts:balances.filter(a=>isTransitoryAccount(a.name,a.type)).length,nonzeroBalances:balances.filter(a=>isTransitoryAccount(a.name,a.type)&&a.balanceCents!==null&&a.balanceCents!==0).length,unavailableBalances:balances.filter(a=>a.balanceCents===null).length},accountBalances:balances,balanceUnavailable,directorAudit:{version:director.version,coverage:director.coverage,context:director.context},basePrepared:Boolean(prepared),limitations:reading.limitations} as unknown as Prisma.InputJsonValue,findings:{create:findings.map(f=>({source:"AUTOMATIC",flow:f.flow||"GENERAL",ruleCode:f.ruleCode,title:f.title,description:f.description,severity:f.severity,subject:f.subject,category:f.category,competence:f.competence,amount:f.amount,evidence:f.evidence as unknown as Prisma.InputJsonValue}))},checklist:{create:CONTA_AZUL_AUDIT_CHECKLIST.map((c,index)=>({...c,position:index+1,mandatory:true}))}}});
@@ -127,7 +133,7 @@ export async function runAuditBatchWorker(options:{batchId?:string;organizationI
    if(item&&deferredIds.includes(item.id))break;
    if(!item)break;if(item.phase==="AI"&&until-Date.now()<100000)break;
    await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${item.phase==="READ"?"READING":"ANALYZING"},"lastError"=NULL,"nextAttemptAt"=NULL,attempts=attempts+1,"updatedAt"=NOW() WHERE id=${item.id}`;});
-   try{if(item.phase==="READ")await readItem(batch,item,Math.min(until-5000,Date.now()+210000));else await analyzeItem(batch,item,executionUserId);processed++;}
+   try{if(batch.mode==="WARM"&&item.phase!=="READ")throw Error("A coleta sem IA recebeu uma etapa inválida. Reagende somente a leitura.");if(item.phase==="READ")await readItem(batch,item,Math.min(until-5000,Date.now()+210000));else await analyzeItem(batch,item,executionUserId);processed++;}
    catch(error){if(error instanceof BatchLeaseLost)throw error;
     if(item.phase==="READ"&&error instanceof ContaAzulRateLimitError){await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status='QUEUED',"nextAttemptAt"=${error.retryAt},"lastError"=${error.message},"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;});deferredIds.push(item.id);continue;}
     const message=error instanceof Error?error.message:"Não foi possível concluir este cliente.",budget=item.phase==="AI"&&budgetFailure(message),retryAt=budget?(/tokens|cota|margem/i.test(message)?complimentaryDayRange().end:aiDayRange(aiDay()).end):null;await leasedTransaction(batch,async tx=>{await tx.$executeRaw`UPDATE "AuditBatchItem" SET status=${budget?"BUDGET_WAIT":"FAILED"},"nextAttemptAt"=${retryAt},"lastError"=${message.slice(0,900)},"updatedAt"=NOW(),revision=revision+1 WHERE id=${item.id} AND "batchId"=${batch.id}`;});if(budget)break;}

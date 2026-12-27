@@ -6,7 +6,7 @@ export async function getAuditMember() {
   const { data: { user }, error } = await supabase.auth.getUser();
   if (error || !user) return null;
   return prisma.organizationMember.findFirst({
-    where: { userId: user.id },
+    where: { userId: user.id, active: true },
     orderBy: { createdAt: "asc" },
     select: {
       id: true,

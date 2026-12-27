@@ -1,3 +1,4 @@
+import {attachDailyStatus} from "@/modules/audit/server/daily-collection";
 import {essentialFinancialResult} from "@/modules/audit/essential-review";
 import {statementControl} from "@/modules/audit/statement-policy";
 import {auditFindingSuggestion,ADJUSTMENT_SUGGESTION_LABEL} from "@/modules/audit/finding-suggestions";
@@ -59,13 +60,15 @@ function optionalEvidence(value: unknown): Prisma.InputJsonValue | undefined {
   return value as Prisma.InputJsonValue;
 }
 
-export async function GET() {
+export async function GET(request:Request) {
   const member = await getAuditMember();
   if (!member) return NextResponse.json({ error: "Sessão inválida." }, { status: 401 });
 
   const supervisor = canSuperviseAudit(member.role, member.isTeamLeader);
   const administrator = isAuditAdministrator(member.role);
-  const where = administrator
+  const assignedOnly=new URL(request.url).searchParams.get("assigned")==="me";
+  const myFindings:Prisma.AuditFindingWhereInput={operatorId:member.userId,status:{in:["SENT","IN_PROGRESS","RETURNED"]}};
+  const where = assignedOnly ? {organizationId:member.organizationId,findings:{some:myFindings}} : administrator
     ? { organizationId: member.organizationId }
     : supervisor
       ? { organizationId: member.organizationId, supervisorId: member.userId }
@@ -77,7 +80,7 @@ export async function GET() {
   const audits = await prisma.audit.findMany({
     where,
     orderBy: { createdAt: "desc" },
-    take: supervisor ? 40 : undefined,
+    take: supervisor && !assignedOnly ? 40 : undefined,
     include: {
       client: {
         select: {
@@ -89,7 +92,7 @@ export async function GET() {
       },
       supervisor: { select: { id: true, name: true, email: true } },
       findings: {
-        where: supervisor ? undefined : { operatorId: member.userId },
+        where: assignedOnly ? myFindings : supervisor ? undefined : { operatorId: member.userId },
         orderBy: [{ severity: "asc" }, { createdAt: "asc" }],
         include: { operator: { select: { id: true, name: true, email: true } }, interactions: { orderBy: { createdAt: "asc" }, include: { user: { select: { name: true, email: true } } } } },
       },
@@ -98,7 +101,7 @@ export async function GET() {
     },
   });
   return NextResponse.json({
-    audits,
+    audits:await attachDailyStatus(member.organizationId,audits),
     role: member.role,
     userId: member.userId,
     canSupervise: supervisor,
