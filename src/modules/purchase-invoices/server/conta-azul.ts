@@ -140,7 +140,7 @@ async function parseTokenResponse(response: Response): Promise<TokenResponse> {
     error_description?: string;
   };
   if (!response.ok || !body.access_token || !body.refresh_token || !body.expires_in) {
-    throw new Error(body.error_description || body.error || "Falha na autenticação com a Conta Azul.");
+    throw Object.assign(new Error(body.error_description || body.error || "Falha na autenticação com a Conta Azul."),{status:response.status,retryAfter:response.headers.get("retry-after")});
   }
   return body as TokenResponse;
 }
@@ -168,51 +168,34 @@ export async function exchangeContaAzulCode({
   return parseTokenResponse(response);
 }
 
-async function refreshContaAzulConnection(connectionId: string) {
-  const connection = await prisma.contaAzulConnection.findUnique({ where: { id: connectionId } });
-  if (!connection || !connection.active) throw new Error("Conta Azul não está conectada para este cliente.");
-
-  const response = await fetch(TOKEN_URL, {
-    method: "POST",
-    headers: {
-      Authorization: basicAuthorization(),
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: new URLSearchParams({
-      refresh_token: decryptIntegrationSecret(connection.encryptedRefreshToken),
-      grant_type: "refresh_token",
-    }),
-    cache: "no-store",
-  });
-
-  try {
-    const tokens = await parseTokenResponse(response);
-    return prisma.contaAzulConnection.update({
-      where: { id: connection.id },
-      data: {
-        encryptedAccessToken: encryptIntegrationSecret(tokens.access_token),
-        encryptedRefreshToken: encryptIntegrationSecret(tokens.refresh_token),
-        tokenExpiresAt: new Date(Date.now() + tokens.expires_in * 1000),
-        scopes: tokens.scope?.split(" ").filter(Boolean) || connection.scopes,
-        status: "CONNECTED",
-        active: true,
-        lastError: null,
-      },
-    });
-  } catch (error) {
-    await prisma.contaAzulConnection.update({
-      where: { id: connection.id },
-      data: { status: "ERROR", lastError: error instanceof Error ? error.message : "Falha ao renovar token." },
-    });
-    throw error;
-  }
+async function refreshContaAzulConnection(connectionId: string, expectedAccessToken?:string) {
+ let tenantKey=connectionId;
+ try {
+  return await prisma.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT id FROM "ContaAzulConnection" WHERE id=${connectionId} FOR UPDATE`;
+   const connection=await tx.contaAzulConnection.findUnique({where:{id:connectionId}});
+   if(!connection?.active)throw Error("Conta Azul não está conectada para este cliente.");
+   tenantKey=connection.externalTenantId||connection.id;
+   // Another instance may already have consumed the one-use refresh token.
+   if(expectedAccessToken&&connection.encryptedAccessToken!==expectedAccessToken&&connection.tokenExpiresAt.getTime()>Date.now()+60000)return connection;
+   const response=await fetch(TOKEN_URL,{method:"POST",headers:{Authorization:basicAuthorization(),"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({refresh_token:decryptIntegrationSecret(connection.encryptedRefreshToken),grant_type:"refresh_token"}),signal:AbortSignal.timeout(20000),cache:"no-store"});
+   const tokens=await parseTokenResponse(response);
+   return tx.contaAzulConnection.update({where:{id:connection.id},data:{encryptedAccessToken:encryptIntegrationSecret(tokens.access_token),encryptedRefreshToken:encryptIntegrationSecret(tokens.refresh_token),tokenExpiresAt:new Date(Date.now()+tokens.expires_in*1000),scopes:tokens.scope?.split(" ").filter(Boolean)||connection.scopes,status:"CONNECTED",active:true,lastError:null}});
+  },{timeout:30000,maxWait:15000});
+ }catch(error){
+  const status=error&&typeof error==="object"&&"status" in error?Number(error.status):0;
+  if(status===429)throw await postponeContaAzul(tenantKey,error&&typeof error==="object"&&"retryAfter" in error&&typeof error.retryAfter==="string"?error.retryAfter:null);
+  // Temporary transport failures do not revoke a grant. Never overwrite a newer grant.
+  if([400,401,403].includes(status))await prisma.contaAzulConnection.updateMany({where:{id:connectionId,...(expectedAccessToken?{encryptedAccessToken:expectedAccessToken}:{}),active:true},data:{status:"ERROR",lastError:error instanceof Error?error.message:"Falha ao renovar token."}});
+  throw error;
+ }
 }
 
 async function getValidConnection(clientId: string) {
   let connection = await prisma.contaAzulConnection.findUnique({ where: { clientId } });
   if (!connection || !connection.active) throw new Error("Conecte este cliente à Conta Azul antes de continuar.");
   if (connection.tokenExpiresAt.getTime() <= Date.now() + 60_000) {
-    connection = await refreshContaAzulConnection(connection.id);
+    connection = await refreshContaAzulConnection(connection.id,connection.encryptedAccessToken);
   }
   return connection;
 }
@@ -233,7 +216,7 @@ export async function contaAzulRequest<T>(
 
   const response = await fetch(`${API_URL}${path}`, { ...init, headers, cache: "no-store" });
   if (response.status === 401 && retryAuth) {
-    await refreshContaAzulConnection(connection.id);
+    await refreshContaAzulConnection(connection.id,connection.encryptedAccessToken);
     return contaAzulRequest<T>(clientId, path, init, false, transientAttempt);
   }
 
@@ -272,7 +255,7 @@ export async function contaAzulMcpExchange(clientId:string,message:{jsonrpc:"2.0
  const headers=new Headers({Authorization:`Bearer ${decryptIntegrationSecret(connection.encryptedAccessToken)}`,"Content-Type":"application/json",Accept:"application/json, text/event-stream"});
  if(session)headers.set("Mcp-Session-Id",session);if(version)headers.set("MCP-Protocol-Version",version);
  const response=await fetch(`${API_URL}/mcp`,{method:"POST",headers,body:JSON.stringify(message),signal,cache:"no-store"});
- if(response.status===401&&retryAuth){await refreshContaAzulConnection(connection.id);return contaAzulMcpExchange(clientId,message,session,version,false);}
+ if(response.status===401&&retryAuth){await refreshContaAzulConnection(connection.id,connection.encryptedAccessToken);return contaAzulMcpExchange(clientId,message,session,version,false);}
  if(response.status===429)throw await postponeContaAzul(tenantKey,response.headers.get("retry-after"));
  if(!response.ok)throw Error(response.status===403?"O Conta Azul não liberou este aplicativo para o MCP. Solicite a liberação do app de produção no Portal do Desenvolvedor.":`MCP indisponível (HTTP ${response.status}). Confira a conexão e a liberação do aplicativo.`);
  const text=await response.text();if(text.length>4000000)throw Error("Resposta MCP acima do limite da consulta de conexão.");

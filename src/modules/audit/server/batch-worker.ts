@@ -1,3 +1,4 @@
+import {contaAzulAuthorizationIdentity} from "@/modules/conta-azul/authorization-identity";
 import {dailyPreparedReading,prepareDailyCollection,saveDailyCollection} from "./daily-collection";
 import {ContaAzulRateLimitError} from "@/modules/purchase-invoices/server/conta-azul-throttle";
 import {closingPendingFrom,closingPendingFindings} from "../closing-pending";
@@ -45,12 +46,14 @@ async function readItem(batch:BatchRow,item:BatchItemRow,deadline:number){
   lastProgressAt=Date.now();lastStage=progress.stage;lastPercent=progress.percent;
  };
  await onProgress({stage:"CONNECTING",percent:0,detail:"Validando conexão com o Conta Azul"});
- const client=await prisma.client.findFirst({where:{id:item.clientId,organizationId:batch.organizationId,active:true},select:{id:true,name:true,contaAzulConnection:{select:{id:true,active:true,status:true,externalTenantName:true,externalTenantId:true}}}});
+ const client=await prisma.client.findFirst({where:{id:item.clientId,organizationId:batch.organizationId,active:true},select:{id:true,name:true,contaAzulConnection:{select:{id:true,active:true,status:true,metadata:true,externalTenantName:true,externalTenantId:true}}}});
  if(!client?.contaAzulConnection?.active||client.contaAzulConnection.status!=="CONNECTED")throw Error("Cliente sem conexão ativa com o Conta Azul. Conecte e tente novamente.");
- const sourceIdentity=aiFingerprint({id:client.contaAzulConnection.id,tenant:client.contaAzulConnection.externalTenantId});
- const prepared=batch.mode!=="WARM"&&client.contaAzulConnection.externalTenantId?(await getPreparedReading(batch.organizationId,client.id,batch.periodStart,batch.periodEnd,batch.historyMonths,sourceIdentity)||await dailyPreparedReading(batch.organizationId,client.id,batch.periodStart,batch.periodEnd,sourceIdentity,deadline)):null;
+ const sourceIdentity=contaAzulAuthorizationIdentity(client.contaAzulConnection);
+ const prepared=batch.mode!=="WARM"?(await getPreparedReading(batch.organizationId,client.id,batch.periodStart,batch.periodEnd,batch.historyMonths,sourceIdentity)||await dailyPreparedReading(batch.organizationId,client.id,batch.periodStart,batch.periodEnd,sourceIdentity,deadline)):null;
  const reading:PilotReading=prepared&&isExactStatement(prepared)?prepared:await readDirectAuditStatement(client.id,batch.periodStart,batch.periodEnd,{deadline:Math.min(deadline-30000,Date.now()+210000),onProgress});
  requireExactStatement(reading);
+ const latestAuthorization=await prisma.contaAzulConnection.findUnique({where:{clientId:client.id},select:{id:true,externalTenantId:true,metadata:true,active:true,status:true}});
+ if(!latestAuthorization?.active||latestAuthorization.status!=="CONNECTED"||contaAzulAuthorizationIdentity(latestAuthorization)!==sourceIdentity)throw Error("A autorização do Conta Azul mudou durante a coleta. Sincronize novamente.");
  if(batch.mode==="WARM"){
   const stored={...reading,sourceIdentity};
   const snapshot=await prepareDailyCollection(batch.organizationId,stored,Math.min(deadline-5000,Date.now()+60000));

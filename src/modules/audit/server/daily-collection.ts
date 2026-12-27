@@ -1,3 +1,4 @@
+import {contaAzulAuthorizationIdentity} from "@/modules/conta-azul/authorization-identity";
 import {prisma} from "@/lib/prisma";
 import type {Prisma} from "@/generated/prisma/client";
 import type {PilotReading} from "./pilot-reading";
@@ -12,7 +13,7 @@ export const DAILY_COLLECTION_KIND="CA_DAILY_COLLECTION";
 export const dailyCollectionKey=(clientId:string)=>aiFingerprint({clientId,kind:DAILY_COLLECTION_KIND});
 export type DailyTitle={id:string;flow:string;description:string;dueDate:string;status:"OPEN"|"SETTLED"|"UNCONFIRMED";outstandingCents:number|null;checkedAt:string;settledAt:string|null;changedAt:string};
 export type DailyCollection={clientId:string;start:string;end:string;readAt:string;sourceIdentity:string;verified:boolean;changesWindowDays:5;titles:DailyTitle[];reading:PilotReading};
-export function dailySourceIdentity(connection:{id:string;externalTenantId:string|null;active:boolean;status:string}|null|undefined){return connection?.active&&connection.status==="CONNECTED"&&connection.externalTenantId?aiFingerprint({id:connection.id,tenant:connection.externalTenantId}):null;}
+export function dailySourceIdentity(connection:{id:string;externalTenantId:string|null;metadata?:unknown;active:boolean;status:string}|null|undefined){return connection?.active&&connection.status==="CONNECTED"?contaAzulAuthorizationIdentity(connection):null;}
 const record=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 export async function getDailyCollection(organizationId:string,clientId:string){
  const [row]=await prisma.$queryRaw<Array<{result:DailyCollection}>>`SELECT result FROM "HubAIArtifact" WHERE "organizationId"=${organizationId} AND kind=${DAILY_COLLECTION_KIND} AND fingerprint=${dailyCollectionKey(clientId)} AND status='READY' AND "expiresAt">NOW()`;
@@ -68,7 +69,7 @@ export async function dailyPreparedReading(organizationId:string,clientId:string
 
 export async function attachDailyStatus<T extends {client:{id:string};findings:Array<{evidence?:unknown;flow?:string}>}>(organizationId:string,audits:T[]){
  const clientIds=[...new Set(audits.map(a=>a.client.id))];if(!clientIds.length)return audits;
- const connections=await prisma.contaAzulConnection.findMany({where:{clientId:{in:clientIds},organizationId},select:{clientId:true,id:true,externalTenantId:true,active:true,status:true}});
+ const connections=await prisma.contaAzulConnection.findMany({where:{clientId:{in:clientIds},organizationId},select:{clientId:true,id:true,externalTenantId:true,metadata:true,active:true,status:true}});
  const identities=new Map(connections.map(c=>[c.clientId,dailySourceIdentity(c)]));
  const rows=await prisma.$queryRaw<Array<{clientId:string;identity:string;titles:DailyTitle[]}>>`SELECT result->>'clientId' AS "clientId",result->>'sourceIdentity' AS identity,result->'titles' AS titles FROM "HubAIArtifact" WHERE "organizationId"=${organizationId} AND kind=${DAILY_COLLECTION_KIND} AND status='READY' AND "expiresAt">NOW() AND result->>'clientId'=ANY(${clientIds}::text[])`;
  const byClient=new Map(rows.filter(r=>!!identities.get(r.clientId)&&identities.get(r.clientId)===r.identity).map(r=>[r.clientId,new Map((r.titles||[]).map(t=>[t.flow+":"+t.id,t]))]));

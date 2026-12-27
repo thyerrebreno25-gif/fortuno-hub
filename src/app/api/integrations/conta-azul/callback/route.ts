@@ -1,3 +1,4 @@
+import {randomUUID} from "node:crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { findAuthorizedClient, getPurchaseInvoiceMember, getPurchaseInvoicePermission } from "@/modules/purchase-invoices/server/auth";
@@ -110,6 +111,8 @@ export async function GET(request: Request) {
   try {
     const tokens = await exchangeContaAzulCode({ code, redirectUri: getContaAzulRedirectUri(request) });
     const profile = decodeTokenProfile(tokens.access_token);
+    const old=await prisma.contaAzulConnection.findUnique({where:{clientId:client.id},select:{metadata:true}});
+    const metadata={...(old?.metadata&&typeof old.metadata==="object"&&!Array.isArray(old.metadata)?old.metadata:{}),authorizationRevision:randomUUID()};
     await prisma.contaAzulConnection.upsert({
       where: { clientId: client.id },
       create: {
@@ -121,6 +124,7 @@ export async function GET(request: Request) {
         scopes: tokens.scope?.split(" ").filter(Boolean) || [],
         externalTenantId: profile.externalTenantId,
         externalTenantName: profile.externalTenantName,
+        metadata,
         connectedByUserId: member.userId,
         status: "CONNECTED",
         active: true,
@@ -132,6 +136,7 @@ export async function GET(request: Request) {
         scopes: tokens.scope?.split(" ").filter(Boolean) || [],
         externalTenantId: profile.externalTenantId,
         externalTenantName: profile.externalTenantName,
+        metadata,
         connectedByUserId: member.userId,
         status: "CONNECTED",
         active: true,
