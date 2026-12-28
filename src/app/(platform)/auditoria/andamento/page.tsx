@@ -156,10 +156,11 @@ export default function AuditoriasEmAndamentoPage() {
     const q = search.trim().toLowerCase();
     return audits.filter((audit) => {
       const unresolved = audit.findings.filter((f) => !CLOSED.has(f.status));
-      if (status === "OPEN" && unresolved.length === 0) return false;
+      if (status === "OPEN" && audit.status === "COMPLETED") return false;
+      if (status === "IN_REVIEW" && audit.status !== "IN_REVIEW") return false;
       if (status === "OVERDUE" && !unresolved.some(overdue)) return false;
       if (status === "VALIDATION" && !unresolved.some((f) => f.status === "PENDING_VALIDATION")) return false;
-      if (status === "COMPLETED" && unresolved.length > 0) return false;
+      if (status === "COMPLETED" && audit.status !== "COMPLETED") return false;
       if (clientId && audit.client.id !== clientId) return false;
       if (operatorId && !audit.findings.some((f) => f.operatorId === operatorId)) return false;
       if (q && !`${audit.client.name} ${audit.referenceLabel || ""} ${audit.supervisor?.name || ""}`.toLowerCase().includes(q)) return false;
@@ -174,11 +175,12 @@ export default function AuditoriasEmAndamentoPage() {
   const summary = useMemo(() => {
     const findings = audits.flatMap((a) => a.findings);
     return {
-      audits: audits.filter((a) => a.findings.some((f) => !CLOSED.has(f.status))).length,
+      audits: audits.filter((a) => a.status !== "COMPLETED").length,
+      review: audits.filter((a) => a.status === "IN_REVIEW").length,
       operator: findings.filter((f) => ["SENT", "IN_PROGRESS", "RETURNED"].includes(f.status)).length,
       validation: findings.filter((f) => f.status === "PENDING_VALIDATION").length,
       overdue: findings.filter(overdue).length,
-      completed: audits.filter((a) => a.findings.length > 0 && a.findings.every((f) => CLOSED.has(f.status))).length,
+      completed: audits.filter((a) => a.status === "COMPLETED").length,
     };
   }, [audits]);
 
@@ -198,8 +200,9 @@ export default function AuditoriasEmAndamentoPage() {
         </Group>
       </Group>
 
-      <SimpleGrid cols={{ base: 2, md: 5 }}>
+      <SimpleGrid cols={{ base: 2, md: 3, xl: 6 }}>
         <Metric label="Em aberto" value={summary.audits} />
+        <Metric label="Em revisão" value={summary.review} />
         <Metric label="Com operador" value={summary.operator} />
         <Metric label="Aguardando seu check" value={summary.validation} />
         <Metric label="Vencidos" value={summary.overdue} />
@@ -211,9 +214,11 @@ export default function AuditoriasEmAndamentoPage() {
           <TextInput label="Buscar" placeholder="Cliente ou competência" leftSection={<IconSearch size={15} />} value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
           <Select label="Cliente" placeholder="Todos" clearable searchable data={bootstrap?.clients.map((c) => ({ value: c.id, label: c.name })) || []} value={clientId} onChange={setClientId} />
           <Select label="Operador" placeholder="Todos" clearable searchable data={bootstrap?.operators.map((o) => ({ value: o.id, label: o.name })) || []} value={operatorId} onChange={setOperatorId} />
-          <Select label="Situação" data={[{ value: "OPEN", label: "Em aberto" }, { value: "OVERDUE", label: "Somente vencidas" }, { value: "VALIDATION", label: "Aguardando check do líder" }, { value: "ALL", label: "Todas" }, { value: "COMPLETED", label: "Concluídas" }]} value={status} onChange={setStatus} />
+          <Select label="Situação" data={[{ value: "OPEN", label: "Em aberto" }, { value: "IN_REVIEW", label: "Em revisão" }, { value: "OVERDUE", label: "Somente vencidas" }, { value: "VALIDATION", label: "Aguardando check do líder" }, { value: "ALL", label: "Todas" }, { value: "COMPLETED", label: "Concluídas" }]} value={status} onChange={setStatus} />
         </SimpleGrid>
       </Paper>
+
+      <Text size="xs" c="dimmed">Resolver os ajustes não encerra a auditoria. Ela só aparece como concluída após a finalização pelo gestor.</Text>
 
       {!loading && filtered.length === 0 ? <Alert color="blue">Nenhuma auditoria encontrada.</Alert> : (
         <Accordion variant="separated" multiple>
