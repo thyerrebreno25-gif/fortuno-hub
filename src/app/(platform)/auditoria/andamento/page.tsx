@@ -22,11 +22,12 @@ import {
 import { notifications } from "@mantine/notifications";
 import { IconRefresh, IconSearch, IconTrash } from "@tabler/icons-react";
 import { AuditBulkReview } from "@/modules/audit/bulk-review";
+import { AuditFollowupChecklist, type FollowupChecklistItem } from "@/modules/audit/followup-checklist";
 
 type Interaction = { id: string; action: string; note?: string | null; user?: { name?: string | null; email?: string | null } | null };
 type Finding = {
   id: string; title: string; description: string; severity: string; status: string;
-  category?: string | null; source?: string | null; flow?: string | null; operatorId?: string | null;
+  category?: string | null; ruleCode?: string | null; source?: string | null; flow?: string | null; operatorId?: string | null;
   operator?: { name?: string | null; email: string } | null; supervisorNote?: string | null;
   dueAt?: string | null; interactions?: Interaction[];
 };
@@ -34,8 +35,9 @@ type Audit = {
   id: string; status: string; healthScore?: number | null; referenceLabel?: string | null;
   periodStart?: string | null; periodEnd?: string | null; createdAt: string;
   client: { id: string; name: string };
-  supervisor?: { name?: string | null; email?: string | null } | null;
+  supervisor?: { id?: string; name?: string | null; email?: string | null } | null;
   findings: Finding[];
+  checklist?: FollowupChecklistItem[];
 };
 type Bootstrap = {
   currentUser: { id: string; role: string; name?: string | null; email: string; canSupervise: boolean };
@@ -254,7 +256,7 @@ export default function AuditoriasEmAndamentoPage() {
                         Auditoria criada em {formatDate(audit.createdAt)}
                       </Text>
 
-                      <Button component={Link} href={`/auditoria?audit=${encodeURIComponent(audit.id)}`} size="xs" variant="light">{audit.status==="COMPLETED"?"Ver relatório final":"Abrir checklist / finalizar"}</Button>
+                      <Button component={Link} href={`/auditoria?audit=${encodeURIComponent(audit.id)}`} size="xs" variant="light">{audit.status==="COMPLETED"?"Ver relatório final":"Abrir auditoria / finalizar"}</Button>
                       <Button
                         size="xs"
                         color="red"
@@ -270,6 +272,7 @@ export default function AuditoriasEmAndamentoPage() {
                         Excluir auditoria
                       </Button>
                     </Group>
+                    {audit.status === "IN_REVIEW" && bootstrap && (["MASTER", "ADMIN"].includes(bootstrap.currentUser.role) || audit.supervisor?.id === bootstrap.currentUser.id) && <AuditFollowupChecklist items={audit.checklist || []} findings={audit.findings} operators={bootstrap.operators} onChanged={load} />}
                     {overdueItems.length > 0 && <Section title="Vencidos — ação prioritária">{overdueItems.map((f) => <FindingCard key={f.id} finding={f} onValidate={f.status === "PENDING_VALIDATION" ? () => setModal({ finding: f, action: "VALIDATE", note: "" }) : undefined} onReturn={f.status === "PENDING_VALIDATION" ? () => setModal({ finding: f, action: "RETURN", note: "" }) : undefined} />)}</Section>}
                     {validation.length > 0 && <Section title="Aguardando check do líder">{validation.map((f) => <FindingCard key={f.id} finding={f} onValidate={() => setModal({ finding: f, action: "VALIDATE", note: "" })} onReturn={() => setModal({ finding: f, action: "RETURN", note: "" })} />)}</Section>}
                     {withOperator.length > 0 && <Section title="Pendente com operador">{withOperator.map((f) => <FindingCard key={f.id} finding={f} />)}</Section>}
