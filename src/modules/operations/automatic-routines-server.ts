@@ -1,6 +1,7 @@
 import "server-only";
 import type {Prisma} from "@/generated/prisma/client";
-import {automaticRoutine,automaticSchedule,paymentWindowSource,type AutomaticRoutine,type PaymentWindow} from "./automatic-routines";
+import {automaticRoutine,automaticSchedule,independentReceiptSchedule,paymentWindowSource,type AutomaticRoutine,type PaymentWindow} from "./automatic-routines";
+import type {RoutineEdit} from "./edit-model";
 import {reportRoutine} from "./report-routine";
 import {defaultReportOwner} from "./report-routine-server";
 import {reconciliationOwner} from "./routine-ownership";
@@ -27,8 +28,10 @@ export async function automaticDependencies(db:Database,organizationId:string,cl
  if(kind==="receiptPosting"&&!windows.length&&!allowEmptyWindows)throw new OperationTimerError("Configure primeiro os dias da agenda de pagamentos deste cliente.",409);
  return {owner,windows};
 }
-export async function automaticRoutineSchedule(db:Database,organizationId:string,clientId:string,name:string,anchor:string,dueTime="18:00",allowEmptyWindows=false,ownerOverride?:string|null){
+export async function automaticRoutineSchedule(db:Database,organizationId:string,clientId:string,name:string,anchor:string,dueTime="18:00",allowEmptyWindows=false,ownerOverride?:string|null,requested?:Pick<RoutineEdit,"recurrenceType"|"recurrenceData">){
  const kind=automaticRoutine(name);if(!kind)return null;
- const dependencies=await automaticDependencies(db,organizationId,clientId,kind,allowEmptyWindows,ownerOverride);
+ const independent=kind==="receiptPosting"&&requested?.recurrenceData.receiptCalendarMode==="INDEPENDENT";
+ const dependencies=await automaticDependencies(db,organizationId,clientId,kind,allowEmptyWindows||independent,ownerOverride);
+ if(independent)return {...independentReceiptSchedule(requested),defaultOwner:dependencies.owner};
  return {...automaticSchedule(kind,anchor,dependencies.windows,dueTime),defaultOwner:dependencies.owner};
 }

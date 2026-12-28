@@ -38,7 +38,7 @@ export async function editRoutine(member: Member, id: string, input: RoutineEdit
     if (!configuration||configuration.active===false||configuration.process.active===false) throw new OperationTimerError("Rotina não encontrada ou desativada.", 404);
     if (configuration.updatedAt.toISOString() !== input.expectedUpdatedAt) throw new OperationTimerError("A rotina mudou. Reabra a edição para conferir os dados atuais.", 409);
     if(await routineClientSuspended(tx,member.organizationId,configuration.clientId))throw new OperationTimerError("Reative as rotinas deste cliente antes de alterar a programação.",409);
-    const auto=await automaticRoutineSchedule(tx,member.organizationId,configuration.clientId,configuration.process.name,(configuration.recurrenceData as {startDate?:string})?.startDate||operationToday(),input.recurrenceData.dueTime,true,input.responsibleId);
+    const auto=await automaticRoutineSchedule(tx,member.organizationId,configuration.clientId,configuration.process.name,(configuration.recurrenceData as {startDate?:string})?.startDate||operationToday(),input.recurrenceData.dueTime,true,input.responsibleId,input);
     if(auto)input={...input,recurrenceType:auto.recurrenceType,recurrenceData:auto.recurrenceData};
     if(paymentWindowSource(configuration.process.name))changedWindowClient=configuration.clientId;
     const report=reportRoutine(configuration.process.name);

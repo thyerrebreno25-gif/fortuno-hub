@@ -124,3 +124,14 @@ it('fills an absent automatic owner only for future work during migration, witho
  expect(result.transferred).toBe(0);expect(m.assignments).not.toHaveBeenCalled();expect(m.bulkUpdate).not.toHaveBeenCalled();
  expect(m.update.mock.calls.map(([arg])=>arg.where.id)).toEqual(['future']);expect(m.update.mock.lastCall![0].data.responsibleId).toBe('receipts-default');
 });
+it('saves an independent receipt calendar without creating payment agendas or changing other owners',async()=>{
+ const configuration=await m.config();m.config.mockResolvedValue({...configuration,responsibleId:'receipts-owner',process:{...configuration.process,name:'Lançamento de Recebimento'},recurrenceData:{startDate:'2026-11-01'}});
+ m.others.mockImplementation(async args=>args.where.id?[]:[{clientId:'client',responsibleId:'receipts-owner',process:{name:'Conciliação de Recebimentos'}}]);
+ m.activities.mockResolvedValue([{...row('worked','2026-11-25'),timeEntries:[{id:'time'}]}]);
+ const result=await editRoutine(member,'routine',{...input,responsibleId:'receipts-owner',recurrenceType:'WEEKLY',recurrenceData:{...input.recurrenceData,startDate:'2026-11-01',receiptCalendarMode:'INDEPENDENT',weekdays:[1,3,5]}});
+ expect(result).toMatchObject({preserved:1,transferred:0});
+ expect(m.updateConfig).toHaveBeenCalledOnce();expect(m.updateConfig.mock.lastCall![0]).toMatchObject({where:{id:'routine'},data:{responsibleId:'receipts-owner',recurrenceType:'WEEKLY',recurrenceData:{receiptCalendarMode:'INDEPENDENT',weekdays:[1,3,5]}}});
+ expect(m.updateConfig.mock.lastCall![0].data.recurrenceData).not.toHaveProperty('standardPolicy');
+ expect(m.create.mock.calls[0][0].data).toMatchObject({clientProcessId:'routine',clientId:'client',responsibleId:'receipts-owner',scheduledDate:new Date('2026-11-23T00:00Z'),dueAt:new Date('2026-11-23T21:00Z')});
+ expect(m.assignments).not.toHaveBeenCalled();expect(m.update).not.toHaveBeenCalled();
+});

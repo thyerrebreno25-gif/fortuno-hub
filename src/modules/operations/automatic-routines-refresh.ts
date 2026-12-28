@@ -11,8 +11,9 @@ type Member=NonNullable<Awaited<ReturnType<typeof getOperationMember>>>;
 type Row={id:string;clientId:string;updatedAt:Date;responsibleId:string|null;team:string|null;priority:RoutineEdit["priority"];notifyClient:boolean;auditEnabled:boolean;recurrenceData:unknown;process:{name:string}};
 export async function refreshAutomaticRoutine(member:Member,row:Row){
  const kind=automaticRoutine(row.process.name);if(!kind)return false;
- const dependencies=await automaticDependencies(prisma,member.organizationId,row.clientId,kind,true,row.responsibleId);
  const data=(row.recurrenceData||{}) as Partial<RoutineEdit["recurrenceData"]>&{standardCalendarReady?:boolean};
+ if(kind==="receiptPosting"&&data.receiptCalendarMode==="INDEPENDENT")return false;
+ const dependencies=await automaticDependencies(prisma,member.organizationId,row.clientId,kind,true,row.responsibleId);
  const schedule=automaticSchedule(kind,data.startDate||operationToday(),dependencies.windows,data.dueTime||"18:00");
  if(data.standardCalendarReady&&data.standardPolicy===AUTOMATIC_POLICIES[kind]&&JSON.stringify(data.paymentWindows||[])===JSON.stringify(schedule.recurrenceData.paymentWindows||[]))return false;
  // Only future untouched tasks are normalized. Existing explicit owners stay independent.

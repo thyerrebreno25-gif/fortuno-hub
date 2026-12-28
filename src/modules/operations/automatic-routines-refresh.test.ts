@@ -27,3 +27,9 @@ it("scopes source-change followups to this client's receipt routines, retaining 
  expect(m.rows.mock.calls[0][0].where).toEqual({active:true,clientId:"client",client:{organizationId:"org"}});
  m.edit.mockRejectedValue(new Error("temporary"));expect(await refreshReceiptWindowsSafely(member,"client")).toContain("ficou pendente");
 });
+it("leaves explicitly independent receipt calendars alone when source agendas or the panel refresh",async()=>{
+ const independent={...row,recurrenceData:{startDate:"2026-12-01",receiptCalendarMode:"INDEPENDENT",weekdays:[1,3,5]}};
+ expect(await refreshAutomaticRoutine(member,independent)).toBe(false);
+ m.rows.mockResolvedValue([independent]);await refreshReceiptWindows(member,"client");
+ expect(m.dependencies).not.toHaveBeenCalled();expect(m.edit).not.toHaveBeenCalled();
+});
