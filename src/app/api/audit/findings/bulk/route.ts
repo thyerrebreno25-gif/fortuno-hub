@@ -16,11 +16,13 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const ids = Array.isArray(body?.findingIds) ? [...new Set(body.findingIds.filter((id: unknown): id is string => typeof id === "string" && id.length > 0))] as string[] : [];
   const action = body?.action;
+  const reviewing = action === "VALIDATE" || action === "RETURN";
   const note = typeof body?.note === "string" ? body.note.trim() : "";
-  if (!ids.length || ids.length > 500 || !["ASSIGN", "COMPLETE"].includes(action) || !note || note.length > 10000) return NextResponse.json({ error: "Selecione de 1 a 500 ajustes e informe uma observação de até 10.000 caracteres." }, { status: 400 });
+  if (!ids.length || ids.length > 500 || !["ASSIGN", "COMPLETE", "VALIDATE", "RETURN"].includes(action) || (action !== "VALIDATE" && !note) || note.length > 10000) return NextResponse.json({ error: "Selecione de 1 a 500 ajustes. A observação deve ter até 10.000 caracteres e é obrigatória para devolver, concluir ou encaminhar." }, { status: 400 });
   const administrator = isAuditAdministrator(member.role);
   const supervisor = canSuperviseAudit(member.role, member.isTeamLeader);
   if (action === "ASSIGN" && !supervisor) return NextResponse.json({ error: "Somente a gestão pode enviar ou transferir ajustes." }, { status: 403 });
+  if (reviewing && !supervisor) return NextResponse.json({ error: "Somente a gestão pode conferir os ajustes devolvidos." }, { status: 403 });
   const operatorId = typeof body.operatorId === "string" ? body.operatorId : "";
   const dueAt = typeof body.dueAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.dueAt) ? new Date(`${body.dueAt}T23:59:59-03:00`) : null;
   if (action === "ASSIGN" && (!operatorId || !dueAt || Number.isNaN(dueAt.getTime()))) return NextResponse.json({ error: "Selecione o operador e um prazo válido." }, { status: 400 });
@@ -31,22 +33,25 @@ export async function POST(request: Request) {
         const destination = await tx.organizationMember.findFirst({ where: {...auditAssigneeWhere(member),userId:operatorId}, select: { userId: true } });
         if (!destination) throw new AuditConflict("O destino deve ser um operador ou supervisor ativo da equipe permitida.");
       }
-      const scoped = { id: { in: ids }, audit: { organizationId: member.organizationId, ...(action === "ASSIGN" && !administrator ? { OR: [{ supervisorId: member.userId }, { clientId: { in: clients } }] } : {}) }, ...(action === "COMPLETE" && member.role !== "MASTER" ? { operatorId: member.userId } : {}) };
+      const scoped = { id: { in: ids }, audit: { organizationId: member.organizationId, ...(reviewing && !administrator ? { supervisorId: member.userId } : action === "ASSIGN" && !administrator ? { OR: [{ supervisorId: member.userId }, { clientId: { in: clients } }] } : {}) }, ...(action === "COMPLETE" && member.role !== "MASTER" ? { operatorId: member.userId } : {}) };
       const initial = await tx.auditFinding.findMany({ where: scoped, select: { auditId: true } });
       if (initial.length !== ids.length) throw new AuditConflict("Algum ajuste não está disponível para você. Atualize a tela.");
       const auditIds = [...new Set(initial.map(f => f.auditId))].sort();
       for (const id of auditIds) await lockAudit(tx, id, member.organizationId);
       const audits = await tx.audit.findMany({ where: { id: { in: auditIds } }, select: { summary: true } });
-      if (audits.some(a => (a.summary as { batch?: { testMode?: boolean } } | null)?.batch?.testMode)) throw new AuditConflict("Auditorias de teste não podem enviar ou transferir correções reais.");
+      if (audits.some(a => (a.summary as { batch?: { testMode?: boolean } } | null)?.batch?.testMode)) throw new AuditConflict("Auditorias de teste não podem alterar correções reais.");
       // Re-read after locking: an assignment or completion may have changed while waiting.
       const findings = await tx.auditFinding.findMany({ where: scoped });
       if (findings.length !== ids.length) throw new AuditConflict("A atribuição dos ajustes mudou. Atualize a tela.");
       for (const finding of findings) {
         if (retiredAutomaticFinding(finding) || ["VALIDATED", "DISMISSED"].includes(finding.status)) throw new AuditConflict("A seleção contém ajustes encerrados ou de critérios anteriores. Atualize a seleção.");
         if (action === "COMPLETE" && !["SENT", "IN_PROGRESS", "RETURNED"].includes(finding.status)) throw new AuditConflict("Algum ajuste já foi enviado para conferência. Atualize a seleção.");
+        if (reviewing && finding.status !== "PENDING_VALIDATION") throw new AuditConflict("Somente ajustes aguardando conferência podem ser validados ou devolvidos. Atualize a seleção.");
       }
       const now = new Date();
       if (action === "COMPLETE") await tx.auditFinding.updateMany({ where: { id: { in: ids } }, data: { status: "PENDING_VALIDATION", completedAt: now } });
+      else if (action === "VALIDATE") await tx.auditFinding.updateMany({ where: { id: { in: ids } }, data: { status: "VALIDATED", validatedAt: now } });
+      else if (action === "RETURN") await tx.auditFinding.updateMany({ where: { id: { in: ids } }, data: { status: "RETURNED", validatedAt: null } });
       else {
         await tx.auditFinding.updateMany({ where: { id: { in: ids }, status: "PENDING_VALIDATION" }, data: { operatorId, supervisorNote: note, dueAt, sentAt: now } });
         await tx.auditFinding.updateMany({ where: { id: { in: ids }, status: { not: "PENDING_VALIDATION" } }, data: { operatorId, supervisorNote: note, dueAt, sentAt: now, status: "SENT", completedAt: null, validatedAt: null } });

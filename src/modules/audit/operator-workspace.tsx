@@ -9,7 +9,7 @@ import {OPERATOR_ACTIONABLE,operatorSuggestion,shortAuditText} from "./operator-
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
 type Interaction={id:string;action:string;note?:string|null;user?:{name?:string|null;email?:string|null}|null};
 type Finding={id:string;title:string;description:string;severity:string;status:string;ruleCode?:string|null;source?:string|null;flow?:string|null;operatorId?:string|null;supervisorNote?:string|null;dueAt?:string|null;evidence?:unknown;interactions?:Interaction[];currentStatus?:{status:string;checkedAt:string;settledAt:string|null}};
-export type OperatorAudit={id:string;referenceLabel?:string|null;periodStart?:string|null;periodEnd?:string|null;client:{id:string;name:string};supervisor?:{name?:string|null;email?:string|null}|null;findings:Finding[]};
+export type OperatorAudit={id:string;canReview?:boolean;referenceLabel?:string|null;periodStart?:string|null;periodEnd?:string|null;client:{id:string;name:string};supervisor?:{name?:string|null;email?:string|null}|null;findings:Finding[]};
 const date=(value?:string|null)=>value?value.slice(0,10).split("-").reverse().join("/"):"—";
 const actionable=(f:Finding)=>OPERATOR_ACTIONABLE.includes(f.status)&&!retiredAutomaticFinding(f);
 async function fetchAudits(signal?:AbortSignal):Promise<OperatorAudit[]>{

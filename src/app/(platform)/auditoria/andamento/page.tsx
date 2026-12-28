@@ -21,6 +21,7 @@ import {
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { IconRefresh, IconSearch, IconTrash } from "@tabler/icons-react";
+import { AuditBulkReview } from "@/modules/audit/bulk-review";
 
 type Interaction = { id: string; action: string; note?: string | null; user?: { name?: string | null; email?: string | null } | null };
 type Finding = {
@@ -219,6 +220,7 @@ export default function AuditoriasEmAndamentoPage() {
       </Paper>
 
       <Text size="xs" c="dimmed">Resolver os ajustes não encerra a auditoria. Ela só aparece como concluída após a finalização pelo gestor.</Text>
+      {isManager && <AuditBulkReview findings={filtered.filter(a=>a.status!=="COMPLETED").flatMap(a=>a.findings.filter(f=>!operatorId||f.operatorId===operatorId).map(f=>({...f,title:`${a.client.name} · ${formatDate(a.periodStart)} a ${formatDate(a.periodEnd)} · ${f.title}`})))} onChanged={load} />}
 
       {!loading && filtered.length === 0 ? <Alert color="blue">Nenhuma auditoria encontrada.</Alert> : (
         <Accordion variant="separated" multiple>
