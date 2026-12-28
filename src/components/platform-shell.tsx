@@ -13,6 +13,7 @@ import styles from "@/app/dashboard.module.css";
 import { DashboardTopbar } from "@/components/dashboard/dashboard-topbar";
 import { DailyReleaseDialog } from "@/modules/releases/daily-release-dialog";
 import { EndOfDayReminder } from "@/modules/notifications/end-of-day";
+import { AuditCelebrationDialog } from "@/modules/notifications/audit-celebration-dialog";
 import { UsageTracker } from "@/modules/usage/tracker";
 import { SessionTimeout } from "@/components/session/session-timeout";
 import { FloatingAssistant } from "@/modules/assistant/floating";
@@ -386,6 +387,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
       <SessionTimeout />
       <DailyReleaseDialog enabled={permissionsLoaded && Boolean(viewerRole) && viewerRole !== "CLIENT"} />
       <EndOfDayReminder enabled={permissionsLoaded && Boolean(viewerRole) && viewerRole !== "CLIENT"} />
+      <AuditCelebrationDialog enabled={permissionsLoaded && Boolean(viewerRole) && viewerRole !== "CLIENT"} />
       <UsageTracker enabled={permissionsLoaded && Boolean(viewerRole) && viewerRole !== "CLIENT"} />
       {permissionsLoaded && permissions?.ASSISTANT?.canView === true && <FloatingAssistant />}
 
