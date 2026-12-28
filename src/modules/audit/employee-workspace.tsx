@@ -7,12 +7,13 @@ import { FortunoLoading } from "@/components/ui/fortuno-loading";
 type Operator = { id: string; name: string; pending: number; validation: number };
 export default function AuditEmployeeWorkspace({onChanged}:{onChanged?:()=>void}={}) {
   const viewport = useRef<HTMLDivElement>(null);
+  const [canCompleteOthers, setCanCompleteOthers] = useState(false);
   const [operators, setOperators] = useState<Operator[]>([]), [operatorId, setOperatorId] = useState<string | null>(null), [audits, setAudits] = useState<OperatorAudit[]>([]), [loading, setLoading] = useState(true), [error, setError] = useState(""), [refresh, setRefresh] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     void fetch("/api/audit/operators" + (operatorId ? "?operatorId=" + encodeURIComponent(operatorId) : ""), { signal: controller.signal, cache: "no-store" }).then(async response => {
       const body = await response.json(); if (!response.ok) throw Error(body.error || "Não foi possível abrir os colaboradores.");
-      if (!controller.signal.aborted) { setOperators(body.operators); setAudits(body.audits); if (!operatorId && body.operators[0]) { setOperatorId(body.operators[0].id); return; } setLoading(false); }
+      if (!controller.signal.aborted) { setOperators(body.operators); setAudits(body.audits); setCanCompleteOthers(body.canCompleteOthers === true); if (!operatorId && body.operators[0]) { setOperatorId(body.operators[0].id); return; } setLoading(false); }
     }).catch(cause => { if (!controller.signal.aborted) { setError(cause instanceof Error ? cause.message : "Falha na consulta."); setLoading(false); } });
     return () => controller.abort();
   }, [operatorId, refresh]);
@@ -23,7 +24,7 @@ export default function AuditEmployeeWorkspace({onChanged}:{onChanged?:()=>void}
     {error && <Alert color="red">{error}</Alert>}
     {loading ? <FortunoLoading withinPanel variant="panel" label="Carregando ajustes do colaborador" /> : !error && selected ? <>
       <AuditBulkAssignment key={selected.id + ":" + refresh} findings={audits.flatMap(a => a.findings.map(f=>({...f,title:`${a.client.name} · ${a.periodStart?.slice(0,10)||"Sem período"} a ${a.periodEnd?.slice(0,10)||"—"} · ${f.title}`})))} operators={operators} onChanged={()=>{reload();onChanged?.();}} />
-      <OperatorWorkspace key={selected.id + ":" + refresh} previewAudits={audits} operatorName={selected.name} />
+      <OperatorWorkspace key={selected.id + ":" + refresh} previewAudits={audits} operatorName={selected.name} canComplete={canCompleteOthers} onCompleted={()=>{reload();onChanged?.();}} />
     </> : <Alert>Nenhum responsável disponível na sua equipe.</Alert>}
   </Stack>;
 }

@@ -31,7 +31,7 @@ export async function POST(request: Request) {
         const destination = await tx.organizationMember.findFirst({ where: {...auditAssigneeWhere(member),userId:operatorId}, select: { userId: true } });
         if (!destination) throw new AuditConflict("O destino deve ser um operador ou supervisor ativo da equipe permitida.");
       }
-      const scoped = { id: { in: ids }, audit: { organizationId: member.organizationId, ...(action === "ASSIGN" && !administrator ? { OR: [{ supervisorId: member.userId }, { clientId: { in: clients } }] } : {}) }, ...(action === "COMPLETE" ? { operatorId: member.userId } : {}) };
+      const scoped = { id: { in: ids }, audit: { organizationId: member.organizationId, ...(action === "ASSIGN" && !administrator ? { OR: [{ supervisorId: member.userId }, { clientId: { in: clients } }] } : {}) }, ...(action === "COMPLETE" && member.role !== "MASTER" ? { operatorId: member.userId } : {}) };
       const initial = await tx.auditFinding.findMany({ where: scoped, select: { auditId: true } });
       if (initial.length !== ids.length) throw new AuditConflict("Algum ajuste não está disponível para você. Atualize a tela.");
       const auditIds = [...new Set(initial.map(f => f.auditId))].sort();
@@ -51,7 +51,7 @@ export async function POST(request: Request) {
         await tx.auditFinding.updateMany({ where: { id: { in: ids }, status: "PENDING_VALIDATION" }, data: { operatorId, supervisorNote: note, dueAt, sentAt: now } });
         await tx.auditFinding.updateMany({ where: { id: { in: ids }, status: { not: "PENDING_VALIDATION" } }, data: { operatorId, supervisorNote: note, dueAt, sentAt: now, status: "SENT", completedAt: null, validatedAt: null } });
       }
-      await tx.auditInteraction.createMany({ data: findings.map(finding => ({ findingId: finding.id, userId: member.userId, action: action === "ASSIGN" && finding.operatorId && finding.operatorId !== operatorId ? "TRANSFER" : action, note, metadata: { bulk: true, previousOperatorId: finding.operatorId, ...(action === "ASSIGN" ? { operatorId } : {}) } })) });
+      await tx.auditInteraction.createMany({ data: findings.map(finding => ({ findingId: finding.id, userId: member.userId, action: action === "ASSIGN" && finding.operatorId && finding.operatorId !== operatorId ? "TRANSFER" : action, note, metadata: { bulk: true, previousOperatorId: finding.operatorId, ...(action === "COMPLETE" && member.role === "MASTER" && finding.operatorId !== member.userId ? { completedByMaster: true } : {}), ...(action === "ASSIGN" ? { operatorId } : {}) } })) });
       for (const auditId of auditIds) {
         const [operator, validation] = await Promise.all([tx.auditFinding.count({ where: { auditId, status: { in: ["SENT", "IN_PROGRESS", "RETURNED"] } } }), tx.auditFinding.count({ where: { auditId, status: "PENDING_VALIDATION" } })]);
         await tx.audit.update({ where: { id: auditId }, data: { status: validation ? "PENDING_VALIDATION" : operator ? "SENT_TO_CORRECTION" : "IN_REVIEW", completedAt: null } });

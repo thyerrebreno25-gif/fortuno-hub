@@ -1203,6 +1203,9 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
                     </Group>
 
                     <Group mt="md" style={currentAudit.status==="COMPLETED"?{display:"none"}:undefined}>
+                      {bootstrap.currentUser.role === "MASTER" && finding.operatorId && ["SENT", "IN_PROGRESS", "RETURNED"].includes(finding.status) && (
+                        <Button size="xs" color="green" onClick={() => setActionModal({ finding, action: "COMPLETE", note: "" })}>Feito</Button>
+                      )}
                       {finding.status === "IDENTIFIED" && (
                         <>
                           <Button
@@ -1670,16 +1673,17 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
         title={
           actionModal?.action === "DISMISS"
             ? "Descartar apontamento"
-            : "Devolver ao responsável"
+            : actionModal?.action === "COMPLETE" ? "Finalizar ajuste" : "Devolver ao responsável"
         }
         centered
       >
         {actionModal && (
           <Stack>
             <Textarea
-              label="Observação"
+              label={actionModal.action === "COMPLETE" ? "Justificativa / o que foi feito" : "Observação"}
               required
               minRows={4}
+              maxLength={10000}
               value={actionModal.note}
               onChange={(event) =>
                 setActionModal({
@@ -1690,20 +1694,24 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
             />
 
             <Button
-              color={actionModal.action === "DISMISS" ? "gray" : "orange"}
+              color={actionModal.action === "DISMISS" ? "gray" : actionModal.action === "COMPLETE" ? "green" : "orange"}
               disabled={!actionModal.note.trim()}
               onClick={async () => {
-                await findingAction(
-                  actionModal.finding.id,
-                  actionModal.action,
-                  { note: actionModal.note },
-                );
-                setActionModal(null);
+                try {
+                  await findingAction(
+                    actionModal.finding.id,
+                    actionModal.action,
+                    { note: actionModal.note },
+                  );
+                  setActionModal(null);
+                } catch (error) {
+                  notifications.show({ color: "red", title: "Auditoria", message: error instanceof Error ? error.message : "Não foi possível atualizar o ajuste." });
+                }
               }}
             >
               {actionModal.action === "DISMISS"
                 ? "Confirmar descarte"
-                : "Devolver para correção"}
+                : actionModal.action === "COMPLETE" ? "Finalizar e enviar para conferência" : "Devolver para correção"}
             </Button>
           </Stack>
         )}

@@ -4,6 +4,7 @@ import {retiredAutomaticFinding} from "@/modules/audit/statement-policy";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { getRolePermissions } from "@/modules/permissions/permissions";
 import {
   canSuperviseAudit,
   getAuditMember,
@@ -56,11 +57,14 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     }
     data = { status: "IN_PROGRESS" };
   } else if (action === "COMPLETE") {
-    if (!isOperator) return NextResponse.json({ error: "Este apontamento não está atribuído a você." }, { status: 403 });
-    if (finding.status !== "IN_PROGRESS") {
-      return NextResponse.json({ error: "Inicie a correção antes de enviá-la ao líder." }, { status: 409 });
+    const master = member.role === "MASTER";
+    if (!isOperator && !master) return NextResponse.json({ error: "Este apontamento não está atribuído a você." }, { status: 403 });
+    const permissions = await getRolePermissions(member.organizationId, member.role);
+    if (!permissions.AUDIT.canView || !permissions.AUDIT.canEdit) return NextResponse.json({ error: "Sem permissão para alterar auditorias." }, { status: 403 });
+    if (master ? !["SENT", "IN_PROGRESS", "RETURNED"].includes(finding.status) : finding.status !== "IN_PROGRESS") {
+      return NextResponse.json({ error: master ? "Este ajuste não está disponível para finalização. Atualize a auditoria." : "Inicie a correção antes de enviá-la ao líder." }, { status: 409 });
     }
-    if (!note) return NextResponse.json({ error: "Informe o que foi feito antes de concluir." }, { status: 400 });
+    if (!note || note.length > 10000) return NextResponse.json({ error: "Informe o que foi feito, em até 10.000 caracteres, antes de concluir." }, { status: 400 });
     data = { status: "PENDING_VALIDATION", completedAt: new Date() };
   } else if (action === "VALIDATE") {
     if (!supervisor) return NextResponse.json({ error: "Sem permissão." }, { status: 403 });
@@ -85,7 +89,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     const latest=await tx.auditFinding.findUnique({where:{id}});
     if(!latest||latest.updatedAt.getTime()!==finding.updatedAt.getTime())throw new AuditConflict("O apontamento foi alterado. Atualize a auditoria antes de continuar.");
     const changed = await tx.auditFinding.update({ where: { id }, data });
-    await tx.auditInteraction.create({ data: { findingId: id, userId: member.userId, action, note: note || null, metadata: body.metadata ?? undefined } });
+    await tx.auditInteraction.create({ data: { findingId: id, userId: member.userId, action, note: note || null, metadata: action === "COMPLETE" && member.role === "MASTER" && !isOperator ? { completedByMaster: true, previousOperatorId: finding.operatorId } : body.metadata ?? undefined } });
 
     const [sent,pendingValidation]=await Promise.all([
       tx.auditFinding.count({where:{auditId:finding.auditId,status:{in:["SENT","IN_PROGRESS","RETURNED"]}}}),

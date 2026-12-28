@@ -2,6 +2,7 @@ import {attachDailyStatus} from "@/modules/audit/server/daily-collection";
 import {auditAssigneeWhere} from "@/modules/audit/server/assignees";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getRolePermissions } from "@/modules/permissions/permissions";
 import { getAuditMember, isAuditAdministrator } from "@/modules/audit/auth";
 import { auditBatchClients, requireBatchPermission } from "@/modules/audit/server/batch-access";
 
@@ -18,5 +19,6 @@ export async function GET(request: Request) {
   const operatorId = new URL(request.url).searchParams.get("operatorId");
   if (operatorId && !operators.some(o => o.id === operatorId)) return NextResponse.json({ error: "Colaborador fora da equipe permitida." }, { status: 403 });
   const audits = operatorId ? await prisma.audit.findMany({ where: { ...scope, findings: { some: { operatorId } } }, orderBy: { createdAt: "desc" }, select: { id: true, referenceLabel: true, periodStart: true, periodEnd: true, client: { select: { id: true, name: true } }, supervisor: { select: { name: true, email: true } }, findings: { where: { operatorId }, select: { id: true, title: true, description: true, severity: true, status: true, category: true, ruleCode: true, source: true, flow: true, operatorId: true, supervisorNote: true, dueAt: true, evidence: true, interactions: { orderBy: { createdAt: "asc" }, select: { id: true, action: true, note: true, user: { select: { name: true, email: true } } } } } } } }) : [];
-  return NextResponse.json({ operators, audits:await attachDailyStatus(member.organizationId,audits) }, { headers: { "Cache-Control": "private, no-store" } });
+  const canCompleteOthers = member.role === "MASTER" && (await getRolePermissions(member.organizationId, member.role)).AUDIT.canEdit;
+  return NextResponse.json({ operators, audits:await attachDailyStatus(member.organizationId,audits), canCompleteOthers }, { headers: { "Cache-Control": "private, no-store" } });
 }
