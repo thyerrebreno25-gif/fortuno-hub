@@ -23,6 +23,7 @@ import { notifications } from "@mantine/notifications";
 import { IconRefresh, IconSearch, IconTrash } from "@tabler/icons-react";
 import { AuditBulkReview } from "@/modules/audit/bulk-review";
 import { AuditFollowupChecklist, type FollowupChecklistItem } from "@/modules/audit/followup-checklist";
+import { completionBlocker, type AuditCompletionReport } from "@/modules/audit/completion";
 
 type Interaction = { id: string; action: string; note?: string | null; user?: { name?: string | null; email?: string | null } | null };
 type Finding = {
@@ -38,6 +39,7 @@ type Audit = {
   supervisor?: { id?: string; name?: string | null; email?: string | null } | null;
   findings: Finding[];
   checklist?: FollowupChecklistItem[];
+  summary?: { batch?: { aiComplete?: boolean }; criteriaUpgrade?: { requiresStatement?: boolean } } | null;
 };
 type Bootstrap = {
   currentUser: { id: string; role: string; name?: string | null; email: string; canSupervise: boolean };
@@ -84,6 +86,15 @@ function lastNote(finding: Finding) {
   return null;
 }
 
+function finishBlocker(audit: Audit) {
+  if (audit.status === "COMPLETED") return "Esta auditoria já foi finalizada.";
+  if (audit.summary?.batch?.aiComplete === false) return "Aguarde a conclusão da análise antes de finalizar.";
+  if (audit.summary?.criteriaUpgrade?.requiresStatement) return "Refaça a análise com o Extrato de Movimentações antes de finalizar.";
+  if (!Array.isArray(audit.checklist)) return "Atualize a lista para carregar o checklist antes de finalizar.";
+  return completionBlocker(audit.findings.map(f => ({ id: f.id, status: f.status, ruleCode: f.ruleCode || null })), audit.checklist)
+    || (audit.checklist.some(item => item.status === "PENDING") ? "Revise todos os checks pendentes antes de finalizar." : null);
+}
+
 export default function AuditoriasEmAndamentoPage() {
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [audits, setAudits] = useState<Audit[]>([]);
@@ -93,6 +104,10 @@ export default function AuditoriasEmAndamentoPage() {
   const [status, setStatus] = useState<string | null>("OPEN");
   const [search, setSearch] = useState("");
   const [modal, setModal] = useState<{ finding: Finding; action: "VALIDATE" | "RETURN"; note: string } | null>(null);
+  const [finishModal, setFinishModal] = useState<{ audit: Audit; note: string } | null>(null);
+  const [finishing, setFinishing] = useState(false);
+  const [finishedReport, setFinishedReport] = useState<AuditCompletionReport | null>(null);
+  const [downloading, setDownloading] = useState(false);
   const [deleteModal, setDeleteModal] = useState<{
     audit: Audit;
     confirmation: string;
@@ -153,6 +168,37 @@ export default function AuditoriasEmAndamentoPage() {
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || "Não foi possível atualizar o apontamento.");
     await load();
+  }
+
+  async function finishAudit() {
+    if (!finishModal || finishing) return;
+    const current = audits.find(a => a.id === finishModal.audit.id);
+    const blocker = current ? finishBlocker(current) : "Atualize a lista antes de finalizar.";
+    if (blocker) { notifications.show({ color: "orange", title: "Finalização", message: blocker }); return; }
+    setFinishing(true);
+    try {
+      const response = await fetch(`/api/audit/${encodeURIComponent(finishModal.audit.id)}/complete`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note: finishModal.note }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw Error(payload.error || "Não foi possível finalizar a auditoria.");
+      setAudits(current => current.map(a => a.id === finishModal.audit.id ? { ...a, status: "COMPLETED" } : a));
+      setFinishedReport(payload.report);
+      setFinishModal(null);
+      notifications.show({ color: "green", title: "Auditoria finalizada", message: "A conclusão e o relatório final foram salvos." });
+      await load();
+    } catch (error) { notifications.show({ color: "red", title: "Finalização", message: error instanceof Error ? error.message : "Não foi possível finalizar a auditoria." }); }
+    finally { setFinishing(false); }
+  }
+
+  async function downloadReport() {
+    if (!finishedReport || downloading) return;
+    setDownloading(true);
+    try {
+      const { createAuditReportPdf } = await import("@/modules/audit/report-pdf");
+      createAuditReportPdf(finishedReport).save(`auditoria-${finishedReport.auditId}.pdf`);
+    } catch { notifications.show({ color: "red", message: "A auditoria foi salva, mas não foi possível gerar o PDF neste momento." }); }
+    finally { setDownloading(false); }
   }
 
   const filtered = useMemo(() => {
@@ -234,6 +280,8 @@ export default function AuditoriasEmAndamentoPage() {
             const withOperator = unresolved.filter((f) => ["SENT", "IN_PROGRESS", "RETURNED"].includes(f.status) && !overdue(f));
             const validation = unresolved.filter((f) => f.status === "PENDING_VALIDATION" && !overdue(f));
             const identified = unresolved.filter((f) => f.status === "IDENTIFIED" && !overdue(f));
+            const canFinish = Boolean(bootstrap && (["MASTER", "ADMIN"].includes(bootstrap.currentUser.role) || audit.supervisor?.id === bootstrap.currentUser.id));
+            const blocked = finishBlocker(audit);
             return (
               <Accordion.Item key={audit.id} value={audit.id} style={{border:"1px solid var(--fortuno-line)",borderLeft:"4px solid var(--mantine-primary-color-filled)",borderBottomWidth:2,marginBottom:18,borderRadius:12,overflow:"hidden"}}>
                 <Accordion.Control>
@@ -256,7 +304,7 @@ export default function AuditoriasEmAndamentoPage() {
                         Auditoria criada em {formatDate(audit.createdAt)}
                       </Text>
 
-                      <Button component={Link} href={`/auditoria?audit=${encodeURIComponent(audit.id)}`} size="xs" variant="light">{audit.status==="COMPLETED"?"Ver relatório final":"Abrir auditoria / finalizar"}</Button>
+                      <Button component={Link} href={`/auditoria?audit=${encodeURIComponent(audit.id)}`} size="xs" variant="light">{audit.status==="COMPLETED"?"Ver relatório final":"Abrir auditoria"}</Button>
                       <Button
                         size="xs"
                         color="red"
@@ -277,6 +325,7 @@ export default function AuditoriasEmAndamentoPage() {
                     {validation.length > 0 && <Section title="Aguardando check do líder">{validation.map((f) => <FindingCard key={f.id} finding={f} onValidate={() => setModal({ finding: f, action: "VALIDATE", note: "" })} onReturn={() => setModal({ finding: f, action: "RETURN", note: "" })} />)}</Section>}
                     {withOperator.length > 0 && <Section title="Pendente com operador">{withOperator.map((f) => <FindingCard key={f.id} finding={f} />)}</Section>}
                     {identified.length > 0 && <Section title="Ainda não direcionados">{identified.map((f) => <FindingCard key={f.id} finding={f} />)}</Section>}
+                    {canFinish && audit.status !== "COMPLETED" && <Paper withBorder radius="md" p="md"><Group justify="space-between" align="center"><div style={{ flex: "1 1 260px" }}><Text size="sm" fw={700}>Finalização da auditoria</Text><Text size="xs" c="dimmed" mt={4}>{blocked || "Ajustes e checklist resolvidos. A auditoria está pronta para finalizar."}</Text></div><Button color="teal" disabled={Boolean(blocked) || loading} onClick={() => setFinishModal({ audit, note: "" })}>Finalizar auditoria</Button></Group></Paper>}
                   </Stack>
                 </Accordion.Panel>
               </Accordion.Item>
@@ -284,6 +333,13 @@ export default function AuditoriasEmAndamentoPage() {
           })}
         </Accordion>
       )}
+
+      <Modal opened={Boolean(finishModal)} onClose={() => { if (!finishing) setFinishModal(null); }} title="Finalizar auditoria" centered>
+        {finishModal && <Stack><Text fw={700}>{finishModal.audit.client.name}</Text><Text size="sm" c="dimmed">{formatDate(finishModal.audit.periodStart)} a {formatDate(finishModal.audit.periodEnd)}</Text><Text size="sm">Ao confirmar, a auditoria será concluída e o relatório final ficará registrado. Os registros ficam fechados para edição.</Text><Textarea label="Observações finais do gestor (opcional)" minRows={3} maxLength={10000} value={finishModal.note} onChange={event => { const note = event.currentTarget.value; setFinishModal(current => current ? { ...current, note } : null); }} /><Button color="teal" loading={finishing} onClick={() => void finishAudit()}>Finalizar e gerar relatório</Button></Stack>}
+      </Modal>
+      <Modal opened={Boolean(finishedReport)} onClose={() => setFinishedReport(null)} title="Auditoria finalizada" centered>
+        {finishedReport && <Stack><Text fw={700}>{finishedReport.client}</Text><Text size="sm">{finishedReport.periodStart} a {finishedReport.periodEnd}</Text><Text size="sm" c="dimmed">Finalizada por {finishedReport.completedBy} em {new Date(finishedReport.completedAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}.</Text>{finishedReport.note && <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>{finishedReport.note}</Text>}<Button loading={downloading} onClick={() => void downloadReport()}>Baixar relatório PDF</Button><Button variant="default" onClick={() => setFinishedReport(null)}>Fechar</Button></Stack>}
+      </Modal>
 
       <Modal
         opened={!!deleteModal}
