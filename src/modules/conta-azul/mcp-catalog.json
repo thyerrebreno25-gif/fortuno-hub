@@ -1,0 +1,776 @@
+[
+  {
+    "name": "ativarPessoasEmLote",
+    "title": "Ativar pessoas em lote",
+    "readOnly": false,
+    "required": [
+      "ParamAtualizarStatusPessoasEmLote"
+    ],
+    "parameters": [
+      "ParamAtualizarStatusPessoasEmLote"
+    ]
+  },
+  {
+    "name": "buscarCategoriasPorFiltro",
+    "title": "Retornar as categorias por filtro",
+    "readOnly": true,
+    "required": [],
+    "parameters": [
+      "apenas_filhos",
+      "busca",
+      "campo_ordenado_ascendente",
+      "campo_ordenado_descendente",
+      "nome",
+      "pagina",
+      "permite_apenas_filhos",
+      "tamanho_pagina",
+      "tipo"
+    ]
+  },
+  {
+    "name": "buscarCentrosDeCustoPorFiltro",
+    "title": "Retornar os centros de custo por filtro",
+    "readOnly": true,
+    "required": [],
+    "parameters": [
+      "busca",
+      "campo_ordenado_ascendente",
+      "campo_ordenado_descendente",
+      "filtro_rapido",
+      "pagina",
+      "tamanho_pagina"
+    ]
+  },
+  {
+    "name": "buscarContratosPorFiltro",
+    "title": "Retornar os contratos por filtro",
+    "readOnly": true,
+    "required": [
+      "data_fim",
+      "data_inicio"
+    ],
+    "parameters": [
+      "busca_textual",
+      "campo_ordenado_ascendente",
+      "campo_ordenado_descendente",
+      "cliente_id",
+      "data_fim",
+      "data_inicio",
+      "pagina",
+      "status",
+      "tamanho_pagina",
+      "tipo_pagamento"
+    ]
+  },
+  {
+    "name": "buscarEventosFinanceirosAlteradosPorPeriodo",
+    "title": "Retornar os IDs dos eventos financeiros alterados em um período",
+    "readOnly": true,
+    "required": [
+      "data_fim",
+      "data_inicio"
+    ],
+    "parameters": [
+      "data_fim",
+      "data_inicio",
+      "pagina",
+      "tamanho_pagina"
+    ]
+  },
+  {
+    "name": "buscarNotasFiscaisProdutoPorFiltro",
+    "title": "Retornar as notas fiscais por filtro",
+    "readOnly": true,
+    "required": [
+      "data_final",
+      "data_inicial"
+    ],
+    "parameters": [
+      "data_final",
+      "data_inicial",
+      "documento_tomador",
+      "id_venda",
+      "numero_nota",
+      "pagina",
+      "tamanho_pagina"
+    ]
+  },
+  {
+    "name": "buscarNotasFiscaisServicoPorFiltro",
+    "title": "Retornar notas fiscais de serviço por filtros",
+    "readOnly": true,
+    "required": [
+      "data_competencia_ate",
+      "data_competencia_de"
+    ],
+    "parameters": [
+      "data_competencia_ate",
+      "data_competencia_de",
+      "id_cliente",
+      "ids",
+      "numero_nfse_final",
+      "numero_nfse_inicial",
+      "numero_rps_final",
+      "numero_rps_inicial",
+      "numero_venda",
+      "pagina",
+      "status",
+      "tamanho_pagina",
+      "tipo_negociacao"
+    ]
+  },
+  {
+    "name": "buscarOrcamentosPorFiltro",
+    "title": "Retornar orçamentos por filtros",
+    "readOnly": true,
+    "required": [],
+    "parameters": [
+      "campo_ordenado_ascendente",
+      "campo_ordenado_descendente",
+      "data_alteracao_ate",
+      "data_alteracao_de",
+      "data_criacao_ate",
+      "data_criacao_de",
+      "data_fim",
+      "data_inicio",
+      "ids_categorias",
+      "ids_clientes",
+      "ids_legado_clientes",
+      "ids_legado_donos",
+      "ids_legado_produtos",
+      "ids_natureza_operacao",
+      "ids_produtos",
+      "ids_vendedores",
+      "numeros",
+      "origens",
+      "pagina",
+      "situacoes",
+      "tamanho_pagina",
+      "termo_busca"
+    ]
+  },
+  {
+    "name": "buscarParcelasAPagarPorFiltro",
+    "title": "Retornar as despesas por filtro",
+    "readOnly": true,
+    "required": [],
+    "parameters": [
+      "data_alteracao_ate",
+      "data_alteracao_de",
+      "data_competencia_ate",
+      "data_competencia_de",
+      "data_criacao_ate",
+      "data_criacao_de",
+      "data_pagamento_ate",
+      "data_pagamento_de",
+      "data_vencimento_ate",
+      "data_vencimento_de",
+      "descricao",
+      "ids_categorias",
+      "ids_centros_de_custo",
+      "ids_contas_financeiras",
+      "metodos_pagamento",
+      "pagina",
+      "referencias",
+      "status",
+      "tamanho_pagina",
+      "valor_ate",
+      "valor_de"
+    ]
+  },
+  {
+    "name": "buscarParcelasAReceberPorFiltro",
+    "title": "Retornar as receitas por filtro",
+    "readOnly": true,
+    "required": [],
+    "parameters": [
+      "data_alteracao_ate",
+      "data_alteracao_de",
+      "data_competencia_ate",
+      "data_competencia_de",
+      "data_criacao_ate",
+      "data_criacao_de",
+      "data_pagamento_ate",
+      "data_pagamento_de",
+      "data_vencimento_ate",
+      "data_vencimento_de",
+      "descricao",
+      "ids_categorias",
+      "ids_centros_de_custo",
+      "ids_clientes",
+      "ids_contas_financeiras",
+      "metodos_pagamento",
+      "pagina",
+      "referencias",
+      "status",
+      "tamanho_pagina",
+      "valor_ate",
+      "valor_de"
+    ]
+  },
+  {
+    "name": "buscarPessoasPorFiltro",
+    "title": "Retornar as pessoas por filtro",
+    "readOnly": true,
+    "required": [],
+    "parameters": [
+      "busca",
+      "cidades",
+      "codigos_pessoa",
+      "com_endereco",
+      "data_alteracao_ate",
+      "data_alteracao_de",
+      "data_criacao_fim",
+      "data_criacao_inicio",
+      "documentos",
+      "emails",
+      "ids",
+      "nomes",
+      "ordem_ordenacao",
+      "pagina",
+      "paises",
+      "tamanho_pagina",
+      "telefones",
+      "tipo_ordenacao",
+      "tipo_perfil",
+      "tipos_pessoa",
+      "ufs"
+    ]
+  },
+  {
+    "name": "buscarProdutosPorFiltro",
+    "title": "Retornar os produtos por filtro",
+    "readOnly": true,
+    "required": [],
+    "parameters": [
+      "busca",
+      "campo_ordenacao",
+      "data_alteracao_ate",
+      "data_alteracao_de",
+      "data_criacao_ate",
+      "data_criacao_de",
+      "direcao_ordenacao",
+      "integracao_ecommerce_ativo",
+      "pagina",
+      "produtos_kit_ativo",
+      "sku",
+      "status",
+      "tamanho_pagina",
+      "valor_venda_final",
+      "valor_venda_inicial"
+    ]
+  },
+  {
+    "name": "buscarSaldosIniciaisDasContasFinanceirasPorPeriodo",
+    "title": "Retornar os saldos iniciais das contas financeiras",
+    "readOnly": true,
+    "required": [
+      "data_fim",
+      "data_inicio"
+    ],
+    "parameters": [
+      "data_fim",
+      "data_inicio",
+      "pagina",
+      "tamanho_pagina"
+    ]
+  },
+  {
+    "name": "buscarServicosPorFiltro",
+    "title": "Retornar os serviços por filtro",
+    "readOnly": true,
+    "required": [],
+    "parameters": [
+      "busca_textual",
+      "pagina",
+      "tamanho_pagina"
+    ]
+  },
+  {
+    "name": "buscarTransferenciasContabeisPorFiltro",
+    "title": "Retornar as transferências entre contas financeiras por filtro",
+    "readOnly": true,
+    "required": [
+      "data_fim",
+      "data_inicio"
+    ],
+    "parameters": [
+      "data_fim",
+      "data_inicio",
+      "ids_conta_financeira",
+      "pagina",
+      "tamanho_pagina"
+    ]
+  },
+  {
+    "name": "buscarVendasPorFiltro",
+    "title": "Retornar as vendas por filtro",
+    "readOnly": true,
+    "required": [],
+    "parameters": [
+      "campo_ordenado_ascendente",
+      "campo_ordenado_descendente",
+      "data_alteracao_ate",
+      "data_alteracao_de",
+      "data_criacao_ate",
+      "data_criacao_de",
+      "data_fim",
+      "data_inicio",
+      "ids_categorias",
+      "ids_clientes",
+      "ids_legado_clientes",
+      "ids_legado_donos",
+      "ids_legado_produtos",
+      "ids_natureza_operacao",
+      "ids_produtos",
+      "ids_vendedores",
+      "numeros",
+      "origens",
+      "pagina",
+      "pendente",
+      "situacoes",
+      "tamanho_pagina",
+      "termo_busca",
+      "tipos",
+      "totais"
+    ]
+  },
+  {
+    "name": "criarBaixa",
+    "title": "Criar uma nova baixa",
+    "readOnly": false,
+    "required": [
+      "CriacaoBaixa"
+    ],
+    "parameters": [
+      "CriacaoBaixa"
+    ]
+  },
+  {
+    "name": "criarCentroDeCusto",
+    "title": "Criar um novo centro de custo",
+    "readOnly": false,
+    "required": [
+      "CriacaoCentroCusto"
+    ],
+    "parameters": [
+      "CriacaoCentroCusto"
+    ]
+  },
+  {
+    "name": "criarCobranca",
+    "title": "Criar uma nova cobrança",
+    "readOnly": false,
+    "required": [
+      "CriacaoCobranca"
+    ],
+    "parameters": [
+      "CriacaoCobranca"
+    ]
+  },
+  {
+    "name": "criarContrato",
+    "title": "Criar um novo contrato",
+    "readOnly": false,
+    "required": [
+      "CriarContrato"
+    ],
+    "parameters": [
+      "CriarContrato"
+    ]
+  },
+  {
+    "name": "criarEventoFinanceiroAPagar",
+    "title": "Criar um novo evento financeiro de contas a pagar",
+    "readOnly": false,
+    "required": [
+      "CriacaoEventoFinanceiroContasPagar"
+    ],
+    "parameters": [
+      "CriacaoEventoFinanceiroContasPagar"
+    ]
+  },
+  {
+    "name": "criarEventoFinanceiroAReceber",
+    "title": "Criar um novo evento financeiro de contas a receber",
+    "readOnly": false,
+    "required": [
+      "CriacaoEventoFinanceiroContasReceber"
+    ],
+    "parameters": [
+      "CriacaoEventoFinanceiroContasReceber"
+    ]
+  },
+  {
+    "name": "criarOrcamento",
+    "title": "Criar um orçamento",
+    "readOnly": false,
+    "required": [
+      "CriarOrcamento"
+    ],
+    "parameters": [
+      "CriarOrcamento"
+    ]
+  },
+  {
+    "name": "criarPessoa",
+    "title": "Criar uma nova pessoa",
+    "readOnly": false,
+    "required": [
+      "CriarPessoa"
+    ],
+    "parameters": [
+      "CriarPessoa"
+    ]
+  },
+  {
+    "name": "criarProduto",
+    "title": "Criar um novo produto",
+    "readOnly": false,
+    "required": [
+      "CriacaoProduto"
+    ],
+    "parameters": [
+      "CriacaoProduto"
+    ]
+  },
+  {
+    "name": "criarServico",
+    "title": "Criar um novo serviço",
+    "readOnly": false,
+    "required": [
+      "CriarServico"
+    ],
+    "parameters": [
+      "CriarServico"
+    ]
+  },
+  {
+    "name": "criarVenda",
+    "title": "Criar uma nova venda",
+    "readOnly": false,
+    "required": [
+      "CriacaoVendaRequest"
+    ],
+    "parameters": [
+      "CriacaoVendaRequest"
+    ]
+  },
+  {
+    "name": "encerrarContrato",
+    "title": "Encerrar um contrato",
+    "readOnly": false,
+    "required": [
+      "id"
+    ],
+    "parameters": [
+      "id"
+    ]
+  },
+  {
+    "name": "gerarPdfDaVenda",
+    "title": "Retornar o PDF de uma venda",
+    "readOnly": true,
+    "required": [
+      "id"
+    ],
+    "parameters": [
+      "id"
+    ]
+  },
+  {
+    "name": "listarBaixasDaParcela",
+    "title": "Retornar as baixas pelo id da parcela",
+    "readOnly": true,
+    "required": [
+      "id_parcela"
+    ],
+    "parameters": [
+      "id_parcela"
+    ]
+  },
+  {
+    "name": "listarCategoriasDeProdutos",
+    "title": "Retornar as categorias por filtro",
+    "readOnly": true,
+    "required": [],
+    "parameters": [
+      "busca_textual",
+      "pagina",
+      "tamanho_pagina"
+    ]
+  },
+  {
+    "name": "listarCategoriasDre",
+    "title": "Retornar as categorias DRE",
+    "readOnly": true,
+    "required": [],
+    "parameters": []
+  },
+  {
+    "name": "listarCategoriasEcommerce",
+    "title": "Retornar as categorias de e-commerce por filtro",
+    "readOnly": true,
+    "required": [],
+    "parameters": [
+      "busca_textual"
+    ]
+  },
+  {
+    "name": "listarCests",
+    "title": "Retornar os cests por filtro",
+    "readOnly": true,
+    "required": [],
+    "parameters": [
+      "busca_textual",
+      "pagina",
+      "tamanho_pagina"
+    ]
+  },
+  {
+    "name": "listarContasFinanceiras",
+    "title": "Retornar as contas financeiras por filtro",
+    "readOnly": true,
+    "required": [],
+    "parameters": [
+      "apenas_ativo",
+      "campo_ordenado_ascendente",
+      "campo_ordenado_descendente",
+      "esconde_conta_digital",
+      "mostrar_caixinha",
+      "nome",
+      "pagina",
+      "tamanho_pagina",
+      "tipos"
+    ]
+  },
+  {
+    "name": "listarItensDaVenda",
+    "title": "Retornar os itens de uma venda pelo id da venda",
+    "readOnly": true,
+    "required": [
+      "id_venda"
+    ],
+    "parameters": [
+      "id_venda",
+      "pagina",
+      "tamanho_pagina"
+    ]
+  },
+  {
+    "name": "listarMarcasEcommerce",
+    "title": "Retornar as marcas de ecommerce por filtro",
+    "readOnly": true,
+    "required": [],
+    "parameters": [
+      "busca_textual",
+      "direcao",
+      "pagina",
+      "tamanho_pagina"
+    ]
+  },
+  {
+    "name": "listarNcms",
+    "title": "Retornar os ncms por filtro",
+    "readOnly": true,
+    "required": [],
+    "parameters": [
+      "busca_textual",
+      "pagina",
+      "tamanho_pagina"
+    ]
+  },
+  {
+    "name": "listarParcelasDoEventoFinanceiro",
+    "title": "Retornar as parcelas pelo id do evento financeiro",
+    "readOnly": true,
+    "required": [
+      "id_evento"
+    ],
+    "parameters": [
+      "id_evento"
+    ]
+  },
+  {
+    "name": "listarUnidadesDeMedida",
+    "title": "Retornar as unidades de medida por filtro",
+    "readOnly": true,
+    "required": [],
+    "parameters": [
+      "busca_textual",
+      "pagina",
+      "tamanho_pagina"
+    ]
+  },
+  {
+    "name": "listarVendedores",
+    "title": "Retornar os vendedores",
+    "readOnly": true,
+    "required": [],
+    "parameters": []
+  },
+  {
+    "name": "obterBaixaPorId",
+    "title": "Retornar a baixa por id",
+    "readOnly": true,
+    "required": [
+      "id"
+    ],
+    "parameters": [
+      "id"
+    ]
+  },
+  {
+    "name": "obterCobrancaPorId",
+    "title": "Retornar a cobrança por id",
+    "readOnly": true,
+    "required": [
+      "id"
+    ],
+    "parameters": [
+      "id"
+    ]
+  },
+  {
+    "name": "obterContratoPorId",
+    "title": "Retornar o contrato por id",
+    "readOnly": true,
+    "required": [
+      "id"
+    ],
+    "parameters": [
+      "id"
+    ]
+  },
+  {
+    "name": "obterEmpresaDaContaConectada",
+    "title": "Retornar dados da empresa conectada",
+    "readOnly": true,
+    "required": [],
+    "parameters": []
+  },
+  {
+    "name": "obterNotaFiscalPorChaveDeAcesso",
+    "title": "Retornar a nota fiscal por chave",
+    "readOnly": true,
+    "required": [
+      "chave"
+    ],
+    "parameters": [
+      "chave"
+    ]
+  },
+  {
+    "name": "obterOrcamentoPorId",
+    "title": "Retornar o orçamento por ID",
+    "readOnly": true,
+    "required": [
+      "id"
+    ],
+    "parameters": [
+      "id"
+    ]
+  },
+  {
+    "name": "obterParcelaPorId",
+    "title": "Retornar a parcela por id",
+    "readOnly": true,
+    "required": [
+      "id"
+    ],
+    "parameters": [
+      "id"
+    ]
+  },
+  {
+    "name": "obterPessoaPorId",
+    "title": "Retornar a pessoa por id",
+    "readOnly": true,
+    "required": [
+      "id"
+    ],
+    "parameters": [
+      "id"
+    ]
+  },
+  {
+    "name": "obterPessoaPorIdLegado",
+    "title": "Retornar a pessoa por legacyid",
+    "readOnly": true,
+    "required": [
+      "id"
+    ],
+    "parameters": [
+      "id"
+    ]
+  },
+  {
+    "name": "obterProdutoPorId",
+    "title": "Retornar o produto por id",
+    "readOnly": true,
+    "required": [
+      "id"
+    ],
+    "parameters": [
+      "id"
+    ]
+  },
+  {
+    "name": "obterProximoNumeroDeContrato",
+    "title": "Retornar o próximo número do contrato disponível",
+    "readOnly": true,
+    "required": [],
+    "parameters": []
+  },
+  {
+    "name": "obterProximoNumeroDeVenda",
+    "title": "Retornar o próximo número de venda disponível",
+    "readOnly": true,
+    "required": [],
+    "parameters": []
+  },
+  {
+    "name": "obterSaldoDaContaFinanceira",
+    "title": "Retornar o saldo atual pelo id da conta financeira",
+    "readOnly": true,
+    "required": [
+      "id_conta_financeira"
+    ],
+    "parameters": [
+      "id_conta_financeira"
+    ]
+  },
+  {
+    "name": "obterServicoPorId",
+    "title": "Retornar o serviço por id",
+    "readOnly": true,
+    "required": [
+      "id"
+    ],
+    "parameters": [
+      "id"
+    ]
+  },
+  {
+    "name": "obterVendaPorId",
+    "title": "Retornar a venda por id",
+    "readOnly": true,
+    "required": [
+      "id"
+    ],
+    "parameters": [
+      "id"
+    ]
+  },
+  {
+    "name": "vincularNotaFiscalAoMdfe",
+    "title": "Vincular nota fiscal a mdfe",
+    "readOnly": false,
+    "required": [
+      "LinkNotaFiscalMdfe"
+    ],
+    "parameters": [
+      "LinkNotaFiscalMdfe"
+    ]
+  }
+]

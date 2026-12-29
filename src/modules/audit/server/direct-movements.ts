@@ -15,7 +15,7 @@ export function statementDescription(description:string,detail:Row){const prefix
 const canonical=(rows:Row[])=>JSON.stringify([...rows].sort((a,b)=>String(a.id).localeCompare(String(b.id))),(key,value)=>value&&typeof value==="object"&&!Array.isArray(value)?Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b))):value);
 function windows(start:string,end:string){const result:Array<[string,string]>=[];for(let from=start;from<=end;){const d=new Date(from+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+364);const to=d.toISOString().slice(0,10)<end?d.toISOString().slice(0,10):end;result.push([from,to]);d.setTime(+new Date(to+"T12:00:00Z")+86400000);from=d.toISOString().slice(0,10);}return result;}
 /** Read-only diagnostic collection. It is not released to AI until reconciled with the original CA report. */
-export async function collectDirectMovements(clientId:string,start:string,end:string,options:{request?:typeof contaAzulRequest;now?:Date;deadline?:number;verify?:boolean;onProgress?:AuditProgressReporter}={}){
+export async function collectDirectMovements(clientId:string,start:string,end:string,options:{request?:typeof contaAzulRequest;pageSize?:number;now?:Date;deadline?:number;verify?:boolean;onProgress?:AuditProgressReporter}={}){
  if(!auditDate(start)||!auditDate(end)||start>end)throw Error("Período inválido para coleta dos movimentos.");
  const now=options.now||new Date(),today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
  if(end>today||+new Date(end)-+new Date(start)>366*86400000)throw Error("Selecione um período encerrado de até 12 meses.");
@@ -27,7 +27,7 @@ export async function collectDirectMovements(clientId:string,start:string,end:st
   if(Date.now()>=deadline)throw Error("Tempo de coleta esgotado; a base ficou pendente de conferência.");
   return request<unknown>(clientId,path,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(Math.max(1,Math.min(20000,deadline-Date.now())))])});
  }
- async function pages(path:string,filters:Record<string,string>,control=false){const result:Row[]=[],ids=new Set<string>(),pageSize=control?37:1000;let expected:number|null=null;for(let page=1;page<=200;page++){
+ async function pages(path:string,filters:Record<string,string>,control=false){const result:Row[]=[],ids=new Set<string>(),pageSize=control?37:options.pageSize??1000;let expected:number|null=null;for(let page=1;page<=200;page++){
   const body=record(await get(path+"?"+new URLSearchParams({...filters,pagina:String(page),tamanho_pagina:String(pageSize)}))),items=body.itens,total=body.itens_totais;
   if(!Array.isArray(items)||typeof total!=="number"||!Number.isInteger(total)||total<0||expected!==null&&expected!==total)throw Error("O CA não confirmou uma paginação estável dos movimentos.");expected=total;
   for(const item of items){const row=record(item),id=text(row.id);if(!id||ids.has(id))throw Error("A consulta do CA repetiu ou omitiu um identificador.");ids.add(id);result.push(row);}
