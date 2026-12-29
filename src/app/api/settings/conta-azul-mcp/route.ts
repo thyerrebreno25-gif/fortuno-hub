@@ -4,6 +4,7 @@ import {prisma} from "@/lib/prisma";
 import {apiUsageMember} from "@/modules/api-usage/access";
 import {operationClientTeam} from "@/modules/operations/teams";
 import {contaAzulAuthorizationIdentity} from "@/modules/conta-azul/authorization-identity";
+import {ContaAzulRateLimitError} from "@/modules/purchase-invoices/server/conta-azul-throttle";
 import {connectContaAzulMcp} from "@/modules/conta-azul/mcp";
 import {McpUsageBlocked,withContaAzulUsage} from "@/modules/conta-azul/usage";
 import {caUsageDay,caUsageRange,defaultMcpPolicy,CA_LIMITS,type McpClientPolicy} from "@/modules/conta-azul/usage-model";
@@ -75,6 +76,7 @@ export async function POST(request:Request){
   return json({connected:true,tools:result.tools,message:"Conexão MCP e CNPJ conferidos. A leitura financeira completa continua sendo validada na auditoria."});
  }catch(error){
   if(error instanceof McpUsageBlocked)return json({error:error.message,code:error.code},error.status);
+  if(error instanceof ContaAzulRateLimitError)return json({error:error.message,code:error.code,retryAt:error.retryAt.toISOString()},error.status);
   await prisma.$executeRaw`INSERT INTO "ContaAzulMcpPolicy" ("organizationId","clientId","lastCheckedAt","checkState","checkedIdentity") VALUES (${member.organizationId},${client.id},NOW(),'FAILED',${identity}) ON CONFLICT ("organizationId","clientId") DO UPDATE SET "lastCheckedAt"=NOW(),"checkState"='FAILED',"checkedIdentity"=${identity}`;
   return json({error:"Não foi possível validar a conexão e o CNPJ. Confira a autorização e o histórico de chamadas; uma limitação temporária também pode impedir esta conferência."},502);
  }
