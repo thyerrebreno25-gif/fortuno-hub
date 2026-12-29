@@ -1,6 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {contaAzulMcpExchange} from "@/modules/purchase-invoices/server/conta-azul";
-type Tool={name:string;description?:string;inputSchema?:{required?:string[]};annotations?:{readOnlyHint?:boolean}};
+export type ContaAzulMcpTool={name:string;description?:string;inputSchema?:Record<string,unknown>&{required?:string[]};annotations?:{readOnlyHint?:boolean;destructiveHint?:boolean;idempotentHint?:boolean;openWorldHint?:boolean}};
+type Tool=ContaAzulMcpTool;
 const record=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 /** Connection test has a fixed read-only scope. No model, writes or caller-provided tools. */
 export async function testContaAzulMcp(clientId:string){
@@ -19,5 +20,6 @@ export async function testContaAzulMcp(clientId:string){
  const accounts=readTools.find(t=>accountReads.has(t.name.replaceAll("_","").toLowerCase())&&!(t.inputSchema?.required||[]).length);
  let queryPerformed=false;
  if(accounts){const result=record((await contaAzulMcpExchange(clientId,{jsonrpc:"2.0",id:randomUUID(),method:"tools/call",params:{name:accounts.name,arguments:{}}},session,version)).result);if(result.isError)throw Error("O MCP conectou, mas a consulta de contas financeiras falhou.");queryPerformed=true;}
- return {connected:true,checkedAt:new Date().toISOString(),protocolVersion:version,tools:tools.length,readTools:readTools.map(t=>t.name),queryPerformed,queryTool:accounts?.name||null};
+ const catalog=tools.map(t=>({name:t.name,...(typeof t.description==="string"?{description:t.description}:{}),inputSchema:record(t.inputSchema),annotations:record(t.annotations)}));
+ return {connected:true,checkedAt:new Date().toISOString(),protocolVersion:version,tools:tools.length,readTools:readTools.map(t=>t.name),catalog,queryPerformed,queryTool:accounts?.name||null};
 }
