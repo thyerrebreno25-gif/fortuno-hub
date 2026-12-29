@@ -3,6 +3,7 @@ const m=vi.hoisted(()=>({connection:vi.fn(),slot:vi.fn(),postpone:vi.fn(),networ
 vi.mock("@/lib/prisma",()=>({prisma:{contaAzulConnection:{findUnique:m.connection}}}));
 vi.mock("./crypto",()=>({decryptIntegrationSecret:()=>"TEST_ACCESS",encryptIntegrationSecret:()=>"encrypted"}));
 vi.mock("./conta-azul-throttle",()=>({reserveContaAzulSlot:m.slot,postponeContaAzul:m.postpone}));
+vi.mock("@/modules/conta-azul/usage",()=>({trackedContaAzulFetch:(_c:unknown,_t:string,_o:string,send:()=>unknown)=>send(),markMcpToolFailure:vi.fn()}));
 import {contaAzulRequest} from "./conta-azul";
 beforeEach(()=>{vi.resetAllMocks();vi.stubGlobal("fetch",m.network);m.connection.mockResolvedValue({id:"connection",externalTenantId:"erp",active:true,tokenExpiresAt:new Date(Date.now()+600000),encryptedAccessToken:"encrypted"});});
 it("coordinates by ERP and honors 429 cooldown without making immediate repeated requests",async()=>{

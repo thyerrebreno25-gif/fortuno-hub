@@ -2,6 +2,7 @@ import {beforeEach,expect,it,vi} from "vitest";
 const m=vi.hoisted(()=>({collect:vi.fn()}));
 vi.mock("@/lib/prisma",()=>({prisma:{}}));
 vi.mock("./direct-movements",()=>({collectDirectMovements:m.collect}));
+vi.mock("./closing-pending",()=>({collectClosingPending:vi.fn().mockResolvedValue({version:1,date:"2026-12-15",readAt:"2026-12-16T12:00:00Z",coverageStart:"2026-12-01",rows:[],limitations:[],payable:{count:0,amountCents:0},receivable:{count:0,amountCents:0},unconfirmed:0})}));
 import {readDirectAuditStatement} from "./direct-reading";
 import {isExactStatement} from "../statement-policy";
 beforeEach(()=>m.collect.mockResolvedValue({verified:true,movements:[],historyMovements:[],collectedAt:new Date().toISOString(),trace:Array.from({length:10},(_,i)=>({page:1,control:i>=5})),limitations:["Banco continua sob conferência"]}));

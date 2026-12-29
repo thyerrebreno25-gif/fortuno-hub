@@ -1,4 +1,5 @@
 import "server-only";
+import {withContaAzulUsage} from "@/modules/conta-azul/usage";
 import {NextResponse} from "next/server";
 import {z} from "zod";
 import {prisma} from "@/lib/prisma";
@@ -24,7 +25,8 @@ import {auditAccountBalances} from "./transitory-balances";
 import {auditFindingSuggestion,ADJUSTMENT_SUGGESTION_LABEL} from "../finding-suggestions";
 const record=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const bodySchema=z.object({action:z.enum(["probe","collect","balances","compare","analyze","load"]),clientId:z.string().min(1),start:z.string().optional(),end:z.string().optional(),requestKey:z.string().uuid().optional(),fingerprint:z.string().regex(/^[a-f0-9]{64}$/).optional(),index:z.number().int().min(0).max(500).optional()});
-export async function mcpPilotApi(request:Request){try{
+export const mcpPilotApi=(request:Request)=>withContaAzulUsage("AUDIT_MCP",()=>handleMcpPilot(request));
+async function handleMcpPilot(request:Request){try{
  const member=await requireBatchPermission(await getAuditMember(),"create");
  const clients=await auditBatchClients(member),pilot=clients.find(c=>mcpPilotDocument(c.document));
  if(request.method==="GET")return NextResponse.json({scope:member.organizationId+"."+member.userId,client:pilot?{id:pilot.id,name:pilot.name,document:pilot.document,connected:pilot.contaAzulConnection?.active&&pilot.contaAzulConnection.status==="CONNECTED"}:null},{headers:auditPrivateHeaders});

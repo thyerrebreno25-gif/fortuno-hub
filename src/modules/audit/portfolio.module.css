@@ -59,3 +59,5 @@
 .historyRow:last-child{border:0;}
 @media(max-width:65em){.two,.reviewLayout{grid-template-columns:1fr;}.stat{padding:16px 13px;}.statValue{font-size:25px;}}
 @media(max-width:42em){.stats{grid-template-columns:repeat(2,minmax(0,1fr));}.stat{border-bottom:1px solid var(--fortuno-line);}.stat:nth-child(2){border-right:0;}.stat:nth-child(3){border-bottom:0;}.tabs{gap:18px;}.heading{font-size:24px;}.panelHead,.panelBody{padding:16px;}}
+
+.filterPanel{background:var(--fortuno-surface);border:1px solid var(--fortuno-line);border-radius:14px;padding:18px 20px;}

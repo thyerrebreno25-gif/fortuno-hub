@@ -1,5 +1,6 @@
 import {randomUUID} from "node:crypto";
 import {contaAzulMcpExchange} from "@/modules/purchase-invoices/server/conta-azul";
+import {withContaAzulUsage} from "./usage";
 export type ContaAzulMcpTool={name:string;description?:string;inputSchema?:Record<string,unknown>&{required?:string[]};annotations?:{readOnlyHint?:boolean;destructiveHint?:boolean;idempotentHint?:boolean;openWorldHint?:boolean}};
 type Tool=ContaAzulMcpTool;
 const record=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
@@ -33,7 +34,8 @@ export function decodeMcpToolResult(value:unknown):unknown{
  const clean=(v:unknown):unknown=>typeof v==="string"?v.replace(/<\/?dado_de_terceiro_[A-Za-z0-9_-]+>/g,""):Array.isArray(v)?v.map(clean):v&&typeof v==="object"?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,clean(x)])):v;
  return clean(result);
 }
-export async function testContaAzulMcp(clientId:string){
+export const testContaAzulMcp=(clientId:string)=>withContaAzulUsage("CONNECTION_CHECK",()=>connectionTest(clientId));
+async function connectionTest(clientId:string){
  const connection=await connectContaAzulMcp(clientId),{tools,version}=connection;
  const readTools=tools.filter(t=>/^(listar|buscar|consultar|obter|retornar|list|search|get|find)[_A-Z]/i.test(t.name)&&t.annotations?.readOnlyHint===true);
  const accountReads=new Set(["listarcontasfinanceiras","buscarcontasfinanceiras","consultarcontasfinanceiras","retornarcontasfinanceiras","listfinancialaccounts","searchfinancialaccounts","getfinancialaccounts"]);

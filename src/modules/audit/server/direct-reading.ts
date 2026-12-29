@@ -4,7 +4,10 @@ import type {AuditProgressReporter} from "../batch-progress";
 import {collectClosingPending} from "./closing-pending";
 import {contaAzulRequest} from "@/modules/purchase-invoices/server/conta-azul";
 import {aiFingerprint} from "@/modules/ai/artifacts";
-export async function readDirectAuditStatement(clientId:string,start:string,end:string,options:{deadline?:number;onProgress?:AuditProgressReporter;request?:typeof contaAzulRequest;pageSize?:number}={}){
+import {withContaAzulUsage} from "@/modules/conta-azul/usage";
+type ReadOptions={deadline?:number;onProgress?:AuditProgressReporter;request?:typeof contaAzulRequest;pageSize?:number};
+export const readDirectAuditStatement=(clientId:string,start:string,end:string,options:ReadOptions={})=>withContaAzulUsage(options.request?"AUDIT_MCP":"AUDIT_READ",()=>readStatement(clientId,start,end,options));
+async function readStatement(clientId:string,start:string,end:string,options:ReadOptions){
  const deadline=options.deadline??Date.now()+210000,responses=new Map<string,Promise<unknown>>();
  const request:typeof contaAzulRequest=async<T>(id:string,path:string,init?:RequestInit):Promise<T>=>{init?.signal?.throwIfAborted();let response=responses.get(path);if(!response){response=(options.request||contaAzulRequest)<unknown>(id,path,init);responses.set(path,response);}return await response as T;};
  await options.onProgress?.({stage:"SOURCE_CURRENT",percent:5,detail:"Consultando pagamentos, recebimentos e transferências no CA"});

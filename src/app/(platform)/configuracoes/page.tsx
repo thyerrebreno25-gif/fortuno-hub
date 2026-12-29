@@ -1,5 +1,6 @@
 "use client";
 import {MemberHandoffDialog,type MemberHandoffTarget} from "@/modules/settings/member-handoff-dialog";
+import {ContaAzulMcpUsagePanel} from "@/modules/conta-azul/usage-panel";
 import {ApiUsagePanel} from "@/modules/api-usage/panel";
 import {ConnectionsPanel} from "@/modules/integrations/connections-panel";
 import {FortunoLoading} from "@/components/ui/fortuno-loading";
@@ -160,6 +161,7 @@ function formatDate(value: string) {
 
 export default function ConfiguracoesPage() {
   const [settingsTab,setSettingsTab]=useState<string|null>("organization");
+  useEffect(()=>{const tab=new URLSearchParams(window.location.search).get("tab");if(tab&&["organization","team","permissions","security","audit","apis","connections","mcp"].includes(tab))queueMicrotask(()=>setSettingsTab(tab));},[]);
   useEffect(()=>{const tab=new URLSearchParams(window.location.search).get("tab");if(tab==="connections"||tab==="apis"||tab==="team")setSettingsTab(tab);},[]);
   const [data, setData] = useState<SettingsData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -519,7 +521,7 @@ export default function ConfiguracoesPage() {
         </SimpleGrid>
       </Paper>
 
-      <Tabs value={settingsTab} onChange={setSettingsTab}>
+      <Tabs value={settingsTab} onChange={value=>{setSettingsTab(value);const url=new URL(window.location.href);if(value)url.searchParams.set("tab",value);window.history.replaceState(null,"",url.pathname+url.search);}}>
         <Tabs.List>
           <Tabs.Tab value="organization" leftSection={<IconBuilding size={16} />}>
             Organização
@@ -537,9 +539,11 @@ export default function ConfiguracoesPage() {
             Auditoria
           </Tabs.Tab>
           {data.currentUser.canAdminister&&<Tabs.Tab value="apis" leftSection={<IconActivity size={16}/>}>APIs de IA</Tabs.Tab>}
+          {data.currentUser.canAdminister&&<Tabs.Tab value="mcp" leftSection={<IconActivity size={16}/>}>MCP Conta Azul</Tabs.Tab>}
           {data.currentUser.canAdminister&&<Tabs.Tab value="connections" leftSection={<IconActivity size={16}/>}>Conexões</Tabs.Tab>}
         </Tabs.List>
 
+        {data.currentUser.canAdminister&&<Tabs.Panel value="mcp" pt="lg">{settingsTab==="mcp"&&<ContaAzulMcpUsagePanel/>}</Tabs.Panel>}
         {data.currentUser.canAdminister&&<Tabs.Panel value="connections" pt="lg">{settingsTab==="connections"&&<ConnectionsPanel/>}</Tabs.Panel>}
         {data.currentUser.canAdminister&&<Tabs.Panel value="apis" pt="lg">{settingsTab==="apis"&&<ApiUsagePanel/>}</Tabs.Panel>}
         <Tabs.Panel value="organization" pt="lg">
