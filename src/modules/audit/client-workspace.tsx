@@ -1,4 +1,5 @@
 "use client";
+import {AuditNotice as Alert,AuditAttention} from "./attention";
 import {AuditResultOverview,AuditDirectorCoverage,type AuditOverviewSummary} from "./result-overview";
 import {ImportFileDropzone} from "@/components/files/import-file-dropzone";
 import {ClosingPendingPanel} from "./closing-pending-panel";
@@ -18,7 +19,6 @@ import {auditFindingSuggestion} from "./finding-suggestions";
 import Link from "next/link";
 import {
   Accordion,
-  Alert,
   Badge,
   Button,
   Card,
@@ -925,16 +925,16 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
         </Group>
       </Group>
 
-      {isSupervisor&&<Group justify="space-between"><Text size="xs" c="dimmed">Coleta direta do Conta Azul por data efetiva: baixas, parcelas em aberto e transferências. Sincronize para preparar a base e os saldos antes de auditar.</Text><Button variant="light" leftSection={<IconRefresh size={16}/>} disabled={!clientId||jobActive||pilotBusy||loading} loading={automaticLoading} onClick={()=>void runContaAzulAnalysis(true)}>Sincronizar agora</Button></Group>}
-      <ClosingPendingPanel summary={job?.mode==="WARM"&&job.items?.[0]?.closingPending?{closingPending:job.items[0].closingPending}:currentAudit?.summary||{closingPending:job?.items?.[0]?.closingPending}}/>
+      {isSupervisor&&<Group justify="space-between"><Badge color="teal" variant="light">MCP + IA</Badge><Button variant="light" leftSection={<IconRefresh size={16}/>} disabled={!clientId||jobActive||pilotBusy||loading} loading={automaticLoading} onClick={()=>void runContaAzulAnalysis(true)}>Sincronizar agora</Button></Group>}
+
       <AuditJobNotice job={job} statementRequested={statementRequested} error={jobError} onImport={openStatementImport} onResume={()=>void resumeJob()}/>
-      <details className={styles.setup} open={!currentAudit||importOpened}><summary>{currentAudit?"Nova leitura e critérios da análise":"Iniciar a leitura dos dados"}</summary><div className={styles.setupContent}>
+      <details className={styles.setup} open={!currentAudit||importOpened}><summary>{currentAudit?"Nova auditoria":"Nova auditoria · MCP + IA"}</summary><div className={styles.setupContent}>
       <Paper withBorder radius="lg" p="lg">
         <Group justify="space-between" align="flex-start" mb="md">
           <div>
-            <Text fw={800}>Análise do Extrato de Movimentações</Text>
+            <Text fw={800}>Período da auditoria</Text>
             <Text size="sm" c="dimmed">
-              A conexão busca as movimentações do período e o mês anterior, conferindo a paginação e as baixas. A importação do relatório é opcional, para apoio ou conferência.
+
             </Text>
           </div>
           <Badge
@@ -982,19 +982,11 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
             leftSection={<IconFileAnalytics size={18} />}
             onClick={()=>void runContaAzulAnalysis()}
           >
-            Auditar com IA
+            Auditar com MCP + IA
           </Button>
         </SimpleGrid>
 
         {["MASTER","ADMIN"].includes(bootstrap.currentUser.role)&&clientId&&<Button component="a" mt="sm" size="xs" variant="subtle" href={`/api/audit/source-check?clientId=${encodeURIComponent(clientId)}&start=${encodeURIComponent(periodStart)}&end=${encodeURIComponent(periodEnd)}`}>Conferir coleta direta do CA · sem IA</Button>}
-        <div style={{marginTop:12}}><FilterPanel title="Critérios da comparação">
-
-          <Text size="sm" c="dimmed" mt="sm">Somente linhas do extrato no período selecionado geram ajustes. O mês imediatamente anterior serve para comparar o mesmo pagamento. Competência é sugerida apenas quando sustentada pelos registros; não há regra genérica de antiguidade. Saldo zero somente para adquirentes, cartões e contas transitórias.</Text>
-        <Alert color="blue" mt="md" icon={<IconShieldCheck size={18} />}>
-          Somente categoria A IDENTIFICAR gera pendência de identificação. A comparação exige correspondência única com o mesmo pagamento do mês anterior. Não serão criados alertas genéricos sobre sócios, contratos de parcelamento ou antiguidade de competência.
-        </Alert>
-        </FilterPanel></div>
-
         {automaticAnalysis && (
           <SimpleGrid cols={{ base: 2, md: 6 }} mt="md">
             <Metric title="Saúde" value={`${automaticAnalysis.healthScore}%`} color={automaticAnalysis.healthScore >= 80 ? "green" : automaticAnalysis.healthScore >= 60 ? "orange" : "red"} />
@@ -1080,7 +1072,7 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
           </Button>
         </SimpleGrid>
 
-        <Text size="xs" c="dimmed" mt="sm">Exporte em Financeiro → Extrato de movimentações. Inclua o período auditado e o mês anterior; confira cliente, quantidade e totais antes de confirmar.</Text>
+
         </FilterPanel></div>
       </Paper>
 
@@ -1088,14 +1080,14 @@ export default function AuditClientWorkspace({initialClientId,initialAuditId,act
       <Modal opened={finalizeOpened} onClose={()=>setFinalizeOpened(false)} title="Finalizar auditoria" centered><Stack><Text size="sm">O relatório registrará as correções, validações, justificativas e o checklist. Após finalizar, esses registros ficam fechados para edição.</Text><Textarea label="Observações finais do gestor" value={finalNote} onChange={event=>setFinalNote(event.currentTarget.value)} autosize minRows={3} maxLength={10000}/><Button loading={reportBusy} onClick={()=>void finishAudit()}>Finalizar e gerar relatório</Button></Stack></Modal>
       <Modal opened={!!completionReport} onClose={()=>setCompletionReport(null)} title="Relatório final da auditoria" size="xl"><Stack>{completionReport&&<><Group justify="space-between"><div><Text fw={700}>{completionReport.client}</Text><Text size="sm">{completionReport.periodStart} a {completionReport.periodEnd}</Text></div><Button onClick={()=>void downloadReport()}>Baixar PDF</Button></Group><Text size="sm">Finalizado por {completionReport.completedBy} · {new Date(completionReport.completedAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</Text><Text style={{whiteSpace:"pre-wrap"}}>{completionReport.note||"Sem observações finais."}</Text><Text size="sm" c="dimmed">{completionReport.criteria}</Text>{completionReport.limitations.map((line,index)=><Text key={index} size="xs" c="dimmed">{line}</Text>)}{["VALIDATED","DISMISSED"].map(status=><Stack key={status} gap="xs"><Title order={4}>{status==="VALIDATED"?"Ajustes validados":"Pontos descartados / justificados"}</Title>{completionReport.findings.filter(finding=>finding.status===status).map((finding,index)=><Paper key={index} withBorder p="sm"><Text fw={700}>{finding.title}</Text><Text size="sm">Responsável: {finding.operator}</Text><Text size="sm">{finding.description}</Text>{finding.history.filter(item=>item.note).map((item,i)=><Text key={i} size="sm" style={{whiteSpace:"pre-wrap"}}>{item.actor}: {item.note}</Text>)}</Paper>)}</Stack>)}<Title order={4}>Checklist revisado</Title>{completionReport.checklist.map((item,index)=><Text key={index} size="sm">{item.title} · {checklistStatusLabel(item.status)} · {item.reviewedBy}{item.note?` — ${item.note}`:""}</Text>)}</>}</Stack></Modal>
       {currentAudit && (
-        <Tabs value={workspaceTab} onChange={setWorkspaceTab} keepMounted={false}><Tabs.List><Tabs.Tab value="result">Resultado e saldos</Tabs.Tab><Tabs.Tab value="findings">Apontamentos</Tabs.Tab><Tabs.Tab value="checklist">Checklist</Tabs.Tab><Tabs.Tab value="base">Base e documentos</Tabs.Tab><Tabs.Tab value="history">Histórico</Tabs.Tab></Tabs.List><Tabs.Panel value="result" pt="md"><AuditResultOverview client={currentAudit.client.name} from={currentAudit.periodStart} to={currentAudit.periodEnd} status={currentAudit.status} summary={currentAudit.summary} findings={currentAudit.findings} onReview={()=>setWorkspaceTab("findings")}/></Tabs.Panel><Tabs.Panel value="findings" pt="md"><div className={styles.reviewLayout}>
+        <Tabs value={workspaceTab} onChange={setWorkspaceTab} keepMounted={false}><Tabs.List><Tabs.Tab value="result">Resultado e saldos</Tabs.Tab><Tabs.Tab value="findings">Ajustes</Tabs.Tab><Tabs.Tab value="pending">Pagamentos e impostos</Tabs.Tab><Tabs.Tab value="checklist">Checklist</Tabs.Tab><Tabs.Tab value="base">Base e documentos</Tabs.Tab><Tabs.Tab value="history">Histórico</Tabs.Tab></Tabs.List><Tabs.Panel value="result" pt="md"><AuditResultOverview client={currentAudit.client.name} from={currentAudit.periodStart} to={currentAudit.periodEnd} status={currentAudit.status} summary={currentAudit.summary} findings={currentAudit.findings} onReview={()=>setWorkspaceTab("findings")}/></Tabs.Panel><Tabs.Panel value="pending" pt="md"><Stack><ClosingPendingPanel summary={currentAudit.summary}/>{currentAudit.summary?.taxReview&&<Paper withBorder radius="lg" p="lg"><Group justify="space-between"><Text fw={700}>Impostos cadastrados</Text><AuditAttention items={[currentAudit.summary.taxReview.coverage]}/></Group><SimpleGrid cols={2} mt="md"><div><Text size="xs" c="dimmed">Obrigações cadastradas no Hub</Text><Text size="xl" fw={700}>{currentAudit.summary.taxReview.expected}</Text></div><div><Text size="xs" c="dimmed">Guias sem registro no Hub</Text><Text size="xl" fw={700}>{currentAudit.summary.taxReview.expected?currentAudit.summary.taxReview.documentsMissing:"—"}</Text></div></SimpleGrid></Paper>}</Stack></Tabs.Panel><Tabs.Panel value="findings" pt="md"><div className={styles.reviewLayout}>
 
           <Paper withBorder radius="lg" p="lg">
             <Group justify="space-between" align="flex-end" mb="md">
               <div>
                 <Text fw={800}>Apontamentos para revisão</Text>
                 <Text size="xs" c="dimmed">
-                  Revise os achados antes de enviar para correção.
+
                 </Text>
               </div>
               <Group align="flex-end" gap="sm">

@@ -18,3 +18,5 @@ it("accepts both exact period boundaries and rejects even one movement outside t
  expect(()=>documentAuditReading("c","2026-11-31","2026-12-01",{movements:[movement]})).toThrow("período");
  expect(()=>documentAuditReading("c","2026-11-01","2026-11-30",{movements:[movement],dre:{months:["2026-12"],company:null,rows:[]}})).toThrow("competências fora do período");
 });
+
+it("keeps the upload size boundary while accepting the complete trusted MCP reading",()=>{const movements=Array.from({length:750},(_,i)=>({...movement,id:String(i),sourceText:"x".repeat(5000)}));expect(()=>documentAuditReading("c","2026-11-01","2026-11-30",{movements})).toThrow("limite");const reading=documentAuditReading("c","2026-11-01","2026-11-30",{movements},{trustedSource:true});expect(reading.documentEntries).toHaveLength(750);});

@@ -1,0 +1,10 @@
+import {beforeEach,expect,it,vi} from "vitest";
+const m=vi.hoisted(()=>({member:vi.fn(),permission:vi.fn(),audit:vi.fn(),query:vi.fn()}));
+vi.mock("@/lib/prisma",()=>({prisma:{audit:{findFirst:m.audit},$queryRaw:m.query}}));
+vi.mock("@/modules/audit/auth",()=>({getAuditMember:m.member,isAuditAdministrator:(r:string)=>["MASTER","ADMIN"].includes(r)}));
+vi.mock("@/modules/audit/server/batch-access",()=>({requireBatchPermission:m.permission}));
+import {GET} from "@/app/api/audit/[id]/source/route";
+beforeEach(()=>{vi.resetAllMocks();m.member.mockResolvedValue({organizationId:"org",userId:"leader",role:"MANAGER"});m.permission.mockImplementation(async v=>v);m.audit.mockResolvedValue({id:"audit",clientId:"client",periodStart:new Date("2026-12-01"),periodEnd:new Date("2026-12-15")});m.query.mockResolvedValue([{rows:[{date:"2026-12-02",amount:-10}],total:1,readAt:"2026-12-29"}]);});
+it("scopes stored evidence to the organization and supervising manager",async()=>{const response=await GET(new Request("https://hub/api/audit/audit/source"),{params:Promise.resolve({id:"audit"})});expect(response.status).toBe(200);expect(m.audit.mock.calls[0][0].where).toEqual({id:"audit",organizationId:"org",supervisorId:"leader"});expect(m.query.mock.calls[0][0].values).toContain("org");expect(m.query.mock.calls[0][0].values).toContain("client");expect(await response.json()).toMatchObject({total:1,rows:[{amount:-10}]});expect(response.headers.get("Cache-Control")).toContain("no-store");});
+it("never queries another manager's evidence or a missing audit",async()=>{m.audit.mockResolvedValue(null);const response=await GET(new Request("https://hub/api/audit/audit/source"),{params:Promise.resolve({id:"audit"})});expect(response.status).toBe(404);expect(m.query).not.toHaveBeenCalled();});
+it("checks audit permissions before accessing stored evidence",async()=>{m.permission.mockRejectedValue(Object.assign(Error("Sem permissão"),{status:403}));const response=await GET(new Request("https://hub/api/audit/audit/source"),{params:Promise.resolve({id:"audit"})});expect(response.status).toBe(403);expect(m.audit).not.toHaveBeenCalled();});

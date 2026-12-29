@@ -15,11 +15,11 @@ export function statementDescription(description:string,detail:Row){const prefix
 const canonical=(rows:Row[])=>JSON.stringify([...rows].sort((a,b)=>String(a.id).localeCompare(String(b.id))),(key,value)=>value&&typeof value==="object"&&!Array.isArray(value)?Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b))):value);
 function windows(start:string,end:string){const result:Array<[string,string]>=[];for(let from=start;from<=end;){const d=new Date(from+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+364);const to=d.toISOString().slice(0,10)<end?d.toISOString().slice(0,10):end;result.push([from,to]);d.setTime(+new Date(to+"T12:00:00Z")+86400000);from=d.toISOString().slice(0,10);}return result;}
 /** Read-only diagnostic collection. It is not released to AI until reconciled with the original CA report. */
-export async function collectDirectMovements(clientId:string,start:string,end:string,options:{request?:typeof contaAzulRequest;pageSize?:number;now?:Date;deadline?:number;verify?:boolean;onProgress?:AuditProgressReporter}={}){
+export async function collectDirectMovements(clientId:string,start:string,end:string,options:{request?:typeof contaAzulRequest;pageSize?:number;now?:Date;deadline?:number;verify?:boolean;onProgress?:AuditProgressReporter;scalable?:boolean;historyStart?:string}={}){
  if(!auditDate(start)||!auditDate(end)||start>end)throw Error("Período inválido para coleta dos movimentos.");
  const now=options.now||new Date(),today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
  if(end>today||+new Date(end)-+new Date(start)>366*86400000)throw Error("Selecione um período encerrado de até 12 meses.");
- const from=new Date(Date.UTC(Number(start.slice(0,4)),Number(start.slice(5,7))-2,1,12)).toISOString().slice(0,10),deadline=options.deadline??Date.now()+230000;
+ const from=options.historyStart||new Date(Date.UTC(Number(start.slice(0,4)),Number(start.slice(5,7))-2,1,12)).toISOString().slice(0,10),deadline=options.deadline??Date.now()+230000;
  const request=options.request||contaAzulRequest,trace:Array<{path:string;page:number;received:number;total:number;control:boolean}>=[],streams:Array<{path:string;filters:Record<string,string>;signature:string}>=[];
  const controller=new AbortController();let firstFailure:unknown=null;
  async function get(path:string){
@@ -27,7 +27,7 @@ export async function collectDirectMovements(clientId:string,start:string,end:st
   if(Date.now()>=deadline)throw Error("Tempo de coleta esgotado; a base ficou pendente de conferência.");
   return request<unknown>(clientId,path,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(Math.max(1,Math.min(20000,deadline-Date.now())))])});
  }
- async function pages(path:string,filters:Record<string,string>,control=false){const result:Row[]=[],ids=new Set<string>(),pageSize=control?37:options.pageSize??1000;let expected:number|null=null;for(let page=1;page<=200;page++){
+ async function pages(path:string,filters:Record<string,string>,control=false){const result:Row[]=[],ids=new Set<string>(),pageSize=control?37:options.pageSize??1000;let expected:number|null=null;for(let page=1;page<=(options.scalable?100000:200);page++){
   const body=record(await get(path+"?"+new URLSearchParams({...filters,pagina:String(page),tamanho_pagina:String(pageSize)}))),items=body.itens,total=body.itens_totais;
   if(!Array.isArray(items)||typeof total!=="number"||!Number.isInteger(total)||total<0||expected!==null&&expected!==total)throw Error("O CA não confirmou uma paginação estável dos movimentos.");expected=total;
   for(const item of items){const row=record(item),id=text(row.id);if(!id||ids.has(id))throw Error("A consulta do CA repetiu ou omitiu um identificador.");ids.add(id);result.push(row);}
@@ -43,7 +43,7 @@ export async function collectDirectMovements(clientId:string,start:string,end:st
   for(const [a,b] of windows(from,end))for(const item of await pages(path,{data_vencimento_de:a,data_vencimento_ate:b}))candidates.set(String(item.id),item);
   // Payment discovery has no due-date filter: a payment in the selected month may belong to another due month.
   for(const [a,b] of windows(from,today))for(const [p,q] of windows(from,end))for(const item of await pages(path,{data_alteracao_de:a+"T00:00:00",data_alteracao_ate:b+"T23:59:59",data_pagamento_de:p,data_pagamento_ate:q}))candidates.set(String(item.id),item);
-  if(candidates.size>1500)throw Error("Muitas parcelas para confirmar todas as baixas neste ciclo. Nenhuma amostra foi liberada à IA.");
+  if(!options.scalable&&candidates.size>1500)throw Error("Muitas parcelas para confirmar todas as baixas neste ciclo. Nenhuma amostra foi liberada à IA.");
   let index=0,finished=0;const entries=[...candidates.values()];
   // Drain all in-flight reads before releasing the batch lease. Promise.all
   // alone lets sibling readers keep issuing requests after the first 429.
@@ -51,6 +51,7 @@ export async function collectDirectMovements(clientId:string,start:string,end:st
    const item=entries[index++];
    const parcelId=String(item.id),paid=value(item.pago,"o valor pago da parcela"),outstanding=value(item.nao_pago,"o saldo em aberto da parcela"),description=text(item.descricao);
    if(!description)throw Error("Parcela sem descrição na coleta direta do CA.");
+   if(options.scalable&&paid===0){finished++;continue;}
    const due=day(item.data_vencimento,"o vencimento da parcela"),detail=record(await get(`/v1/financeiro/parcelas/${encodeURIComponent(parcelId)}`));
    if(detail.id!==parcelId)throw Error("O detalhe do CA não corresponde à parcela solicitada.");
    const account=record(detail.conta_financeira),event=record(detail.evento),competence=item.data_competencia||event.data_competencia;
@@ -63,7 +64,7 @@ export async function collectDirectMovements(clientId:string,start:string,end:st
      push({...base,date,amount:sign*Math.abs(amount),accountName:text(bank.nome),accountId:text(bank.id),situation:"QUITADO",sourceKind:"SETTLEMENT",sourceId});
     }
    }
-   if(outstanding>0&&!excluded(item)&&due>=from&&due<=end)push({...base,date:due,amount:sign*Math.abs(outstanding),accountName:text(account.nome),accountId:text(account.id)||text(detail.id_conta_financeira),situation:status(item),sourceKind:"OPEN",sourceId:parcelId});
+   if(!options.scalable&&outstanding>0&&!excluded(item)&&due>=from&&due<=end)push({...base,date:due,amount:sign*Math.abs(outstanding),accountName:text(account.nome),accountId:text(account.id)||text(detail.id_conta_financeira),situation:status(item),sourceKind:"OPEN",sourceId:parcelId});
    finished++;await options.onProgress?.({stage:"SOURCE_CURRENT",percent:5+20*flowIndex+Math.floor(20*finished/Math.max(1,entries.length)),detail:`${kind==="contas-a-pagar"?"Pagamentos":"Recebimentos"}: ${finished} de ${entries.length} parcelas com baixas conferidas`});
   }}catch(error){if(!firstFailure)firstFailure=error;controller.abort();throw error;}}));
   if(firstFailure)throw firstFailure;

@@ -1,4 +1,5 @@
 import "server-only";
+import {McpReadDeferred,mcpCallKey,type McpReadMemo} from "../mcp-checkpoint-model";
 import {connectContaAzulMcp} from "@/modules/conta-azul/mcp";
 import type {contaAzulRequest} from "@/modules/purchase-invoices/server/conta-azul";
 type Row=Record<string,unknown>;
@@ -15,16 +16,20 @@ const routes:Record<string,string>={
  "/v1/financeiro/baixas":"listarBaixasDaParcela",
 };
 /** Fixed financial read adapter; no arbitrary tool name or write method is accepted. */
-export async function createAuditMcpSource(clientId:string,expectedDocument:string,deadline:number){
- if(!mcpPilotDocument(expectedDocument))throw Error("O piloto MCP está liberado somente para a empresa de validação.");
+export async function createAuditMcpSource(clientId:string,expectedDocument:string,deadline:number,memo?:McpReadMemo){
+ if(expectedDocument.replace(/\D/g,"").length!==14)throw Error("Confirme o CNPJ do cliente antes de consultar o MCP.");
+ if(memo&&Date.now()>deadline-12000)throw new McpReadDeferred();
  const connection=await connectContaAzulMcp(clientId),trace:Array<{tool:string;arguments:Row;milliseconds:number}>=[];
  let tail:Promise<unknown>=Promise.resolve();
- async function call(name:string,args:Row){
+ async function call(name:string,args:Row,signal?:AbortSignal|null){
   const work=tail.then(async()=>{
-   if(Date.now()>=deadline)throw Error("O tempo de leitura MCP terminou. A base parcial não foi liberada para análise.");
+   signal?.throwIfAborted();
+   const cacheable=name!=="obterEmpresaDaContaConectada"&&name!=="obterSaldoDaContaFinanceira",key=mcpCallKey(name,args),cached=cacheable?memo?.get(key):null;
+   if(cached?.found)return cached.value;
+   if(Date.now()>deadline-(memo?12000:0))throw new McpReadDeferred();
    const started=Date.now(),result=await connection.call(name,args);
    trace.push({tool:name,arguments:args,milliseconds:Date.now()-started});
-   const root=record(result);return Object.keys(root).length===1&&"result"in root?root.result:result;
+   const root=record(result),value=Object.keys(root).length===1&&"result"in root?root.result:result;if(cacheable&&memo)await memo.set(key,value);return value;
   });tail=work.catch(()=>undefined);return work;
  }
  const company=await call("obterEmpresaDaContaConectada",{}),documents=new Set<string>();
@@ -50,7 +55,7 @@ export async function createAuditMcpSource(clientId:string,expectedDocument:stri
    if(typeof args[key]==="number"&&(definition.maximum!==undefined&&Number(args[key])>Number(definition.maximum)||definition.minimum!==undefined&&Number(args[key])<Number(definition.minimum)))throw Error("Paginação fora do limite do MCP.");
   }
   for(const key of Array.isArray(schema.required)?schema.required:[])if(typeof key==="string"&&args[key]===undefined)throw Error("Parâmetro obrigatório ausente no MCP.");
-  return await call(tool,args) as T;
+  return await call(tool,args,init?.signal) as T;
  };
  return {request,call,company,trace,catalog:connection.tools.map(t=>({name:t.name,description:t.description,readOnly:t.annotations?.readOnlyHint===true,parameters:Object.keys(record(t.inputSchema?.properties)),required:t.inputSchema?.required||[]}))};
 }

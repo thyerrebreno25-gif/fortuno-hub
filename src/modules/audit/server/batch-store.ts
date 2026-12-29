@@ -21,7 +21,7 @@ export async function createAuditBatch(member:BatchMember,body:Record<string,unk
  if(!reviewer||!canSuperviseAudit(reviewer.role,reviewer.isTeamLeader))throw Object.assign(Error("Selecione um gestor da organização para revisar o lote."),{status:400});
  let clients=await auditBatchClients(member,team,ownerId);
  if(options.clientId)clients=clients.filter(c=>c.id===options.clientId);
- if(options.mode==="WARM")clients=clients.filter(c=>c.contaAzulConnection?.active&&c.contaAzulConnection.status==="CONNECTED");
+ if(options.mode==="WARM"){const paused=await prisma.$queryRaw<Array<{clientId:string}>>`SELECT "clientId" FROM "ContaAzulMcpPolicy" WHERE "organizationId"=${member.organizationId} AND enabled=FALSE`;const disabled=new Set(paused.map(c=>c.clientId));clients=clients.filter(c=>c.contaAzulConnection?.active&&c.contaAzulConnection.status==="CONNECTED"&&!disabled.has(c.id));}
  if(testMode&&Array.isArray(body.testClientIds)){
   const ids=[...new Set(body.testClientIds.filter((id):id is string=>typeof id==="string"))];if(!ids.length||ids.length>5||ids.some(id=>!clients.some(c=>c.id===id)))throw Object.assign(Error("O teste aceita até cinco clientes da carteira escolhida."),{status:400});clients=clients.filter(c=>ids.includes(c.id));
  }

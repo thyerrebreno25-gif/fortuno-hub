@@ -1,14 +1,18 @@
+vi.mock("server-only",()=>({}));
 vi.mock("@/modules/api-usage/provider-config",()=>({textAIKey:async()=>process.env.OPENAI_API_KEY?.trim(),selectedTextProvider:async()=>"OPENAI",claudePublicConfig:async()=>({configured:false,enabled:false,model:"claude-sonnet-5-6",models:[],checkedAt:null,dailyLimitUSD:.25,dailyUsedUSD:0,revision:0,workspaceId:null})}));
 import {ContaAzulRateLimitError} from "@/modules/purchase-invoices/server/conta-azul-throttle";
 import {beforeEach,expect,it,vi} from "vitest";
 import type {PilotReading} from "./pilot-reading";
 import type {BatchItemRow,BatchRow} from "../batch-model";
 const m=vi.hoisted(()=>({member:vi.fn(),permissions:vi.fn(),query:vi.fn(),execute:vi.fn(),analyze:vi.fn(),finding:vi.fn(),auditUpdate:vi.fn(),auditCreate:vi.fn(),client:vi.fn(),read:vi.fn(),statement:vi.fn(),artifacts:new Map(),lease:true,items:[] as BatchItemRow[],batch:{} as BatchRow}));
-vi.mock("@/lib/prisma",()=>{const db={$queryRaw:m.query,$executeRaw:m.execute,organizationMember:{findFirst:m.member},auditFinding:{create:m.finding},audit:{create:m.auditCreate,findUnique:vi.fn().mockResolvedValue({summary:{}}),update:m.auditUpdate},client:{findFirst:m.client}};return {prisma:{...db,$transaction:async(fn:(tx:unknown)=>Promise<unknown>)=>fn(db)}};});
+vi.mock("@/lib/prisma",()=>{const db={$queryRaw:m.query,$executeRaw:m.execute,organizationMember:{findFirst:m.member},auditFinding:{create:m.finding},audit:{create:m.auditCreate,findUnique:vi.fn().mockResolvedValue({summary:{}}),update:m.auditUpdate},client:{findFirst:m.client},contaAzulConnection:{findUnique:async()=> (await m.client())?.contaAzulConnection}};return {prisma:{...db,$transaction:async(fn:(tx:unknown)=>Promise<unknown>)=>fn(db)}};});
 vi.mock("@/modules/ai/artifacts",()=>({aiFingerprint:(v:unknown)=>JSON.stringify(v),withAIArtifact:async(_o:string,_k:string,key:string,generate:()=>Promise<unknown>)=>{if(m.artifacts.has(key))return {result:m.artifacts.get(key),cached:true};const result=await generate();m.artifacts.set(key,result);return {result,cached:false};}}));
 vi.mock("./pilot-ai",()=>({analyzeAuditPilot:m.analyze,recheckAuditPilotReview:(v:unknown)=>v}));
 vi.mock("./stored-statement",()=>({storedStatement:m.statement}));
-vi.mock("./direct-reading",()=>({readDirectAuditStatement:m.read}));
+vi.mock("./mcp-reading",()=>({readMcpAuditStatement:(scope:{id:string},...args:unknown[])=>m.read(scope.id,...args),readMcpClosingBalances:vi.fn().mockResolvedValue([])}));
+vi.mock("./mcp-checkpoint",()=>({openMcpCheckpoint:async()=>({get:()=>({found:false}),set:async()=>{}})}));
+vi.mock("./mcp-source",()=>({createAuditMcpSource:async()=>({request:vi.fn()})}));
+vi.mock("./tax-review",()=>({readMcpTaxReview:async()=>({expected:0,documentsMissing:0,findings:[],coverage:""})}));
 vi.mock("./transitory-balances",()=>({auditAccountBalances:vi.fn().mockResolvedValue([])}));
 vi.mock("./preparation",()=>({getPreparedReading:vi.fn().mockResolvedValue(null),savePreparedReading:vi.fn().mockResolvedValue(undefined),AUDIT_ANALYSIS_VERSION:2}));
 vi.mock("./epoch",()=>({lockAuditOrganization:async()=>undefined}));
@@ -20,7 +24,7 @@ import {runAuditBatchWorker} from "./batch-worker";
 it("does not analyze, spend or create an audit when direct CA collection is incomplete",async()=>{
  m.batch.mode="SINGLE";m.batch.periodStart="2026-11-01";m.batch.periodEnd="2026-11-30";m.batch.historyMonths=3;
  m.items=[{...item("one",2),phase:"READ",status:"QUEUED",auditId:null,reading:null}];
- m.read.mockRejectedValue(Error("A coleta direta do CA ficou incompleta."));m.client.mockResolvedValue({id:"one",contaAzulConnection:{id:"c",active:true,status:"CONNECTED"}});
+ m.read.mockRejectedValue(Error("A coleta direta do CA ficou incompleta."));m.client.mockResolvedValue({id:"one",document:"34825491000121",contaAzulConnection:{id:"c",active:true,status:"CONNECTED"}});
  await runAuditBatchWorker();expect(m.analyze).not.toHaveBeenCalled();expect(m.read).toHaveBeenCalledOnce();expect(m.auditCreate).not.toHaveBeenCalled();expect(m.items[0].lastError).toContain("incompleta");
 });
 it("blocks an old AI-phase item whose source is titles instead of actual movements",async()=>{
@@ -45,23 +49,23 @@ it("keeps disconnected clients visible as failed and does not call the model for
 it("prepares a complete base without creating audits or calling paid AI",async()=>{
  m.batch.mode="WARM";m.batch.historyMonths=3;m.batch.periodStart="2026-11-01";m.batch.periodEnd="2026-11-30";
  m.items=[{...item("one",2),phase:"READ",status:"QUEUED",auditId:null,reading:null}];
- m.client.mockResolvedValue({id:"one",contaAzulConnection:{id:"connection",externalTenantId:"tenant",active:true,status:"CONNECTED"}});
+ m.client.mockResolvedValue({id:"one",document:"34825491000121",contaAzulConnection:{id:"connection",externalTenantId:"tenant",active:true,status:"CONNECTED"}});
  m.read.mockResolvedValue({...reading("one",2),start:"2026-11-01",end:"2026-11-30",history:{start:"2026-08-01",end:"2026-10-31",months:3},readAt:new Date().toISOString(),verified:true});
  await runAuditBatchWorker();expect(m.items[0].status).toBe("READY_REVIEW");expect(m.auditCreate).not.toHaveBeenCalled();expect(m.analyze).not.toHaveBeenCalled();expect(m.auditUpdate).not.toHaveBeenCalled();
 });
 it("individual audits always finish the AI stage before becoming analyzed",async()=>{
  m.batch.mode="SINGLE";m.batch.historyMonths=3;m.batch.periodStart="2026-11-01";m.batch.periodEnd="2026-11-30";
  m.items=[{...item("one",2),phase:"READ",status:"QUEUED",auditId:null,reading:null}];
- m.client.mockResolvedValue({id:"one",contaAzulConnection:{id:"connection",externalTenantId:"tenant",active:true,status:"CONNECTED"}});
+ m.client.mockResolvedValue({id:"one",document:"34825491000121",contaAzulConnection:{id:"connection",externalTenantId:"tenant",active:true,status:"CONNECTED"}});
  m.read.mockResolvedValue({...reading("one",2),start:"2026-11-01",end:"2026-11-30",history:{start:"2026-08-01",end:"2026-10-31",months:3},readAt:new Date().toISOString(),verified:true});
  await runAuditBatchWorker();expect(m.auditCreate).toHaveBeenCalledOnce();expect(m.auditCreate.mock.calls[0][0].data).toMatchObject({status:"DRAFT",summary:{batch:{aiComplete:false}}});expect(m.analyze).toHaveBeenCalledOnce();expect(m.auditUpdate.mock.calls[0][0].data).toMatchObject({status:"ANALYZED",summary:{batch:{aiComplete:true,analyzedRows:2}}});
 });
 
-it("starts reading after a slow queue claim instead of discarding a usable three-minute window",async()=>{const now=vi.spyOn(Date,"now").mockReturnValue(30000).mockReturnValueOnce(0);try{m.batch.mode="SINGLE";m.batch.historyMonths=3;m.batch.periodStart="2026-11-01";m.batch.periodEnd="2026-11-30";m.items=[{...item("one",2),phase:"READ",status:"QUEUED",auditId:null,reading:null}];m.client.mockResolvedValue({id:"one",contaAzulConnection:{id:"c",externalTenantId:"tenant",active:true,status:"CONNECTED"}});m.read.mockResolvedValue({...reading("one",2),start:"2026-11-01",end:"2026-11-30",history:{start:"2026-08-01",end:"2026-10-31",months:3}});await runAuditBatchWorker();expect(m.read).toHaveBeenCalledOnce();expect(m.items[0].status).toBe("READY_REVIEW");}finally{now.mockRestore();}});
+it("starts reading after a slow queue claim instead of discarding a usable three-minute window",async()=>{const now=vi.spyOn(Date,"now").mockReturnValue(30000).mockReturnValueOnce(0);try{m.batch.mode="SINGLE";m.batch.historyMonths=3;m.batch.periodStart="2026-11-01";m.batch.periodEnd="2026-11-30";m.items=[{...item("one",2),phase:"READ",status:"QUEUED",auditId:null,reading:null}];m.client.mockResolvedValue({id:"one",document:"34825491000121",contaAzulConnection:{id:"c",externalTenantId:"tenant",active:true,status:"CONNECTED"}});m.read.mockResolvedValue({...reading("one",2),start:"2026-11-01",end:"2026-11-30",history:{start:"2026-08-01",end:"2026-10-31",months:3}});await runAuditBatchWorker();expect(m.read).toHaveBeenCalledOnce();expect(m.items[0].status).toBe("READY_REVIEW");}finally{now.mockRestore();}});
 
 it("executes a Master-created portfolio using that authorized initiator when the supervisor lacks module permission",async()=>{m.items=[item("one",3)];m.batch.createdById="master";m.member.mockImplementation(async({where})=>where.userId==="master"?{role:"MASTER",isTeamLeader:false}:{role:"OPERATOR",isTeamLeader:true});m.permissions.mockImplementation(async(_org,role)=>({AUDIT:{canView:role==="MASTER",canEdit:role==="MASTER"}}));await runAuditBatchWorker();expect(m.items[0].status).toBe("READY_REVIEW");expect(m.analyze.mock.calls[0][0]).toEqual({organizationId:"org",userId:"master"});expect(m.batch.reviewerId).toBe("manager");expect(m.finding.mock.calls.every(c=>!c[0].data.operatorId)).toBe(true);});
 it("refuses execution when neither reviewer nor initiating administrator has active permission",async()=>{m.batch.createdById="operator";m.member.mockResolvedValue({role:"OPERATOR",isTeamLeader:true});m.permissions.mockResolvedValue({AUDIT:{canView:false,canEdit:false}});expect(await runAuditBatchWorker()).toMatchObject({error:true});expect(m.analyze).not.toHaveBeenCalled();expect(m.auditCreate).not.toHaveBeenCalled();});
 
 it("defers a CA rate limit without starting AI, creating an audit or treating it as a token budget failure",async()=>{
- m.items=[{...item("one",2),phase:"READ",status:"QUEUED",auditId:null,reading:null}];m.client.mockResolvedValue({id:"one",contaAzulConnection:{id:"c",active:true,status:"CONNECTED"}});const retryAt=new Date(Date.now()+60000);m.read.mockRejectedValue(new ContaAzulRateLimitError(retryAt));await runAuditBatchWorker();const updates=m.execute.mock.calls.filter(c=>c[0].join("?").includes("status='QUEUED'")&&c[0].join("?").includes('"nextAttemptAt"='));expect(updates).toHaveLength(1);expect(updates[0][1]).toEqual(retryAt);expect(m.analyze).not.toHaveBeenCalled();expect(m.auditCreate).not.toHaveBeenCalled();
+ m.items=[{...item("one",2),phase:"READ",status:"QUEUED",auditId:null,reading:null}];m.client.mockResolvedValue({id:"one",document:"34825491000121",contaAzulConnection:{id:"c",active:true,status:"CONNECTED"}});const retryAt=new Date(Date.now()+60000);m.read.mockRejectedValue(new ContaAzulRateLimitError(retryAt));await runAuditBatchWorker();const updates=m.execute.mock.calls.filter(c=>c[0].join("?").includes("status='QUEUED'")&&c[0].join("?").includes('"nextAttemptAt"='));expect(updates).toHaveLength(1);expect(updates[0][1]).toEqual(retryAt);expect(m.analyze).not.toHaveBeenCalled();expect(m.auditCreate).not.toHaveBeenCalled();
 });

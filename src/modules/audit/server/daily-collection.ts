@@ -20,7 +20,7 @@ export async function getDailyCollection(organizationId:string,clientId:string){
  return row?.result||null;
 }
 /** Observe current title states without rewriting any historical audit or creating findings. */
-export async function prepareDailyCollection(organizationId:string,reading:PilotReading,deadline:number):Promise<DailyCollection>{
+export async function prepareDailyCollection(organizationId:string,reading:PilotReading,deadline:number,request:typeof contaAzulRequest=contaAzulRequest):Promise<DailyCollection>{
  const saved=await getDailyCollection(organizationId,reading.clientId),previous=saved?.sourceIdentity===reading.sourceIdentity?saved:null,pending=closingPendingFrom(reading.analysisContext),now=new Date().toISOString(),fiveDaysAgo=Date.now()-5*86400000;
  const titles=new Map<string,DailyTitle>();
  for(const row of pending?.rows||[]){const key=row.flow+":"+row.id,old=previous?.titles.find(t=>t.flow+":"+t.id===key);const status=row.outstandingCents===null?"UNCONFIRMED":"OPEN";
@@ -31,7 +31,7 @@ export async function prepareDailyCollection(organizationId:string,reading:Pilot
   // Absence from the new list is not proof of payment. Check the original title.
   let title:DailyTitle={...old,status:"UNCONFIRMED",checkedAt:old.checkedAt};
   if(deadline-Date.now()>8000){try{
-   const detail=record(await contaAzulRequest<unknown>(reading.clientId,`/v1/financeiro/parcelas/${encodeURIComponent(old.id)}`,{signal:AbortSignal.timeout(Math.min(15000,Math.max(1,deadline-Date.now())))}));
+   const detail=record(await request<unknown>(reading.clientId,`/v1/financeiro/parcelas/${encodeURIComponent(old.id)}`,{signal:AbortSignal.timeout(Math.min(15000,Math.max(1,deadline-Date.now())))}));
    if(detail.id!==old.id)throw Error("Título diferente do solicitado.");
    const status=String(detail.status_traduzido||detail.status||"").toUpperCase();
    const open=typeof detail.nao_pago==="number"?Math.round(detail.nao_pago*100):null;
@@ -48,21 +48,22 @@ export async function saveDailyCollection(tx:Prisma.TransactionClient,organizati
  await tx.$executeRaw`INSERT INTO "HubAIArtifact" ("organizationId",kind,fingerprint,status,result,"leaseUntil","expiresAt") VALUES (${organizationId},${DAILY_COLLECTION_KIND},${fingerprint},'READY',${JSON.stringify(snapshot)}::jsonb,NULL,NOW()+INTERVAL '45 days') ON CONFLICT ("organizationId",kind,fingerprint) DO UPDATE SET status='READY',result=EXCLUDED.result,"leaseUntil"=NULL,"expiresAt"=EXCLUDED."expiresAt","updatedAt"=NOW()`;
 }
 /** Reuse verified movements; refresh closing obligations. Never replace a historical closing with today's balance. */
-export async function dailyPreparedReading(organizationId:string,clientId:string,start:string,end:string,sourceIdentity:string,deadline:number){
+export async function dailyPreparedReading(organizationId:string,clientId:string,start:string,end:string,sourceIdentity:string,deadline:number,options:{request?:typeof contaAzulRequest;mcp?:boolean}={}){
  const snapshot=await getDailyCollection(organizationId,clientId),age=snapshot?Date.now()-Date.parse(snapshot.readAt):Infinity;
  const recentStart=new Date(Date.now()-4*86400000).toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"});
  // Recent movements are volatile: audit them live, even if today's daily collection exists.
  if(end>=recentStart)return null;
  const historyStart=new Date(Date.UTC(Number(start.slice(0,4)),Number(start.slice(5,7))-2,1,12)).toISOString().slice(0,10);
+ if(options.mcp&&record(snapshot?.reading.analysisContext).transport!=="MCP")return null;
  if(!snapshot||!snapshot.verified||!isExactStatement(snapshot.reading)||!Number.isFinite(age)||age<0||age>24*3600000||snapshot.sourceIdentity!==sourceIdentity||snapshot.end<end||snapshot.reading.history.start>historyStart)return null;
  const entries=snapshot.reading.documentEntries||[];
  const movements=entries.filter(r=>r.kind==="MOVEMENT"&&typeof r.date==="string"&&r.date>=start&&r.date<=end);
  const historyMovements=entries.filter(r=>r.kind==="MOVEMENT"&&typeof r.date==="string"&&r.date>=historyStart&&r.date<start);
- const reading:PilotReading=documentAuditReading(clientId,start,end,{movements,historyMovements},{allowEmpty:true});
- const closingPending=await collectClosingPending(clientId,start,end,{deadline});
+ const reading:PilotReading=documentAuditReading(clientId,start,end,{movements,historyMovements},{allowEmpty:true,trustedSource:options.mcp});
+ const closingPending=await collectClosingPending(clientId,start,end,{deadline,request:options.request,pageSize:options.mcp?100:undefined,scalable:options.mcp});
  reading.readAt=snapshot.readAt;reading.sourceIdentity=sourceIdentity;reading.hash=aiFingerprint({statement:reading.hash,closingPending:closingPending.rows});
  const proof=record(record(snapshot.reading.analysisContext).sourceProof);
- reading.analysisContext={...reading.analysisContext as object,source:"CONTA_AZUL_MOVEMENTS",sourceProof:{...proof,rows:movements.length+historyMovements.length},closingPending,movementSnapshotReadAt:snapshot.readAt};
+ reading.analysisContext={...reading.analysisContext as object,source:"CONTA_AZUL_MOVEMENTS",transport:record(snapshot.reading.analysisContext).transport,sourceProof:{...proof,rows:movements.length+historyMovements.length},closingPending,movementSnapshotReadAt:snapshot.readAt};
  reading.limitations=[...snapshot.reading.limitations,...closingPending.limitations,"Movimentos reutilizados da coleta diária indicada; pendências de fechamento consultadas novamente. Alterações posteriores à coleta dos movimentos exigem sincronização manual."];
  return reading;
 }

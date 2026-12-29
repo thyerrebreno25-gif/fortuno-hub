@@ -1,6 +1,7 @@
 "use client";
+import {AuditNotice as Alert} from "./attention";
 import {useEffect,useMemo,useState} from "react";
-import {Accordion,Alert,Badge,Button,Checkbox,Group,Modal,Paper,SimpleGrid,Stack,Text,Textarea,Title} from "@mantine/core";
+import {Accordion,Badge,Button,Checkbox,Group,Modal,Paper,SimpleGrid,Stack,Text,Textarea,Title} from "@mantine/core";
 import {notifications} from "@mantine/notifications";
 import {IconRefresh} from "@tabler/icons-react";
 import {retiredAutomaticFinding} from "./statement-policy";

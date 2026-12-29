@@ -11,13 +11,13 @@ const signature=(rows:Row[])=>JSON.stringify([...rows].sort((a,b)=>String(a.id).
 function windows(from:string,to:string){const result:Array<[string,string]>=[];while(from<=to){const end=new Date(from+"T12:00:00Z");end.setUTCDate(end.getUTCDate()+364);const until=end.toISOString().slice(0,10)<to?end.toISOString().slice(0,10):to;result.push([from,until]);const next=new Date(until+"T12:00:00Z");next.setUTCDate(next.getUTCDate()+1);from=next.toISOString().slice(0,10);}return result;}
 
 /** Obligations due inside the audited interval, reconstructed at its closing. */
-export async function collectClosingPending(clientId:string,start:string,end:string,options:{deadline:number;request?:typeof contaAzulRequest;pageSize?:number;onProgress?:AuditProgressReporter}):Promise<ClosingPending>{
+export async function collectClosingPending(clientId:string,start:string,end:string,options:{deadline:number;request?:typeof contaAzulRequest;pageSize?:number;onProgress?:AuditProgressReporter;scalable?:boolean}):Promise<ClosingPending>{
  if(!auditDate(start)||!auditDate(end)||start>end)throw Error("Período inválido para as pendências.");
  const request=options.request||contaAzulRequest,readAt=new Date().toISOString(),today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  if(end>today)throw Error("O fechamento das pendências não pode estar no futuro.");
  const coverageStart=start,controller=new AbortController();let failure:unknown=null;
  async function get(path:string){if(failure)throw failure;if(Date.now()>=options.deadline)throw Error("A leitura das pendências do período não terminou no tempo disponível. Nenhum total parcial foi confirmado.");return request<unknown>(clientId,path,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(Math.max(1,Math.min(20000,options.deadline-Date.now())))])});}
- async function pages(path:string,filters:Record<string,string>,size=options.pageSize??1000){const rows:Row[]=[],seen=new Set<string>();let expected:number|null=null;for(let page=1;page<=200;page++){
+ async function pages(path:string,filters:Record<string,string>,size=options.pageSize??1000){const rows:Row[]=[],seen=new Set<string>();let expected:number|null=null;for(let page=1;page<=(options.scalable?100000:200);page++){
   const body=record(await get(path+"?"+new URLSearchParams({...filters,pagina:String(page),tamanho_pagina:String(size)})));
   if(!Array.isArray(body.itens)||!Number.isInteger(body.itens_totais)||Number(body.itens_totais)<0||expected!==null&&expected!==body.itens_totais)throw Error("O CA não confirmou a paginação integral das pendências.");expected=Number(body.itens_totais);
   for(const raw of body.itens){const item=record(raw),id=text(item.id);if(!id||seen.has(id))throw Error("Identificação repetida ou ausente na leitura das pendências.");seen.add(id);rows.push(item);}
