@@ -1,0 +1,10 @@
+import {expect,it} from "vitest";
+import {compareMcpAudit} from "./mcp-comparison";
+import type {PilotReading} from "./server/pilot-reading";
+import type {AuditAccountBalance} from "./transitory-accounts";
+const pending={version:1,date:"2026-12-15",rows:[],payable:{count:0,amountCents:0},receivable:{count:0,amountCents:0}};
+const reading={clientId:"client",start:"2026-12-01",end:"2026-12-15",verified:true,rows:[{id:"p1",flow:"PAYABLE",description:"Serviço",counterparty:null,categories:["Serviços"],costCenters:[],dueDate:"2026-12-03",competenceDate:"2026-12-01",status:"QUITADO",total:100,paid:100,outstanding:0}],analysisContext:{closingPending:pending}} as unknown as PilotReading;
+const accounts:AuditAccountBalance[]=[{id:"bank",name:"Banco",type:"CONTA_CORRENTE",date:"2026-12-15",balanceCents:10000,method:"RECONSTRUCTED",reference:"CLOSING"}];
+it("requires a complete matching base, obligations and historical account balances",()=>{expect(compareMcpAudit(reading,accounts,structuredClone(reading),accounts).matches).toBe(true);expect(compareMcpAudit(reading,accounts,{...reading,rows:[]},accounts).matches).toBe(false);expect(compareMcpAudit(reading,accounts,{...reading,clientId:"other"},accounts).matches).toBe(false);});
+it("does not accept a matching grand total with changed classifications or paid dates",()=>{for(const changes of [{categories:["Outra"]},{paymentDate:"2026-12-10"}])expect(compareMcpAudit(reading,accounts,{...reading,rows:reading.rows.map(r=>({...r,...changes}))},accounts).movementsMatch).toBe(false);});
+it("never treats missing pending data, unavailable balances or a current balance as verified closing",()=>{expect(compareMcpAudit(reading,accounts,{...reading,analysisContext:{}},accounts).pendingMatch).toBe(false);for(const changes of [{balanceCents:null},{date:"2026-12-29"},{method:"CURRENT"}])expect(compareMcpAudit(reading,accounts,reading,accounts.map(a=>({...a,...changes}))).balancesMatch).toBe(false);});

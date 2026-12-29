@@ -8,7 +8,6 @@ import {auditBatchError,auditPrivateHeaders} from "./batch-api";
 import {aiFingerprint,withAIArtifact} from "@/modules/ai/artifacts";
 import {contaAzulAuthorizationIdentity} from "@/modules/conta-azul/authorization-identity";
 import {createAuditMcpSource,mcpPilotDocument} from "./mcp-source";
-import {connectContaAzulMcp} from "@/modules/conta-azul/mcp";
 import {readDirectAuditStatement} from "./direct-reading";
 import {closingAccountBalance} from "@/modules/document-imports/account-balance";
 import {auditDate} from "../period";
@@ -18,10 +17,13 @@ import {transitoryBalanceFindings,type AuditAccountBalance} from "../transitory-
 import {closingPendingFrom,closingPendingFindings} from "../closing-pending";
 import {auditReadingSegments} from "../batch-model";
 import {analyzeAuditPilot,recheckAuditPilotReview} from "./pilot-ai";
-import type {McpPilotBase,McpPilotBalances} from "../mcp-pilot-model";
+import type {McpPilotBase,McpPilotBalances,McpPilotComparison} from "../mcp-pilot-model";
+import type {PilotAIReview} from "../pilot-model";
+import {compareMcpAudit} from "../mcp-comparison";
+import {auditAccountBalances} from "./transitory-balances";
 import {auditFindingSuggestion,ADJUSTMENT_SUGGESTION_LABEL} from "../finding-suggestions";
 const record=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
-const bodySchema=z.object({action:z.enum(["probe","collect","balances","analyze","load"]),clientId:z.string().min(1),start:z.string().optional(),end:z.string().optional(),requestKey:z.string().uuid().optional(),fingerprint:z.string().regex(/^[a-f0-9]{64}$/).optional(),index:z.number().int().min(0).max(500).optional()});
+const bodySchema=z.object({action:z.enum(["probe","collect","balances","compare","analyze","load"]),clientId:z.string().min(1),start:z.string().optional(),end:z.string().optional(),requestKey:z.string().uuid().optional(),fingerprint:z.string().regex(/^[a-f0-9]{64}$/).optional(),index:z.number().int().min(0).max(500).optional()});
 export async function mcpPilotApi(request:Request){try{
  const member=await requireBatchPermission(await getAuditMember(),"create");
  const clients=await auditBatchClients(member),pilot=clients.find(c=>mcpPilotDocument(c.document));
@@ -32,14 +34,15 @@ export async function mcpPilotApi(request:Request){try{
  const identity=contaAzulAuthorizationIdentity(pilot.contaAzulConnection);
  async function assertIdentity(){const current=await prisma.contaAzulConnection.findUnique({where:{clientId:pilot!.id},select:{id:true,externalTenantId:true,metadata:true,active:true,status:true}});if(!current?.active||current.status!=="CONNECTED"||contaAzulAuthorizationIdentity(current)!==identity)throw Error("A autorização da empresa mudou durante a leitura. Inicie uma nova coleta.");}
  if(body.action==="probe"){
-  const connection=await connectContaAzulMcp(pilot.id),company=await connection.call("obterEmpresaDaContaConectada",{});
-  const samples:Record<string,unknown>={company};
-  for(const tool of ["listarContasFinanceiras","buscarCategoriasPorFiltro","buscarCentrosDeCustoPorFiltro"])samples[tool]=await connection.call(tool,{pagina:1,tamanho_pagina:100});
+  const source=await createAuditMcpSource(pilot.id,pilot.document!,Date.now()+60000);
+  const samples:Record<string,unknown>={company:source.company};
+  for(const tool of ["listarContasFinanceiras","buscarCategoriasPorFiltro","buscarCentrosDeCustoPorFiltro"])samples[tool]=await source.call(tool,{pagina:1,tamanho_pagina:100});
   await assertIdentity();return NextResponse.json({samples},{headers:auditPrivateHeaders});
  }
  if(body.action==="collect"){
   const {start,end,requestKey}=body;
   if(!start||!end||!requestKey||!auditDate(start)||!auditDate(end)||start>end||+new Date(end)-+new Date(start)>31*86400000)throw Object.assign(Error("Selecione um período de até 31 dias e inicie uma nova coleta."),{status:400});
+  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());if(end>=today)throw Object.assign(Error("O piloto exige um fechamento anterior ao dia atual, para não confundir saldo corrente com saldo fechado."),{status:400});
   const fingerprint=aiFingerprint({v:1,transport:"MCP",clientId:pilot.id,identity,start,end,requestKey});
   const saved=await withAIArtifact(member.organizationId,"AUDIT_MCP_PILOT",fingerprint,async()=>{
    const deadline=Date.now()+235000,source=await createAuditMcpSource(pilot.id,pilot.document!,deadline);
@@ -74,8 +77,23 @@ export async function mcpPilotApi(request:Request){try{
   });return NextResponse.json({balances:saved.result,cached:saved.cached},{headers:auditPrivateHeaders});
  }
  const [balanceStored]=await prisma.$queryRaw<Array<{result:McpPilotBalances}>>`SELECT result FROM "HubAIArtifact" WHERE "organizationId"=${member.organizationId} AND kind='AUDIT_MCP_BALANCES' AND fingerprint=${balanceKey} AND status='READY' AND "expiresAt">NOW()`;
- if(body.action==="load")return NextResponse.json({base,balances:balanceStored?.result||null},{headers:auditPrivateHeaders});
+ const compareKey=aiFingerprint({v:1,base:body.fingerprint,balanceKey});
+ if(body.action==="compare"){
+  if(!balanceStored)throw Object.assign(Error("Confira os saldos antes da comparação."),{status:409});
+  const saved=await withAIArtifact(member.organizationId,"AUDIT_MCP_COMPARE",compareKey,async()=>{
+   const deadline=Date.now()+235000,control=await readDirectAuditStatement(pilot.id,base.reading.start,base.reading.end,{deadline:deadline-60000,pageSize:100}),accounts=await auditAccountBalances(pilot.id,base.reading.end,deadline);
+   const comparison=compareMcpAudit(base.reading,balanceStored.result.accounts,control,accounts);
+   await assertIdentity();return {...comparison,checkedAt:new Date().toISOString(),limitation:"Comparação de duas interfaces do Conta Azul. Confirma a consistência do transporte e dos valores disponíveis, mas não substitui o extrato original nem a conciliação bancária do gestor."} satisfies McpPilotComparison;
+  });return NextResponse.json({comparison:saved.result},{headers:auditPrivateHeaders});
+ }
+ const [comparison]=await prisma.$queryRaw<Array<{result:McpPilotComparison}>>`SELECT result FROM "HubAIArtifact" WHERE "organizationId"=${member.organizationId} AND kind='AUDIT_MCP_COMPARE' AND fingerprint=${compareKey} AND status='READY' AND "expiresAt">NOW()`;
+ if(body.action==="load"){
+  const reviews=[];
+  if(balanceStored&&comparison?.result.matches)for(let index=0;index<balanceStored.result.segments;index++){const key=aiFingerprint({v:1,base:body.fingerprint,balanceKey,index});const [saved]=await prisma.$queryRaw<Array<{result:PilotAIReview}>>`SELECT result FROM "HubAIArtifact" WHERE "organizationId"=${member.organizationId} AND kind='AUDIT_MCP_REVIEW' AND fingerprint=${key} AND status='READY' AND "expiresAt">NOW()`;if(!saved)break;reviews.push({review:saved.result,cached:true});}
+  return NextResponse.json({base,balances:balanceStored?.result||null,comparison:comparison?.result||null,reviews},{headers:auditPrivateHeaders});
+ }
  if(!balanceStored)throw Object.assign(Error("Confira os saldos antes de iniciar a IA."),{status:409});
+ if(!comparison?.result.matches)throw Object.assign(Error("A comparação entre MCP e API precisa estar concluída e consistente antes da IA."),{status:409});
  const complete=balanceStored.result.reading,chunks=auditReadingSegments(complete.rows),index=body.index??0;if(!chunks[index])throw Object.assign(Error("Segmento de análise inválido."),{status:400});
  const refs=new Set(chunks[index].map(r=>r.ref)),context=record(complete.analysisContext),candidates=Array.isArray(context.directorCandidates)?context.directorCandidates as McpPilotBalances["findings"]:[];
  const pending=closingPendingFrom(context);
