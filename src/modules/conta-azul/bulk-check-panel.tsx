@@ -7,6 +7,8 @@ export const MCP_CHECK_STATES={QUEUED:{label:"Na fila",color:"gray"},CHECKING:{l
 export function McpBulkCheckPanel({clients,disabled,onBusyChange,onResult,onFinish}:{clients:McpCheckClient[];disabled:boolean;onBusyChange:(busy:boolean)=>void;onResult:(result:McpCheckResult)=>void;onFinish:()=>Promise<void>}){
  const [results,setResults]=useState<McpCheckResult[]>([]),[running,setRunning]=useState(false),[stopping,setStopping]=useState(false);
  const control=useRef<{stopped:boolean}|null>(null);
+ const finish=useRef(onFinish);
+ useEffect(()=>{finish.current=onFinish;},[onFinish]);
  useEffect(()=>()=>{if(control.current)control.current.stopped=true;control.current=null;},[]);
  useEffect(()=>{if(!running)return;const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue="";};window.addEventListener("beforeunload",warn);return()=>window.removeEventListener("beforeunload",warn);},[running]);
  async function start(){
@@ -14,7 +16,7 @@ export function McpBulkCheckPanel({clients,disabled,onBusyChange,onResult,onFini
   const queue=clients.map(c=>({...c,policy:{...c.policy}})),run={stopped:false};control.current=run;setRunning(true);setStopping(false);onBusyChange(true);
   setResults(queue.map(c=>({clientId:c.id,name:c.name,state:"QUEUED",detail:"Aguardando conferência."})));
   try{await checkAllMcpConnections(queue,{stopped:()=>run.stopped,onResult:result=>{if(control.current!==run)return;setResults(previous=>previous.map(r=>r.clientId===result.clientId?result:r));onResult(result);}});}
-  finally{if(control.current===run){control.current=null;await onFinish();setRunning(false);onBusyChange(false);}}
+  finally{if(control.current===run){control.current=null;try{await finish.current();}finally{setRunning(false);onBusyChange(false);}}}
  }
  const totals=mcpCheckTotals(results),active=results.find(r=>r.state==="CHECKING"||r.state==="WAITING");
  return <Paper withBorder radius="lg" p="md"><Stack gap="sm"><Group justify="space-between" align="center"><div><Text fw={700}>Conferir todas as conexões</Text><Text size="sm" c="dimmed">Toda a carteira ({clients.length} clientes), incluindo outras páginas e independentemente dos filtros.</Text></div><Group gap="xs">{running&&<Button variant="default" disabled={stopping} onClick={()=>{if(control.current)control.current.stopped=true;setStopping(true);}}>{stopping?"Interrompendo…":"Interromper fila"}</Button>}<Button leftSection={<IconShieldCheck size={16}/>} loading={running} disabled={disabled||!clients.length} onClick={()=>void start()}>Conferir todos</Button></Group></Group>

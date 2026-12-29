@@ -179,4 +179,6 @@
  {"id":"2026-12-29-mcp-panel-query","publishedAt":"2026-12-29T17:15:53.448Z","title":"Carregamento do controle MCP","changes":[{"area":"Configurações","type":"Correção","text":"Ajuste da consulta de consumo e do carregamento do painel MCP. Dados ainda indisponíveis não aparecem como consumo zero."}]}
 ,
  {"id":"2026-12-29-mcp-check-all","publishedAt":"2026-12-29T17:32:37.169Z","title":"Conferência das conexões MCP em lote","changes":[{"area":"Configurações","type":"Melhoria","text":"Botão Conferir todos verifica as conexões MCP e o CNPJ de toda a carteira, incluindo outras páginas. Exibe progresso, resultado por cliente e resumo de conferidos, falhas e contas não conferidas, sem executar auditorias ou análises de IA."},{"area":"Conta Azul","type":"Melhoria","text":"A conferência em lote respeita pausas e limites internos, aguarda limitações temporárias do Conta Azul e permite interromper a fila após o cliente atual."}]}
+,
+ {"id":"2026-12-29-mcp-bulk-refresh","publishedAt":"2026-12-29T17:34:28.252Z","title":"Atualização ao concluir a conferência MCP","changes":[{"area":"Configurações","type":"Correção","text":"Ao terminar a conferência de todas as conexões, o painel atualiza os resultados considerando os filtros atuais, preservando a navegação durante o processamento."}]}
 ]
